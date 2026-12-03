@@ -11,9 +11,6 @@
 
 <header class="hero">
   <p class="eyebrow">A community architecture proposal for <a href="https://github.com/flipperdevices/flipctl">FlipCTL</a></p>
-  <h1>One document, <span>every screen</span></h1>
-  <p class="lede">Apps describe their screens once. Every display lays them out for its own hardware.
-    Everything below runs live in your browser, from the same Rust code a device would run.</p>
 </header>
 
 <main>
@@ -67,17 +64,17 @@
     <button class="on" data-tab="source">App source</button>
     <button data-tab="screen">Screen document</button>
     <button data-tab="frame">Device frame</button>
-    <button data-tab="agent">Act as an agent</button>
+    <button data-tab="install">Install an app</button>
   </div>
   <div class="tab-body">
-    <p class="hint" data-for="source">What the app's author wrote. Open an app on any display.</p>
+    <p class="hint" data-for="source">What the app's author wrote. Open an app on any display. (In the browser, commands are simulated.)</p>
     <p class="hint" data-for="screen" hidden>What every display receives (<a href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/screens.md">contract A</a>), with live data filled in.</p>
     <p class="hint" data-for="frame" hidden>What the Flipper One's painter draws: every box placed (<a href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/layout.md">contract B</a>).</p>
-    <p class="hint" data-for="agent" hidden>An agent registers an app at runtime. It asks for a capability, so the device asks you first.</p>
+    <p class="hint" data-for="install" hidden>Apps can be registered at runtime, from a script or another machine. This one asks for the radio, so the device asks you first.</p>
     <pre id="doc" class="doc"></pre>
-    <div id="agent" hidden>
-      <textarea id="agent-src" spellcheck="false"></textarea>
-      <div class="row"><button id="agent-send" class="primary">Register as agent</button><span id="agent-msg"></span></div>
+    <div id="install" hidden>
+      <textarea id="install-src" spellcheck="false"></textarea>
+      <div class="row"><button id="install-send" class="primary">Install</button><span id="install-msg"></span></div>
     </div>
   </div>
 </section>
@@ -97,7 +94,7 @@
 
   <div class="cards">
     <article>
-      <h3>1 · Apps describe screens</h3>
+      <h3>Apps describe screens</h3>
       <p>A screen is a title, up to four soft keys, and a body of widgets. Every button says what it does, so the whole app can be read without running it.</p>
 <pre><code>softkeys:
   run: {label: Listen, action: {run: listen}}
@@ -107,23 +104,32 @@ body:
           label: "{name}", detail: "{temp_c}°C"}</code></pre>
     </article>
     <article>
-      <h3>2 · Profiles describe hardware</h3>
+      <h3>Any CLI is a data source</h3>
+      <p>Commands print JSON lines and widgets bind to them. With <code>jq</code> on the path, a shell pipeline is enough: the Network scan app is nmap, jq and YAML.</p>
+<pre><code>hosts:
+  env: {TARGET: "{form.target}"}
+  sh: |
+    nmap -sn -oG - "$TARGET" | jq -Rc
+      'capture("^Host: (?&lt;ip&gt;\\S+)")'</code></pre>
+    </article>
+    <article>
+      <h3>Profiles describe hardware</h3>
       <p>A profile is the screen, its fonts, and where each physical key is, down to the pixel. Keys can sit under the screen, along a side, or in a title bar.</p>
 <pre><code>{"role": "run", "edge": "bottom",
  "offset": 205, "length": 51, "depth": 13,
  "hint": "Run"}</code></pre>
     </article>
     <article>
-      <h3>3 · Layout places everything</h3>
+      <h3>Layout places everything</h3>
       <p>The layout step puts soft keys over their buttons, then fits the body with flexbox. Painters draw the result and decide nothing, so a new display only needs a painter.</p>
     </article>
     <article>
-      <h3>4 · Three levels, one contract</h3>
+      <h3>Three levels, one contract</h3>
       <p><b>0</b> Declarative: YAML and a command. <b>1</b> A process in any language that answers <code>render</code> and <code>call</code> (the Dice app here is JavaScript). <b>2</b> Surfaces for fast pixel output, like games.</p>
     </article>
     <article>
-      <h3>5 · The owner decides</h3>
-      <p>Apps declare capabilities (network, devices, RF transmit). Anything that is not built in waits for a yes on the device itself. Try the agent tab.</p>
+      <h3>The owner decides</h3>
+      <p>Apps declare capabilities (network, devices, RF transmit). Anything that is not built in waits for a yes on the device itself. Try the Install tab.</p>
     </article>
   </div>
 

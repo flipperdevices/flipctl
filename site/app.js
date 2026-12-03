@@ -7,7 +7,7 @@ const ROLES = ["escape", "view", "power", "edit", "run"];
 const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "ok", " ": "ok", Backspace: "back", Escape: "back" };
 const PLUGINS = { dice };
 
-const AGENT_APP = `# An app an agent made for you. It wants the Sub-GHz radio,
+const INSTALL_APP = `# An app installed at runtime. It wants the Sub-GHz radio,
 # so the device asks before it appears.
 apiVersion: flipctl.dev/v1
 kind: App
@@ -15,7 +15,7 @@ metadata:
   id: shed-watch
   title: Shed freezer watch
   category: Sub-GHz
-  owner: {agent: assistant, conversation: keep an eye on the shed}
+  owner: {client: workshop-laptop}
 spec:
   capabilities:
     devices: [/dev/subghz0]
@@ -81,7 +81,7 @@ function draw() {
 }
 
 function showDoc() {
-  if (tab === "agent") return;
+  if (tab === "install") return;
   $("#doc").textContent = tab === "source" ? room.source() : tab === "screen" ? room.screen_json() : room.frame_json("flipper-one");
 }
 
@@ -93,12 +93,13 @@ function pumpPlugins() {
   }
 }
 
-function loop(now) {
-  room.tick(now);
+// Advance simulations and redraw if anything changed. Runs on a timer and
+// right after every input, so presses show up immediately.
+function loop() {
+  room.tick(performance.now());
   pumpPlugins();
   const rev = room.revision();
   if (rev !== lastRev) { lastRev = rev; draw(); }
-  requestAnimationFrame(loop);
 }
 
 function setActive(id) {
@@ -151,16 +152,16 @@ function wire() {
       tab = b.dataset.tab;
       document.querySelectorAll(".inspect .tabs button").forEach((x) => x.classList.toggle("on", x === b));
       document.querySelectorAll(".inspect .hint").forEach((h) => (h.hidden = h.dataset.for !== tab));
-      $("#doc").hidden = tab === "agent";
-      $("#agent").hidden = tab !== "agent";
+      $("#doc").hidden = tab === "install";
+      $("#install").hidden = tab !== "install";
       showDoc();
     }));
-  $("#agent-src").value = AGENT_APP;
-  $("#agent-send").addEventListener("click", () => {
+  $("#install-src").value = INSTALL_APP;
+  $("#install-send").addEventListener("click", () => {
     try {
-      $("#agent-msg").textContent = room.register($("#agent-src").value, "ephemeral", undefined) + ". Look at the device.";
+      $("#install-msg").textContent = room.register($("#install-src").value, "ephemeral", undefined) + ". Look at the device.";
     } catch (err) {
-      $("#agent-msg").textContent = String(err);
+      $("#install-msg").textContent = String(err);
     }
   });
 
@@ -185,7 +186,10 @@ async function main() {
     room.act(JSON.stringify({ open: "weather" }));
     room.act(JSON.stringify({ run: "listen" }));
   }
-  requestAnimationFrame(loop);
+  loop();
+  setInterval(loop, 40);
+  // Any press anywhere on the stage redraws right away.
+  for (const ev of ["click", "keydown", "wheel"]) document.addEventListener(ev, () => queueMicrotask(loop));
 }
 
 main();
