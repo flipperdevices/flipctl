@@ -45,7 +45,8 @@ the display, already positioned. Painters only draw frames. Schema:
 move focus (or scroll), Left and Right step number and select fields, OK
 activates, Back goes back, and a focused surface captures keys. Pointer
 frontends use `hit_test`. Each viewer keeps its own focus and scroll; the
-app state is shared.
+app state is shared. (The showroom copies focus between its displays so one
+selection shows everywhere; that is a choice, not a rule.)
 
 ## Painters
 

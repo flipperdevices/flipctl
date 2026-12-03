@@ -1,6 +1,6 @@
 //! The showroom: one engine session drawn by every painter, as a wasm module: one engine session drawn by several viewers.
 //!
-//! Each viewer is a profile plus its own focus and scroll. Commands run on
+//! Each viewer is a profile plus its own scroll; focus is shared. Commands run on
 //! the simulated radios; handler apps (level 1) are answered by page
 //! JavaScript through [`Showroom::take_plugin_requests`] and
 //! [`Showroom::plugin_reply`], the same messages a plugin process gets.
@@ -266,13 +266,11 @@ impl Showroom {
                 v.ui = UiState::default();
             }
         }
-        // Mirror the device's focus onto the sub-displays.
-        if viewer == "flipper-one" {
-            let focus = self.viewers["flipper-one"].ui.focus.clone();
-            for id in ["mono-128x64", "portrait-144x256", "color-320x240"] {
-                if let Some(v) = self.viewers.get_mut(id) {
-                    v.ui.focus = focus.clone();
-                }
+        // One session, one selection: focus moved on any display shows on
+        // all of them (focus keys are the same on every profile).
+        if let Some(focus) = self.viewers.get(viewer).map(|v| v.ui.focus.clone()) {
+            for v in self.viewers.values_mut() {
+                v.ui.focus = focus.clone();
             }
         }
         self.engine.revision += 1;
