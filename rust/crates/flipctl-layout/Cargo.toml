@@ -1,0 +1,14 @@
+[package]
+name = "flipctl-layout"
+description = "FlipCTL layout middleware: screen + device profile -> laid-out frame"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flipctl-contract.workspace = true
+taffy.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
