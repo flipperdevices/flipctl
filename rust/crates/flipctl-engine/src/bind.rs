@@ -231,7 +231,7 @@ pub fn cell(v: &Value) -> String {
         Value::String(s) => s.clone(),
         Value::Null => String::new(),
         Value::Number(n) => match n.as_f64() {
-            Some(f) if f.fract() != 0.0 => format!("{}", (f * 100.0).round() / 100.0),
+            Some(f) if f.is_finite() => format!("{}", (f * 100.0).round() / 100.0),
             _ => n.to_string(),
         },
         other => other.to_string(),

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlipCTL: one document, every screen</title>
+<meta name="description" content="A proposal for FlipCTL's app and UI architecture: apps describe screens once; each display lays them out for its own hardware.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero">
+  <p class="eyebrow">A community architecture proposal for <a href="https://github.com/flipperdevices/flipctl">FlipCTL</a></p>
+  <h1>One document, <span>every screen</span></h1>
+  <p class="lede">Apps describe their screens once. Every display lays them out for its own hardware.
+    Everything below runs live in your browser, from the same Rust code a device would run.</p>
+</header>
+
+<main>
+<section class="stage" id="stage">
+  <div class="viewer device-col" data-viewer="flipper-one">
+    <div class="label"><b>Flipper One</b> <span>256×144 · 64 grays · D-pad + soft keys</span></div>
+    <div class="device">
+      <div class="device-face">
+        <div class="bezel"><canvas id="lcd-flipper-one" class="lcd"></canvas></div>
+        <div class="softkeys" id="keys-flipper-one"></div>
+      </div>
+      <div class="controls">
+        <div class="dpad">
+          <button data-k="up" class="up" aria-label="Up"></button>
+          <button data-k="left" class="left" aria-label="Left"></button>
+          <button data-k="ok" class="ok" aria-label="OK"></button>
+          <button data-k="right" class="right" aria-label="Right"></button>
+          <button data-k="down" class="down" aria-label="Down"></button>
+        </div>
+        <button data-k="back" class="back" aria-label="Back">↩</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="viewer term-col" data-viewer="terminal">
+    <div class="label"><b>Terminal</b> <span>80×24 cells · arrows, Enter, F1–F5</span></div>
+    <div class="term">
+      <div class="term-bar"><i></i><i></i><i></i><span>flipctl tui</span></div>
+      <pre id="term" tabindex="0"></pre>
+    </div>
+  </div>
+
+  <div class="viewer subs-col">
+    <div class="label"><b>Other panels</b> <span>same session, laid out for each panel's size and keys</span></div>
+    <div class="subs">
+      <figure data-viewer="mono-128x64"><canvas id="lcd-mono-128x64" class="lcd"></canvas><div class="softkeys mini" id="keys-mono-128x64"></div><figcaption>128×64 mono</figcaption></figure>
+      <figure data-viewer="portrait-144x256"><canvas id="lcd-portrait-144x256" class="lcd"></canvas><div class="softkeys mini" id="keys-portrait-144x256"></div><figcaption>144×256 portrait</figcaption></figure>
+      <figure data-viewer="color-320x240" class="side"><div class="sidewrap"><canvas id="lcd-color-320x240" class="lcd"></canvas><div class="softkeys mini vertical" id="keys-color-320x240"></div></div><figcaption>320×240, keys on the side</figcaption></figure>
+    </div>
+  </div>
+
+  <div class="viewer web-col" data-viewer="web">
+    <div class="label"><b>Web</b> <span>pointer + keyboard · keys move to the title bar</span></div>
+    <div class="webframe"><div id="web" tabindex="0"></div></div>
+  </div>
+  <div class="toast" id="toast" hidden></div>
+</section>
+
+<section class="inspect">
+  <div class="tabs" role="tablist">
+    <button class="on" data-tab="source">App source</button>
+    <button data-tab="screen">Screen document</button>
+    <button data-tab="frame">Device frame</button>
+    <button data-tab="agent">Act as an agent</button>
+  </div>
+  <div class="tab-body">
+    <p class="hint" data-for="source">What the app's author wrote. Open an app on any display.</p>
+    <p class="hint" data-for="screen" hidden>What every display receives (<a href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/screens.md">contract A</a>), with live data filled in.</p>
+    <p class="hint" data-for="frame" hidden>What the Flipper One's painter draws: every box placed (<a href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/layout.md">contract B</a>).</p>
+    <p class="hint" data-for="agent" hidden>An agent registers an app at runtime. It asks for a capability, so the device asks you first.</p>
+    <pre id="doc" class="doc"></pre>
+    <div id="agent" hidden>
+      <textarea id="agent-src" spellcheck="false"></textarea>
+      <div class="row"><button id="agent-send" class="primary">Register as agent</button><span id="agent-msg"></span></div>
+    </div>
+  </div>
+</section>
+
+<section class="how" id="how">
+  <h2>How it works</h2>
+
+  <div class="pipeline">
+    <div class="box a">App<small>YAML, or any process</small></div>
+    <div class="arrow">screen document</div>
+    <div class="box core">Engine<small>data, actions, jobs</small></div>
+    <div class="arrow">+ profile</div>
+    <div class="box core">Layout<small>flexbox, frame, focus</small></div>
+    <div class="arrow">frame</div>
+    <div class="box b">Painters<small>LCD · terminal · HTML</small></div>
+  </div>
+
+  <div class="cards">
+    <article>
+      <h3>1 · Apps describe screens</h3>
+      <p>A screen is a title, up to four soft keys, and a body of widgets. Every button says what it does, so the whole app can be read without running it.</p>
+<pre><code>softkeys:
+  run: {label: Listen, action: {run: listen}}
+body:
+  type: list
+  items: {bind: records, latest_by: station,
+          label: "{name}", detail: "{temp_c}°C"}</code></pre>
+    </article>
+    <article>
+      <h3>2 · Profiles describe hardware</h3>
+      <p>A profile is the screen, its fonts, and where each physical key is, down to the pixel. Keys can sit under the screen, along a side, or in a title bar.</p>
+<pre><code>{"role": "run", "edge": "bottom",
+ "offset": 205, "length": 51, "depth": 13,
+ "hint": "Run"}</code></pre>
+    </article>
+    <article>
+      <h3>3 · Layout places everything</h3>
+      <p>The layout step puts soft keys over their buttons, then fits the body with flexbox. Painters draw the result and decide nothing, so a new display only needs a painter.</p>
+    </article>
+    <article>
+      <h3>4 · Three levels, one contract</h3>
+      <p><b>0</b> Declarative: YAML and a command. <b>1</b> A process in any language that answers <code>render</code> and <code>call</code> (the Dice app here is JavaScript). <b>2</b> Surfaces for fast pixel output, like games.</p>
+    </article>
+    <article>
+      <h3>5 · The owner decides</h3>
+      <p>Apps declare capabilities (network, devices, RF transmit). Anything that is not built in waits for a yes on the device itself. Try the agent tab.</p>
+    </article>
+  </div>
+
+  <h2>Same app, three languages</h2>
+  <p class="sub">The SDKs only produce the same documents. This is where they are headed.</p>
+  <div class="lang">
+    <div class="tabs" role="tablist">
+      <button class="on" data-lang="rust">Rust</button>
+      <button data-lang="ts">TypeScript</button>
+      <button data-lang="py">Python</button>
+    </div>
+<pre data-code="rust"><code>use flipctl_sdk::prelude::*;
+
+#[derive(Form, Default)]
+struct Dice {
+    #[select("d6", "d20", "d100")]
+    die: String,
+}
+
+#[flipctl::app(id = "dice", title = "Dice")]
+impl Dice {
+    fn render(&amp;self, ui: &amp;mut Ui) {
+        ui.softkey(Run, "Roll", call!(roll));
+        ui.field(&amp;self.die);
+        ui.text(self.last).large().center();
+    }
+
+    fn roll(&amp;mut self) -&gt; Reply {
+        self.last = roll(&amp;self.die);
+        Reply::redraw()
+    }
+}</code></pre>
+<pre data-code="ts" hidden><code>import { app, select, text, softkey } from "@flipctl/sdk";
+
+export default app({ id: "dice", title: "Dice" }, {
+  form: { die: select(["d6", "d20", "d100"]) },
+  last: 0,
+
+  render: (s) =&gt; [
+    softkey.run("Roll", s.call("roll")),
+    s.field("die"),
+    text(s.last).large().center(),
+  ],
+
+  roll(s) {
+    s.last = 1 + Math.floor(Math.random() * sides(s.form.die));
+  },
+});</code></pre>
+<pre data-code="py" hidden><code>from flipctl import App, select, text, softkey
+
+app = App(id="dice", title="Dice")
+
+@app.form
+class Form:
+    die = select("d6", "d20", "d100")
+
+@app.screen
+def main(s):
+    softkey.run("Roll", s.call(roll))
+    s.field(Form.die)
+    text(s.last).large().center()
+
+@app.call
+def roll(s):
+    s.last = random.randint(1, sides(s.form.die))
+
+app.run()  # speaks flipctl-plugin/1 on stdio</code></pre>
+  </div>
+
+  <h2>Read more</h2>
+  <ul class="links">
+    <li><a href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/README.md">The proposal</a>: goals, layers, milestones</li>
+    <li><a href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/screens.md">Screens and actions</a> · <a href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/profiles.md">Profiles</a> · <a href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/layout.md">Layout and frames</a></li>
+    <li><a href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/plugins.md">Plugin protocol</a> · <a href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/security.md">Capabilities and approval</a></li>
+    <li><a href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/prior-art.md">Credits</a>: ideas taken from other proposals</li>
+  </ul>
+</section>
+</main>
+
+<footer>A proposal, not the FlipCTL project's direction. Device art is an approximation. Source on <a href="https://github.com/gsfraley/flipctl/tree/rust-proposal">GitHub</a>.</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

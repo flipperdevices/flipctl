@@ -167,6 +167,12 @@ impl Engine {
 
     // ---- state ----------------------------------------------------------
 
+    /// Identifies the screen being shown; changes when navigation does.
+    pub fn location(&self) -> String {
+        let v = self.stack.last().unwrap();
+        format!("{}/{}/{}/{}", self.stack.len(), v.app, v.screen, self.pending.len())
+    }
+
     pub fn current_app(&self) -> &str {
         &self.stack.last().unwrap().app
     }
