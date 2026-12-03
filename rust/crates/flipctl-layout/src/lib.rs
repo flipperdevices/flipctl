@@ -633,9 +633,11 @@ impl Builder<'_> {
                     .map(|(i, it)| {
                         let min = it.label.chars().count().min(12);
                         let icon = it.icon.clone().filter(|_| p.metrics.icon > 0.0);
-                        let (h, extra) = match icon {
-                            Some(_) => (ch.max(p.metrics.icon + 6.0), p.metrics.icon + 4.0),
-                            None => (ch, 0.0),
+                        let (h, extra) = match (&icon, p.screen.unit) {
+                            // A terminal icon is one symbol and a space.
+                            (Some(_), Unit::Cell) => (ch, p.metrics.icon + 1.0),
+                            (Some(_), Unit::Px) => (ch.max(p.metrics.icon + 6.0), p.metrics.icon + 4.0),
+                            (None, _) => (ch, 0.0),
                         };
                         self.leaf(
                             Style { flex_shrink: 0.0, ..Default::default() },

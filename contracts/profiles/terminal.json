@@ -75,6 +75,7 @@
     }
   },
   "metrics": {
+    "icon": 1,
     "control_h": 1,
     "pad_x": 1,
     "gauge_h": 1,

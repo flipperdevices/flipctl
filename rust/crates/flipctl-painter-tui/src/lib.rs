@@ -15,6 +15,24 @@ pub const ORANGE: Color = Color::Rgb(255, 140, 30);
 pub const PANEL: Color = Color::Rgb(44, 37, 31);
 pub const DANGER: Color = Color::Rgb(255, 92, 72);
 
+/// A one-cell stand-in for a pixel icon. Plain text symbols, not emoji, so
+/// they take the theme's color and keep columns aligned.
+pub fn symbol(icon: &str) -> &'static str {
+    match icon {
+        "wifi" | "wifi-small" => "≋",
+        "bluetooth" => "ᛒ",
+        "network" => "⌘",
+        "ping" => "↯",
+        "weather" => "☁",
+        "radio" => "⌁",
+        "thermometer" => "°",
+        "dice" => "⚄",
+        "apps" => "▦",
+        "spinner" => "◌",
+        _ => "•",
+    }
+}
+
 pub fn paint(frame: &Frame) -> Buffer {
     let area = TRect::new(0, 0, frame.width as u16, frame.height as u16);
     let mut buf = Buffer::empty(area);
@@ -66,9 +84,17 @@ impl Canvas<'_> {
         let hi = Style::default().fg(BG).bg(ORANGE).add_modifier(Modifier::BOLD);
         match kind {
             ItemKind::StatusBar { .. } => {}
-            ItemKind::TitleBar { title, .. } => {
+            ItemKind::TitleBar { title, icon } => {
+                let st = Style::default().fg(ORANGE).bg(PANEL).add_modifier(Modifier::BOLD);
                 self.fill(r, Style::default().bg(PANEL));
-                self.put(x + 1, y, title, w - 2, Style::default().fg(ORANGE).bg(PANEL).add_modifier(Modifier::BOLD));
+                let off = match icon.as_deref().map(symbol) {
+                    Some(sym) => {
+                        self.put(x + 1, y, sym, 1, st);
+                        2
+                    }
+                    None => 0,
+                };
+                self.put(x + 1 + off, y, title, w - 2 - off, st);
             }
             ItemKind::Softkey { label, enabled, hint, .. } => {
                 let bg = Style::default().bg(PANEL);
@@ -131,7 +157,7 @@ impl Canvas<'_> {
                 let n = label.chars().count() as i32;
                 self.put(x + ((w - n) / 2).max(1), y, label, w - 2, st);
             }
-            ItemKind::Row { label, detail, actionable, .. } => {
+            ItemKind::Row { label, detail, actionable, icon } => {
                 let st = if focused { hi } else { norm };
                 self.fill(Rect::new(r.x, r.y, r.w, 1.0), st);
                 let mut right = w - 1;
@@ -144,7 +170,12 @@ impl Canvas<'_> {
                     self.put(x + right - n, y, d, n, if focused { hi } else { dim });
                     right -= n + 1;
                 }
-                self.put(x + 1, y, label, right - 1, st);
+                let mut lx = x + 1;
+                if let Some(sym) = icon.as_deref().map(symbol) {
+                    self.put(lx, y, sym, 1, if focused { hi } else { Style::default().fg(ORANGE).bg(BG) });
+                    lx += 2;
+                }
+                self.put(lx, y, label, right - (lx - x), st);
             }
             ItemKind::Field { label, value, field } => {
                 let st = if focused { hi } else { norm };

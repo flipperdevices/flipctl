@@ -94,7 +94,8 @@ screens:
 
 Icons come from a shared set (`wifi`, `bluetooth`, `network`, `ping`,
 `weather`, `radio`, `thermometer`, `dice`, `apps`, ...); several are animated
-and play while their row is focused. Apps without an icon get one for their
+and play while their row is focused; terminals show a one-cell symbol
+instead. Apps without an icon get one for their
 category. Displays without icons ignore them.
 
 The status bar (clock, Wi-Fi, a spinner while a command runs, battery) is the
