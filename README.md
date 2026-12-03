@@ -1,5 +1,9 @@
 # FlipCTL — a UI framework for embedded Linux systems
 
+> [!TIP]
+> **Proposal on this branch:** one screen document, laid out for every display.
+> [Live showroom](https://gsfraley.github.io/flipctl/) · [Proposal docs](docs/README.md)
+
 FlipCTL is a lightweight UI framework for embedded and headless Linux systems, designed as a modern replacement for traditional HMI solutions. Originally built for Flipper One, it runs on any Linux system — from servers and routers to single-board computers, without requiring a desktop environment.
 
 On one side, FlipCTL interacts with the operating system and wrappers around command line utilities such as `ping` and `nmap`. On the other, it enables users to control the system through various control interfaces, such as a web browser, an SSH terminal, or a physical control panel with an LCD display.
