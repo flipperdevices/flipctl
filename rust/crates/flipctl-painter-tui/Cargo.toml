@@ -1,0 +1,13 @@
+[package]
+name = "flipctl-painter-tui"
+description = "FlipCTL painter for terminals: draws a laid-out frame into ratatui cells"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flipctl-contract.workspace = true
+ratatui-core.workspace = true
+
+[lints]
+workspace = true

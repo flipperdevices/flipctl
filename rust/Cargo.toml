@@ -1,6 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["crates/flipctl-contract", "crates/flipctl-layout", "crates/flipctl-render", "crates/flipctl-engine"]
+members = [
+    "crates/flipctl-contract",
+    "crates/flipctl-layout",
+    "crates/flipctl-engine",
+    "crates/flipctl-painter-lcd",
+    "crates/flipctl-painter-tui",
+    "crates/flipctl-painter-web",
+    "crates/flipctl-showroom",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -34,10 +42,18 @@ quote = "1"
 proc-macro2 = "1"
 flipctl-contract = { path = "crates/flipctl-contract" }
 flipctl-layout = { path = "crates/flipctl-layout" }
-flipctl-render = { path = "crates/flipctl-render" }
+flipctl-painter-lcd = { path = "crates/flipctl-painter-lcd" }
+flipctl-painter-tui = { path = "crates/flipctl-painter-tui" }
+flipctl-painter-web = { path = "crates/flipctl-painter-web" }
 flipctl-engine = { path = "crates/flipctl-engine" }
 flipctl-sdk = { path = "crates/flipctl-sdk" }
 flipctl-sdk-macros = { path = "crates/flipctl-sdk-macros" }
 
 [workspace.lints.cargo]
 unused_workspace_dependencies = "allow"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

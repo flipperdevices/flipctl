@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 
 use flipctl_contract::layout::{FieldKind, Focusable, Frame, Item, ItemKind, Rect, Target};
-use flipctl_contract::profile::{Edge, Profile, Unit};
+use flipctl_contract::profile::{Edge, KeySpec, Profile, Unit};
 use flipctl_contract::{
     Action, Align, Direction, Justify, Key, Length, Node, Screen, SoftkeyRole, TextAlign, TextSize, Tone,
 };
@@ -54,7 +54,7 @@ pub fn layout(screen: &Screen, profile: &Profile, ui: &mut UiState) -> Frame {
         Edge::Left => 2,
         Edge::Right => 3,
     };
-    let keys: Vec<_> = p
+    let mut keys: Vec<(KeySpec, Option<String>, bool)> = p
         .frame
         .keys
         .iter()
@@ -63,9 +63,21 @@ pub fn layout(screen: &Screen, profile: &Profile, ui: &mut UiState) -> Frame {
             if k.collapse && (label.is_none() || k.role == SoftkeyRole::Power) {
                 return None;
             }
-            Some((k, label, enabled))
+            Some((k.clone(), label, enabled))
         })
         .collect();
+    // Collapsed keys free their slots; the remaining collapsible keys on that
+    // edge slide toward its end, keeping their order.
+    for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+        let mut slots: Vec<(f32, f32)> = p.frame.keys.iter().filter(|k| k.edge == edge && k.collapse).map(|k| (k.offset, k.length)).collect();
+        slots.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut shown: Vec<&mut KeySpec> = keys.iter_mut().map(|k| &mut k.0).filter(|k| k.edge == edge && k.collapse).collect();
+        shown.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+        let skip = slots.len() - shown.len();
+        for (k, slot) in shown.into_iter().zip(&slots[skip..]) {
+            (k.offset, k.length) = *slot;
+        }
+    }
     for (k, _, _) in &keys {
         let d = k.depth.unwrap_or(default_depth);
         band[edge_ix(k.edge)] = band[edge_ix(k.edge)].max(d);
@@ -80,8 +92,11 @@ pub fn layout(screen: &Screen, profile: &Profile, ui: &mut UiState) -> Frame {
     let bottom = h - bot_band;
     if has_title {
         // The title stops where the first top-edge key starts.
-        let end = keys.iter().filter(|(k, ..)| k.edge == Edge::Top).map(|(k, ..)| k.offset).fold(w - right, f32::min);
-        items.push(item(Rect::new(left, 0.0, (end - left).max(0.0), top), ItemKind::TitleBar { title: screen.title.clone().unwrap_or_default() }));
+        // Side bands only cut into the title if their keys reach up into it.
+        let reaches = |e: Edge| keys.iter().any(|(k, ..)| k.edge == e && k.offset < top);
+        let (l0, r0) = (if reaches(Edge::Left) { left } else { 0.0 }, if reaches(Edge::Right) { w - right } else { w });
+        let end = keys.iter().filter(|(k, ..)| k.edge == Edge::Top).map(|(k, ..)| k.offset).fold(r0, f32::min);
+        items.push(item(Rect::new(l0, 0.0, (end - l0).max(0.0), top), ItemKind::TitleBar { title: screen.title.clone().unwrap_or_default() }));
     }
     for (k, label, enabled) in &keys {
         let d = band[edge_ix(k.edge)];

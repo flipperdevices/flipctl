@@ -1,0 +1,13 @@
+[package]
+name = "flipctl-painter-web"
+description = "FlipCTL painter for the web: turns a laid-out frame into positioned HTML"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flipctl-contract.workspace = true
+
+
+[lints]
+workspace = true

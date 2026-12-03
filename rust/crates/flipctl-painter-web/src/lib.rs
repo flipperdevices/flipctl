@@ -4,6 +4,7 @@
 //! and palette while looking native.
 
 use flipctl_contract::layout::{FieldKind, Frame, ItemKind, Rect};
+use flipctl_contract::profile::Edge;
 use flipctl_contract::{ChartKind, SoftkeyRole, TextAlign, TextSize, Tone};
 
 fn esc(s: &str) -> String {
@@ -47,18 +48,24 @@ fn item(kind: &ItemKind, r: &Rect, focused: bool, focus: Option<usize>) -> Strin
     match kind {
         ItemKind::TitleBar { title } => format!("<div class=\"fc-title\" style=\"{p}\"><span>{}</span></div>", esc(title)),
         ItemKind::Softkey { role, label, enabled, edge, .. } => {
-            let Some(l) = label else { return format!("<div class=\"fc-key fc-key-empty\" style=\"{p}\"></div>") };
-            format!(
-                "<button class=\"fc-key fc-edge-{edge:?}{}\" data-key=\"{}\" style=\"{p}\"{}>{}</button>",
-                if *enabled { "" } else { " fc-disabled" },
-                role_name(*role),
-                if *enabled { "" } else { " disabled" },
-                esc(l)
-            )
-            .replace("fc-edge-Top", "fc-edge-top")
-            .replace("fc-edge-Bottom", "fc-edge-bottom")
-            .replace("fc-edge-Left", "fc-edge-left")
-            .replace("fc-edge-Right", "fc-edge-right")
+            // The slot is the key's exact place; the pill inside is styling.
+            let edge = match edge {
+                Edge::Top => "top",
+                Edge::Bottom => "bottom",
+                Edge::Left => "left",
+                Edge::Right => "right",
+            };
+            let inner = match label {
+                None => "<span class=\"fc-key fc-key-empty\"></span>".to_string(),
+                Some(l) => format!(
+                    "<button class=\"fc-key{}\" data-key=\"{}\"{}>{}</button>",
+                    if *enabled { "" } else { " fc-disabled" },
+                    role_name(*role),
+                    if *enabled { "" } else { " disabled" },
+                    esc(l)
+                ),
+            };
+            format!("<div class=\"fc-key-slot fc-edge-{edge}\" style=\"{p}\">{inner}</div>")
         }
         ItemKind::Panel { border } => format!("<div class=\"fc-panel{}\" style=\"{p}\"></div>", if *border { " fc-border" } else { "" }),
         ItemKind::Text { lines, size, tone, align } => {
