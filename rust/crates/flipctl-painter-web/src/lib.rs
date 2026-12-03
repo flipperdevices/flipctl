@@ -114,7 +114,8 @@ fn item(kind: &ItemKind, r: &Rect, focused: bool, focus: Option<usize>) -> Strin
             format!("<div class=\"fc-field {cls}{f}\" style=\"{p}\"{data}><span class=\"fc-field-label\">{}</span><span class=\"fc-field-value\">{shown}</span></div>", esc(label))
         }
         ItemKind::TableRow { header, cells } => {
-            let mut s = format!("<div class=\"fc-tr{}\" style=\"{p}\">", if *header { " fc-th" } else { "" });
+            // Text is centered in the row layout gave it, so the rule sits under it.
+            let mut s = format!("<div class=\"fc-tr{}\" style=\"{p};line-height:{}px\">", if *header { " fc-th" } else { "" }, r.h - 1.0);
             for (c, t) in cells {
                 s.push_str(&format!("<span style=\"left:{}px;width:{}px\">{}</span>", c.x - r.x, c.w, esc(t)));
             }

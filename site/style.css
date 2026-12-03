@@ -114,7 +114,7 @@ main { max-width: 1500px; margin: 0 auto; padding: 0 20px; }
 .fc-switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--fg); transition: left .12s; }
 .fc-switch.fc-on { background: var(--orange); } .fc-switch.fc-on::after { left: 19px; }
 .fc-tr span { position: absolute; top: 0; line-height: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
-.fc-tr { line-height: 34px; border-bottom: 1px solid var(--line); }
+.fc-tr { border-bottom: 1px solid var(--line); }
 .fc-th { color: var(--orange); font-weight: 650; font-size: 13px; }
 .fc-progress { border-radius: 999px; background: var(--panel2); overflow: hidden; }
 .fc-progress .fc-fill { height: 100%; background: var(--orange); border-radius: 999px; }
