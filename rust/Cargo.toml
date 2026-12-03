@@ -8,6 +8,8 @@ members = [
     "crates/flipctl-painter-tui",
     "crates/flipctl-painter-web",
     "crates/flipctl-showroom",
+    "crates/flipctl-host",
+    "crates/flipctl-tui",
 ]
 
 [workspace.package]
@@ -42,6 +44,7 @@ quote = "1"
 proc-macro2 = "1"
 flipctl-contract = { path = "crates/flipctl-contract" }
 flipctl-layout = { path = "crates/flipctl-layout" }
+flipctl-host = { path = "crates/flipctl-host" }
 flipctl-painter-lcd = { path = "crates/flipctl-painter-lcd" }
 flipctl-painter-tui = { path = "crates/flipctl-painter-tui" }
 flipctl-painter-web = { path = "crates/flipctl-painter-web" }

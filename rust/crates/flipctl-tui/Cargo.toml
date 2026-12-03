@@ -1,0 +1,17 @@
+[package]
+name = "flipctl-tui"
+description = "FlipCTL in a terminal: the engine with real processes, drawn by the terminal painter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flipctl-contract.workspace = true
+flipctl-layout.workspace = true
+flipctl-engine.workspace = true
+flipctl-host.workspace = true
+flipctl-painter-tui.workspace = true
+ratatui.workspace = true
+
+[lints]
+workspace = true

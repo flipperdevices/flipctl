@@ -24,7 +24,7 @@ function screen(state) {
     title: "Dice",
     softkeys: {
       edit: { label: "Clear", action: { call: "clear" } },
-      run: { label: "Roll", action: { call: { method: "roll", params: { die } } } },
+      run: { label: "Roll", action: { call: { method: "roll", params: { die: "{form.die}" } } } },
     },
     body: {
       type: "stack",
