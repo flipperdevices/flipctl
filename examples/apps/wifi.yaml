@@ -6,6 +6,7 @@ metadata:
   title: Wi-Fi scan
   summary: List nearby access points by signal
   category: Wi-Fi
+  icon: wifi
 spec:
   capabilities:
     network: true

@@ -10,16 +10,19 @@
   },
   "font": {
     "small": {
-      "w": 5,
-      "h": 8
+      "w": 7,
+      "h": 9,
+      "face": "operator-8"
     },
     "normal": {
-      "w": 6,
-      "h": 10
+      "w": 7,
+      "h": 13,
+      "face": "operator"
     },
     "large": {
       "w": 8,
-      "h": 13
+      "h": 13,
+      "face": "operator-bold"
     }
   },
   "spacing": {
@@ -27,63 +30,68 @@
     "y": 2
   },
   "frame": {
-    "inset": 2,
+    "title": {
+      "height": 16
+    },
     "keys": [
       {
         "role": "escape",
         "edge": "bottom",
         "offset": 0,
-        "length": 51,
-        "depth": 13,
+        "length": 48,
+        "depth": 14,
         "hint": "Escape"
       },
       {
         "role": "view",
         "edge": "bottom",
-        "offset": 51,
-        "length": 51,
-        "depth": 13,
+        "offset": 52,
+        "length": 48,
+        "depth": 14,
         "hint": "View"
       },
       {
         "role": "power",
         "edge": "bottom",
-        "offset": 102,
-        "length": 52,
-        "depth": 13,
+        "offset": 104,
+        "length": 48,
+        "depth": 14,
         "hint": "Power"
       },
       {
         "role": "edit",
         "edge": "bottom",
-        "offset": 154,
-        "length": 51,
-        "depth": 13,
+        "offset": 156,
+        "length": 48,
+        "depth": 14,
         "hint": "Edit"
       },
       {
         "role": "run",
         "edge": "bottom",
-        "offset": 205,
-        "length": 51,
-        "depth": 13,
+        "offset": 208,
+        "length": 48,
+        "depth": 14,
         "hint": "Run"
       }
     ],
-    "title": {
-      "height": 12
-    }
+    "inset": 2,
+    "status": {
+      "height": 13
+    },
+    "quiet_keys": true
   },
   "metrics": {
-    "control_h": 12,
+    "control_h": 16,
     "pad_x": 3,
-    "gauge_h": 10,
+    "gauge_h": 8,
     "chart_h": 34,
     "pixel": {
       "x": 1,
       "y": 1
     },
-    "radius": 0
+    "radius": 3,
+    "icon": 14
   },
   "input": {
     "dpad": true,

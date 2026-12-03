@@ -75,7 +75,8 @@
       "x": 3,
       "y": 3
     },
-    "radius": 8
+    "radius": 8,
+    "icon": 16
   },
   "input": {
     "dpad": true,

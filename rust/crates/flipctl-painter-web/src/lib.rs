@@ -46,7 +46,8 @@ fn item(kind: &ItemKind, r: &Rect, focused: bool, focus: Option<usize>) -> Strin
     let data = focus.map(|i| format!(" data-focus=\"{i}\"")).unwrap_or_default();
     let p = pos(r);
     match kind {
-        ItemKind::TitleBar { title } => format!("<div class=\"fc-title\" style=\"{p}\"><span>{}</span></div>", esc(title)),
+        ItemKind::StatusBar { .. } => String::new(),
+        ItemKind::TitleBar { title, icon } => format!("<div class=\"fc-title\" style=\"{p}\">{}<span>{}</span></div>", icon.as_deref().map(svg_icon).unwrap_or_default(), esc(title)),
         ItemKind::Softkey { role, label, enabled, edge, .. } => {
             // The slot is the key's exact place; the pill inside is styling.
             let edge = match edge {
@@ -95,9 +96,10 @@ fn item(kind: &ItemKind, r: &Rect, focused: bool, focus: Option<usize>) -> Strin
             if *enabled { "" } else { " disabled" },
             esc(label)
         ),
-        ItemKind::Row { label, detail, actionable } => format!(
-            "<div class=\"fc-row{}{f}\" style=\"{p}\"{data}><span class=\"fc-row-label\">{}</span>{}{}</div>",
+        ItemKind::Row { label, detail, icon, actionable } => format!(
+            "<div class=\"fc-row{}{f}\" style=\"{p}\"{data}>{}<span class=\"fc-row-label\">{}</span>{}{}</div>",
             if *actionable { " fc-actionable" } else { "" },
+            icon.as_deref().map(svg_icon).unwrap_or_default(),
             esc(label),
             detail.as_ref().map(|d| format!("<span class=\"fc-row-detail\">{}</span>", esc(d))).unwrap_or_default(),
             if *actionable { "<span class=\"fc-chevron\">›</span>" } else { "" }
@@ -187,4 +189,16 @@ fn item(kind: &ItemKind, r: &Rect, focused: bool, focus: Option<usize>) -> Strin
             format!("<div class=\"fc-scrollbar\" style=\"{p}\"><div style=\"top:{ty}px;height:{th}px\"></div></div>")
         }
     }
+}
+
+/// An icon as a crisp inline SVG in `currentColor`.
+fn svg_icon(name: &str) -> String {
+    let Some(i) = flipctl_pixels::icon(name) else { return String::new() };
+    let mut rects = String::new();
+    i.draw(0, |x, y, v| {
+        if v < 250 {
+            rects.push_str(&format!("<rect x=\"{x}\" y=\"{y}\" width=\"1\" height=\"1\" opacity=\"{:.2}\"/>", 1.0 - v as f32 / 255.0));
+        }
+    });
+    format!("<svg class=\"fc-icon\" viewBox=\"0 0 {} {}\" shape-rendering=\"crispEdges\" fill=\"currentColor\" aria-hidden=\"true\">{rects}</svg>", i.w, i.h)
 }

@@ -62,11 +62,17 @@ pub struct FontSpec {
     pub large: Glyph,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Glyph {
+    /// Average advance (exact for monospace).
     pub w: f32,
+    /// Line height.
     pub h: f32,
+    /// A proportional bitmap face (`operator`, `operator-8`); layout then
+    /// measures text with its real glyph widths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq)]
@@ -88,6 +94,21 @@ pub struct FrameSpec {
     pub keys: Vec<KeySpec>,
     /// Space between the frame and the body.
     pub inset: f32,
+    /// A system status bar above the title (clock, battery, activity).
+    /// Screens can ask for the whole display with `fullscreen`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<StatusSpec>,
+    /// Draw only keys the screen binds: no Power label and no default Back
+    /// (the device has a hardware Back), and an edge with no labels takes no
+    /// space. Keys keep their positions.
+    #[serde(default)]
+    pub quiet_keys: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct StatusSpec {
+    pub height: f32,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
@@ -146,6 +167,9 @@ pub struct Metrics {
     /// Hint for painters; layout ignores it.
     #[serde(default)]
     pub radius: f32,
+    /// Icon size; 0 means the display shows no icons.
+    #[serde(default)]
+    pub icon: f32,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]

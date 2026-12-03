@@ -10,16 +10,19 @@
   },
   "font": {
     "small": {
-      "w": 4,
-      "h": 6
+      "w": 7,
+      "h": 9,
+      "face": "operator-8"
     },
     "normal": {
-      "w": 5,
-      "h": 8
+      "w": 7,
+      "h": 9,
+      "face": "operator-8"
     },
     "large": {
-      "w": 6,
-      "h": 10
+      "w": 8,
+      "h": 9,
+      "face": "operator-8-bold"
     }
   },
   "spacing": {
@@ -52,19 +55,19 @@
       }
     ],
     "title": {
-      "height": 9
+      "height": 10
     }
   },
   "metrics": {
-    "control_h": 9,
+    "control_h": 11,
     "pad_x": 2,
-    "gauge_h": 7,
+    "gauge_h": 5,
     "chart_h": 16,
     "pixel": {
       "x": 1,
       "y": 1
     },
-    "radius": 0
+    "radius": 2
   },
   "input": {
     "dpad": true,

@@ -44,7 +44,8 @@ main { max-width: 1500px; margin: 0 auto; padding: 0 20px; }
 .softkeys { position: relative; height: 26px; margin: 0 8px; }
 .softkeys button { position: absolute; top: 0; height: 100%; border: 0; border-radius: 6px; background: #4a423b; box-shadow: inset 0 -3px 0 #2a2420, 0 1px 0 #6a6058; }
 .softkeys button:active { transform: translateY(2px); box-shadow: inset 0 -1px 0 #2a2420; }
-.softkeys button.power { background: #5a2a1a; }
+.softkeys button.power { background: #5a2a1a; color: var(--orange); }
+.softkeys button { color: #d8cfc6; font-size: 15px; line-height: 1; }
 .softkeys.mini { height: 12px; margin: 4px 0 0; }
 .softkeys.mini button { border-radius: 3px; box-shadow: inset 0 -2px 0 #2a2420; }
 .softkeys.vertical { height: auto; width: 14px; margin: 0 0 0 4px; }
@@ -85,6 +86,8 @@ main { max-width: 1500px; margin: 0 auto; padding: 0 20px; }
 .fc-body { overflow: hidden; }
 .fc-title { display: flex; align-items: center; padding: 0 18px; background: var(--panel2); font-weight: 650; font-size: 17px; }
 .fc-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc-icon { width: 18px; height: 18px; flex: none; margin-right: 10px; color: var(--orange); }
+.fc-row .fc-icon { margin-right: 0; color: currentColor; }
 .fc-key-slot { display: flex; align-items: center; justify-content: center; padding: 4px; }
 .fc-key { width: 100%; height: min(100%, 32px); border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--fg); font-size: 14px; transition: background .12s, border-color .12s; }
 .fc-key:hover { border-color: var(--orange); }

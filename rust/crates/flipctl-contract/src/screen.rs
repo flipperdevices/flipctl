@@ -31,6 +31,33 @@ pub struct Screen {
     /// A command to start when the screen opens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    /// An icon for the title; defaults to the app's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Ask for the whole display: no status bar.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fullscreen: bool,
+    /// System status for the status bar. Filled in by the engine; anything an
+    /// app puts here is replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<SystemStatus>,
+}
+
+/// What the status bar shows.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct SystemStatus {
+    /// Local time, `HH:MM`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub time: String,
+    /// Battery charge in percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery: Option<u8>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wifi: bool,
+    /// A command is running in the background.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub busy: bool,
 }
 
 /// The app-defined soft keys. Power is reserved for the system.
@@ -327,6 +354,9 @@ pub struct ListItem {
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// An icon name; animated icons play while the row is focused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<Action>,
 }
@@ -541,6 +571,8 @@ pub struct Binding {
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// For lists: what selecting a row does (templates allowed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<Action>,

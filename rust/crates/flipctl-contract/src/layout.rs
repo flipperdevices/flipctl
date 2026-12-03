@@ -95,12 +95,14 @@ pub enum FieldKind {
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(tag = "item", rename_all = "snake_case")]
 pub enum ItemKind {
-    TitleBar { title: String },
+    /// The system status bar.
+    StatusBar { status: crate::screen::SystemStatus },
+    TitleBar { title: String, icon: Option<String> },
     Softkey { role: SoftkeyRole, label: Option<String>, enabled: bool, edge: crate::profile::Edge, hint: Option<String> },
     Panel { border: bool },
     Text { lines: Vec<String>, size: TextSize, tone: Tone, align: TextAlign },
     Button { label: String, primary: bool, enabled: bool },
-    Row { label: String, detail: Option<String>, actionable: bool },
+    Row { label: String, detail: Option<String>, icon: Option<String>, actionable: bool },
     Field { label: String, value: String, field: FieldKind },
     TableRow { header: bool, cells: Vec<(Rect, String)> },
     Progress { label: Option<String>, value: Option<f64> },

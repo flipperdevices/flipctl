@@ -6,6 +6,7 @@ metadata:
   title: Dice (Python)
   summary: A plugin process in Python with no SDK
   category: Toys
+  icon: dice
 spec:
   handler:
     exec: python3

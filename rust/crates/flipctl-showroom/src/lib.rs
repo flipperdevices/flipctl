@@ -29,6 +29,7 @@ const APPS: &[(&str, &str)] = &[
 struct Viewer {
     profile: Profile,
     ui: UiState,
+    anim: lcd::Animator,
 }
 
 struct Running {
@@ -46,6 +47,8 @@ pub struct Showroom {
     now: f64,
     seed: u64,
     toast: Option<(String, f64)>,
+    /// Presses wait for their flash before they act: (due, viewer, what).
+    pending: Vec<(f64, String, Nav)>,
 }
 
 fn key_of(name: &str) -> Option<Key> {
@@ -75,8 +78,9 @@ impl Showroom {
             engine.register(AppManifest::parse(src).expect("example app"), Tier::System).expect("example app");
             sources.insert(id.to_string(), src.to_string());
         }
-        let viewers = profiles::all().into_iter().map(|p| (p.id.clone(), Viewer { profile: p, ui: UiState::default() })).collect();
-        Showroom { engine, viewers, sims: BTreeMap::new(), plugin_queue: vec![], sources, now: 0.0, seed: 7, toast: None }
+        engine.status = flipctl_contract::SystemStatus { time: "12:00".into(), battery: Some(82), wifi: true, busy: false };
+        let viewers = profiles::all().into_iter().map(|p| (p.id.clone(), Viewer { profile: p, ui: UiState::default(), anim: lcd::Animator::new() })).collect();
+        Showroom { engine, viewers, sims: BTreeMap::new(), plugin_queue: vec![], sources, now: 0.0, seed: 7, toast: None, pending: vec![] }
     }
 
     /// Registers an app from YAML at runtime, as a remote client would. Returns a message.
@@ -97,9 +101,25 @@ impl Showroom {
         self.engine.revision as f64
     }
 
-    /// Advances simulated jobs to `now_ms`.
+    /// Sets the status bar clock (`HH:MM`).
+    pub fn set_clock(&mut self, time: &str) {
+        if self.engine.status.time != time {
+            self.engine.status.time = time.to_string();
+            self.engine.revision += 1;
+        }
+    }
+
+    /// Advances simulated jobs and pending presses to `now_ms`.
     pub fn tick(&mut self, now_ms: f64) {
         self.now = now_ms;
+        let due: Vec<_> = {
+            let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending).into_iter().partition(|(t, ..)| *t <= now_ms);
+            self.pending = rest;
+            due
+        };
+        for (_, viewer, nav) in due {
+            self.apply(&viewer, nav);
+        }
         let mut done = vec![];
         for (id, r) in self.sims.iter_mut() {
             while r.due <= now_ms {
@@ -202,7 +222,18 @@ impl Showroom {
         let Some((_, f)) = self.frame(viewer) else { return };
         let v = self.viewers.get_mut(viewer).unwrap();
         let nav = navigate(&f, &mut v.ui, k);
+        if let Nav::Activate(_) = nav {
+            // Flash the pressed item, then act.
+            v.anim.press(lcd::Press::Focus, self.now);
+            self.later(viewer, nav);
+            return;
+        }
         self.apply(viewer, nav);
+    }
+
+    fn later(&mut self, viewer: &str, nav: Nav) {
+        self.pending.push((self.now + lcd::anim::PRESS_MS, viewer.to_string(), nav));
+        self.engine.revision += 1;
     }
 
     fn apply(&mut self, viewer: &str, nav: Nav) {
@@ -256,7 +287,10 @@ impl Showroom {
             None if r == SoftkeyRole::Escape => Action::Back,
             None => return,
         };
-        self.apply(viewer, Nav::Activate(Target::Action(action)));
+        if let Some(v) = self.viewers.get_mut(viewer) {
+            v.anim.press(lcd::Press::Softkey(r), self.now);
+        }
+        self.later(viewer, Nav::Activate(Target::Action(action)));
     }
 
     /// A click on a focusable item (`data-focus`) in the web viewer.
@@ -301,11 +335,15 @@ impl Showroom {
         }
     }
 
-    /// The LCD viewer's pixels as RGBA, tinted like the backlight.
+    /// The LCD viewer's pixels as RGBA, tinted like the backlight, at the
+    /// current moment of its animations. Call every animation frame.
     pub fn lcd(&mut self, viewer: &str) -> Vec<u8> {
         let Some((_, f)) = self.frame(viewer) else { return vec![] };
-        let img = lcd::paint(&f, &self.viewers[viewer].profile);
-        lcd::to_rgba(&img)
+        let (loc, now, toast) = (self.engine.location(), self.now, self.toast.as_ref().map(|t| t.0.clone()));
+        let v = self.viewers.get_mut(viewer).unwrap();
+        let mut anim = v.anim.frame(&loc, &f, now);
+        anim.toast = toast;
+        lcd::to_rgba(&lcd::paint_at(&f, &v.profile, &anim))
     }
 
     pub fn width(&self, viewer: &str) -> u32 {

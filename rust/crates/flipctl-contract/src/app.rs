@@ -37,6 +37,9 @@ pub struct Metadata {
     pub category: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub version: String,
+    /// An icon name for the launcher and title bar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     /// Who registered the app at runtime, shown when asking for approval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<Owner>,

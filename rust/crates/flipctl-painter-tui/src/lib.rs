@@ -65,7 +65,8 @@ impl Canvas<'_> {
         let dim = Style::default().fg(DIM).bg(BG);
         let hi = Style::default().fg(BG).bg(ORANGE).add_modifier(Modifier::BOLD);
         match kind {
-            ItemKind::TitleBar { title } => {
+            ItemKind::StatusBar { .. } => {}
+            ItemKind::TitleBar { title, .. } => {
                 self.fill(r, Style::default().bg(PANEL));
                 self.put(x + 1, y, title, w - 2, Style::default().fg(ORANGE).bg(PANEL).add_modifier(Modifier::BOLD));
             }
@@ -130,7 +131,7 @@ impl Canvas<'_> {
                 let n = label.chars().count() as i32;
                 self.put(x + ((w - n) / 2).max(1), y, label, w - 2, st);
             }
-            ItemKind::Row { label, detail, actionable } => {
+            ItemKind::Row { label, detail, actionable, .. } => {
                 let st = if focused { hi } else { norm };
                 self.fill(Rect::new(r.x, r.y, r.w, 1.0), st);
                 let mut right = w - 1;

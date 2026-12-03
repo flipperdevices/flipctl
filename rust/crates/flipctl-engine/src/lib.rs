@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use flipctl_contract::protocol::{CallParams, InputParams, Render, Reply, State};
 use flipctl_contract::{
-    Action, AppManifest, Key, List, ListItem, Node, Parse, Record, Screen, Softkey, Softkeys, Stack, Text, TextSize, Tone,
+    Action, AppManifest, Key, List, ListItem, Node, Parse, Record, Screen, Softkey, Softkeys, Stack, SystemStatus, Text, TextSize, Tone,
 };
 use serde::Serialize;
 
@@ -103,6 +103,9 @@ pub struct Engine {
     forms: BTreeMap<String, BTreeMap<String, String>>,
     pending: Vec<Pending>,
     toast: Option<String>,
+    /// Clock, battery and radios for the status bar, kept by the host.
+    /// `busy` is computed from running jobs.
+    pub status: SystemStatus,
     /// Bumped on every change, so frontends know when to redraw.
     pub revision: u64,
 }
@@ -203,6 +206,17 @@ impl Engine {
 
     /// The screen to show now, with bindings resolved.
     pub fn screen(&self) -> Screen {
+        let mut s = self.screen_inner();
+        let mut status = self.status.clone();
+        status.busy = self.jobs.values().any(|j| j.state == JobState::Running);
+        s.system = Some(status);
+        if s.icon.is_none() {
+            s.icon = self.apps.get(self.current_app()).map(|a| app_icon(&a.manifest.metadata));
+        }
+        s
+    }
+
+    fn screen_inner(&self) -> Screen {
         if let Some(p) = self.pending.first() {
             return approval_screen(p);
         }
@@ -278,6 +292,7 @@ impl Engine {
             .map(|a| ListItem {
                 label: a.manifest.metadata.title.clone(),
                 detail: Some(a.manifest.metadata.category.clone()).filter(|c| !c.is_empty()),
+                icon: Some(app_icon(&a.manifest.metadata)),
                 action: Some(Action::Open(a.manifest.metadata.id.to_string())),
             })
             .collect();
@@ -285,7 +300,8 @@ impl Engine {
             title: Some("FlipCTL".into()),
             softkeys: Softkeys::default(),
             body: Node::List(List { items: flipctl_contract::Data::Value(items), empty: Some("No apps yet".into()), style: Default::default() }),
-            run: None,
+            icon: Some("apps".into()),
+            ..blank()
         }
     }
 
@@ -495,12 +511,30 @@ impl Engine {
     }
 }
 
+/// An app's icon: its own, or one for its category.
+pub fn app_icon(m: &flipctl_contract::Metadata) -> String {
+    m.icon.clone().unwrap_or_else(|| {
+        match m.category.to_ascii_lowercase().as_str() {
+            "sub-ghz" | "radio" => "radio",
+            "network" => "network",
+            "bluetooth" => "bluetooth",
+            "wi-fi" | "wifi" => "wifi",
+            _ => "apps",
+        }
+        .into()
+    })
+}
+
+fn blank() -> Screen {
+    Screen { title: None, softkeys: Softkeys::default(), body: Node::Stack(Stack::default()), run: None, icon: None, fullscreen: false, system: None }
+}
+
 fn message(title: &str, text: &str) -> Screen {
     Screen {
         title: Some(title.into()),
         softkeys: Softkeys::default(),
         body: Node::Text(Text { text: text.into(), size: TextSize::Normal, tone: Tone::Dim, align: Default::default(), style: Default::default() }),
-        run: None,
+        ..blank()
     }
 }
 
@@ -526,6 +560,7 @@ fn approval_screen(p: &Pending) -> Screen {
             ..Default::default()
         },
         body: Node::Stack(Stack { gap: 2, children: lines, ..Default::default() }),
-        run: None,
+        icon: Some(app_icon(m)),
+        ..blank()
     }
 }

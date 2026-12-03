@@ -166,6 +166,7 @@ impl Ctx<'_> {
                     (None, None) => r.values().next().map(cell).unwrap_or_default(),
                 },
                 detail: b.detail.as_ref().map(|t| self.template(t, Some(r))),
+                icon: b.icon.as_ref().map(|t| self.template(t, Some(r))),
                 action: b.action.as_ref().map(|a| self.action(a, Some(r))),
             })
             .collect()
@@ -200,6 +201,7 @@ impl Ctx<'_> {
                         .map(|i| ListItem {
                             label: self.template(&i.label, None),
                             detail: i.detail.as_ref().map(|d| self.template(d, None)),
+                            icon: i.icon.clone(),
                             action: i.action.as_ref().map(|a| self.action(a, None)),
                         })
                         .collect(),

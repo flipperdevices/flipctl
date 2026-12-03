@@ -6,6 +6,7 @@ metadata:
   title: BLE watch
   summary: Nearby Bluetooth LE devices
   category: Bluetooth
+  icon: bluetooth
 spec:
   capabilities:
     devices: [/dev/hci0]

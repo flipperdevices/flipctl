@@ -8,6 +8,7 @@ metadata:
   title: Dice
   summary: A plugin that answers render and call
   category: Toys
+  icon: dice
 spec:
   handler:
     exec: node

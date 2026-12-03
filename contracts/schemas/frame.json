@@ -341,8 +341,31 @@
     "ItemKind": {
       "oneOf": [
         {
+          "description": "The system status bar.",
           "type": "object",
           "properties": {
+            "item": {
+              "type": "string",
+              "const": "status_bar"
+            },
+            "status": {
+              "$ref": "#/$defs/SystemStatus"
+            }
+          },
+          "required": [
+            "item",
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "icon": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "item": {
               "type": "string",
               "const": "title_bar"
@@ -470,6 +493,12 @@
               "type": "boolean"
             },
             "detail": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "icon": {
               "type": [
                 "string",
                 "null"
@@ -793,6 +822,34 @@
         "x",
         "y"
       ]
+    },
+    "SystemStatus": {
+      "description": "What the status bar shows.",
+      "type": "object",
+      "properties": {
+        "battery": {
+          "description": "Battery charge in percent.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "busy": {
+          "description": "A command is running in the background.",
+          "type": "boolean"
+        },
+        "time": {
+          "description": "Local time, `HH:MM`.",
+          "type": "string"
+        },
+        "wifi": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
     },
     "Target": {
       "description": "What activating a focusable does.",

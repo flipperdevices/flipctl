@@ -6,6 +6,7 @@ metadata:
   title: Ping
   summary: Latency to a host
   category: Network
+  icon: ping
 spec:
   capabilities:
     network: true

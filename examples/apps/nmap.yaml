@@ -8,6 +8,7 @@ metadata:
   title: Network scan
   summary: nmap + jq, no code
   category: Network
+  icon: network
 spec:
   capabilities:
     network: true

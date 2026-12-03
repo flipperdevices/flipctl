@@ -102,6 +102,22 @@
             "$ref": "#/$defs/KeySpec"
           }
         },
+        "quiet_keys": {
+          "description": "Draw only keys the screen binds: no Power label and no default Back\n(the device has a hardware Back), and an edge with no labels takes no\nspace. Keys keep their positions.",
+          "type": "boolean",
+          "default": false
+        },
+        "status": {
+          "description": "A system status bar above the title (clock, battery, activity).\nScreens can ask for the whole display with `fullscreen`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatusSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "title": {
           "description": "A title band across the top; absent hides titles.",
           "anyOf": [
@@ -122,11 +138,20 @@
     "Glyph": {
       "type": "object",
       "properties": {
+        "face": {
+          "description": "A proportional bitmap face (`operator`, `operator-8`); layout then\nmeasures text with its real glyph widths.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "h": {
+          "description": "Line height.",
           "type": "number",
           "format": "float"
         },
         "w": {
+          "description": "Average advance (exact for monospace).",
           "type": "number",
           "format": "float"
         }
@@ -223,6 +248,12 @@
           "type": "number",
           "format": "float"
         },
+        "icon": {
+          "description": "Icon size; 0 means the display shows no icons.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
         "pad_x": {
           "description": "Horizontal padding inside controls.",
           "type": "number",
@@ -301,6 +332,19 @@
       "required": [
         "x",
         "y"
+      ]
+    },
+    "StatusSpec": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "height"
       ]
     },
     "TitleSpec": {

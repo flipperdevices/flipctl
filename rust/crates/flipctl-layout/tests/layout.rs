@@ -21,19 +21,40 @@ fn softkeys(f: &flipctl_contract::Frame) -> Vec<(SoftkeyRole, Edge, flipctl_cont
 #[test]
 fn flipper_one_keys_sit_above_the_hardware_buttons() {
     let p = profiles::get("flipper-one").unwrap();
-    let f = layout(&screen(), &p, &mut UiState::default());
+    let s = screen();
+    let f = layout(&s, &p, &mut UiState::default());
     let keys = softkeys(&f);
-    assert_eq!(keys.len(), 5);
-    for ((_, edge, r, _), spec) in keys.iter().zip(&p.frame.keys) {
+    // Quiet keys: only what the screen binds, each over its own button.
+    assert_eq!(keys.len(), s.softkeys.view.iter().chain(&s.softkeys.edit).chain(&s.softkeys.run).count());
+    for (role, edge, r, label) in &keys {
+        let spec = p.frame.keys.iter().find(|k| k.role == *role).unwrap();
         assert_eq!(*edge, Edge::Bottom);
         assert_eq!((r.x, r.w), (spec.offset, spec.length));
         assert_eq!(r.bottom(), 144.0);
+        assert!(label.is_some());
     }
-    // Unbound Escape falls back to Back; Power is always the system's.
+    assert!(!keys.iter().any(|k| k.0 == SoftkeyRole::Power || k.0 == SoftkeyRole::Escape));
+    // The status bar sits above the title.
+    assert!(matches!(f.items[0].kind, ItemKind::StatusBar { .. }));
+    assert!(f.body.bottom() <= 144.0 - 14.0);
+}
+
+#[test]
+fn unbound_escape_reads_back_on_panels_without_quiet_keys() {
+    let p = profiles::get("portrait-144x256").unwrap();
+    let keys = softkeys(&layout(&screen(), &p, &mut UiState::default()));
+    assert_eq!(keys[0].0, SoftkeyRole::Escape);
     assert_eq!(keys[0].3.as_deref(), Some("Back"));
-    assert_eq!(keys[2].3.as_deref(), Some("Power"));
-    assert_eq!(keys[3].3, None);
-    assert!(f.body.bottom() <= 144.0 - 13.0);
+}
+
+#[test]
+fn fullscreen_hides_the_status_bar() {
+    let p = profiles::get("flipper-one").unwrap();
+    let mut s = screen();
+    s.fullscreen = true;
+    let f = layout(&s, &p, &mut UiState::default());
+    assert!(!f.items.iter().any(|i| matches!(i.kind, ItemKind::StatusBar { .. })));
+    assert!(f.items.iter().any(|i| matches!(i.kind, ItemKind::TitleBar { .. }) && i.rect.y == 0.0));
 }
 
 #[test]
@@ -41,7 +62,7 @@ fn keys_on_the_right_edge_narrow_the_body() {
     let p = profiles::get("color-320x240").unwrap();
     let f = layout(&screen(), &p, &mut UiState::default());
     assert!(softkeys(&f).iter().all(|k| k.1 == Edge::Right && k.2.right() == 320.0));
-    assert!(f.body.right() <= 320.0 - 52.0);
+    assert!(f.body.right() <= 320.0 - 46.0);
     assert!(f.body.bottom() > 230.0);
 }
 

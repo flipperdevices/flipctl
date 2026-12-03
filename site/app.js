@@ -4,6 +4,8 @@ import * as dice from "./plugins/dice.js";
 
 const LCDS = { "flipper-one": 2, "mono-128x64": 2, "portrait-144x256": 1, "color-320x240": 1 };
 const ROLES = ["escape", "view", "power", "edit", "run"];
+// What is printed on the Flipper One's soft keys.
+const KEY_GLYPHS = { escape: "✕", view: "≡", power: "⏻", edit: "⛶", run: "✓" };
 const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "ok", " ": "ok", Backspace: "back", Escape: "back" };
 const PLUGINS = { dice };
 
@@ -15,6 +17,7 @@ metadata:
   id: shed-watch
   title: Shed freezer watch
   category: Sub-GHz
+  icon: thermometer
   owner: {client: workshop-laptop}
 spec:
   capabilities:
@@ -55,6 +58,7 @@ function keyButtons(id, profile, scale) {
     b.dataset.role = k.role;
     b.title = k.hint || k.role;
     if (k.role === "power") b.className = "power";
+    if (id === "flipper-one") b.textContent = KEY_GLYPHS[k.role] || "";
     const gap = 3;
     if (vertical) {
       Object.assign(b.style, { top: `${k.offset * scale + gap}px`, height: `${k.length * scale - 2 * gap}px`, width: "100%" });
@@ -65,13 +69,18 @@ function keyButtons(id, profile, scale) {
   }
 }
 
-function draw() {
-  for (const [id, scale] of Object.entries(LCDS)) {
+// The LCDs animate (selection glides, icons play), so they redraw every
+// frame; everything else only when the session changes.
+function drawLcds() {
+  for (const id of Object.keys(LCDS)) {
     const c = $(`#lcd-${id}`);
     const w = room.width(id), h = room.height(id);
     if (c.width !== w) { c.width = w; c.height = h; }
     c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(room.lcd(id)), w, h), 0, 0);
   }
+}
+
+function draw() {
   $("#term").innerHTML = room.terminal("terminal");
   $("#web").innerHTML = room.web("web");
   const t = room.toast();
@@ -96,10 +105,18 @@ function pumpPlugins() {
 // Advance simulations and redraw if anything changed. Runs on a timer and
 // right after every input, so presses show up immediately.
 function loop() {
+  const now = new Date();
+  room.set_clock(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
   room.tick(performance.now());
   pumpPlugins();
   const rev = room.revision();
   if (rev !== lastRev) { lastRev = rev; draw(); }
+  drawLcds();
+}
+
+function frame() {
+  loop();
+  requestAnimationFrame(frame);
 }
 
 function setActive(id) {
@@ -187,7 +204,9 @@ async function main() {
     room.act(JSON.stringify({ run: "listen" }));
   }
   loop();
-  setInterval(loop, 40);
+  requestAnimationFrame(frame);
+  // Timers keep the session moving where animation frames are throttled.
+  setInterval(loop, 100);
   // Any press anywhere on the stage redraws right away.
   for (const ev of ["click", "keydown", "wheel"]) document.addEventListener(ev, () => queueMicrotask(loop));
 }

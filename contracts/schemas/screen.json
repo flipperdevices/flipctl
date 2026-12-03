@@ -8,6 +8,17 @@
       "description": "The main area.",
       "$ref": "#/$defs/Node"
     },
+    "fullscreen": {
+      "description": "Ask for the whole display: no status bar.",
+      "type": "boolean"
+    },
+    "icon": {
+      "description": "An icon for the title; defaults to the app's.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "run": {
       "description": "A command to start when the screen opens.",
       "type": [
@@ -18,6 +29,17 @@
     "softkeys": {
       "description": "Actions bound to the device's soft keys. Escape defaults to Back.",
       "$ref": "#/$defs/Softkeys"
+    },
+    "system": {
+      "description": "System status for the status bar. Filled in by the engine; anything an\napp puts here is replaced.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SystemStatus"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "title": {
       "description": "Shown in the title bar, if the profile has one.",
@@ -168,6 +190,12 @@
         },
         "field": {
           "description": "Take one field of each record (a series), or of a single record.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon": {
           "type": [
             "string",
             "null"
@@ -454,6 +482,13 @@
           ]
         },
         "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "icon": {
+          "description": "An icon name; animated icons play while the row is focused.",
           "type": [
             "string",
             "null"
@@ -1039,6 +1074,34 @@
               "type": "null"
             }
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "SystemStatus": {
+      "description": "What the status bar shows.",
+      "type": "object",
+      "properties": {
+        "battery": {
+          "description": "Battery charge in percent.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "busy": {
+          "description": "A command is running in the background.",
+          "type": "boolean"
+        },
+        "time": {
+          "description": "Local time, `HH:MM`.",
+          "type": "string"
+        },
+        "wifi": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

@@ -34,10 +34,12 @@ pub fn layout(screen: &Screen, profile: &Profile, ui: &mut UiState) -> Frame {
     let p = profile;
     let (w, h) = (p.screen.width, p.screen.height);
     let mut items = Vec::new();
+    let quiet = p.frame.quiet_keys;
     let label_of = |role: SoftkeyRole| -> (Option<String>, bool) {
         match role {
+            SoftkeyRole::Power if quiet => (None, false),
             SoftkeyRole::Power => (Some("Power".into()), false),
-            SoftkeyRole::Escape if screen.softkeys.escape.is_none() => (Some("Back".into()), true),
+            SoftkeyRole::Escape if screen.softkeys.escape.is_none() => (if quiet { None } else { Some("Back".into()) }, true),
             r => match screen.softkeys.get(r) {
                 Some(k) => (Some(k.label.clone()), !k.disabled),
                 None => (None, false),
@@ -60,7 +62,7 @@ pub fn layout(screen: &Screen, profile: &Profile, ui: &mut UiState) -> Frame {
         .iter()
         .filter_map(|k| {
             let (label, enabled) = label_of(k.role);
-            if k.collapse && (label.is_none() || k.role == SoftkeyRole::Power) {
+            if (k.collapse || quiet) && (label.is_none() || k.role == SoftkeyRole::Power) {
                 return None;
             }
             Some((k.clone(), label, enabled))
@@ -82,6 +84,15 @@ pub fn layout(screen: &Screen, profile: &Profile, ui: &mut UiState) -> Frame {
         let d = k.depth.unwrap_or(default_depth);
         band[edge_ix(k.edge)] = band[edge_ix(k.edge)].max(d);
     }
+    // The status bar sits above everything else unless the screen asks
+    // for the whole display.
+    let y0 = match (&p.frame.status, screen.fullscreen) {
+        (Some(st), false) => {
+            items.push(item(Rect::new(0.0, 0.0, w, st.height), ItemKind::StatusBar { status: screen.system.clone().unwrap_or_default() }));
+            st.height
+        }
+        _ => 0.0,
+    };
     let has_title = p.frame.title.is_some() && (screen.title.is_some() || band[0] > 0.0);
     if let Some(t) = &p.frame.title {
         if has_title {
@@ -96,12 +107,13 @@ pub fn layout(screen: &Screen, profile: &Profile, ui: &mut UiState) -> Frame {
         let reaches = |e: Edge| keys.iter().any(|(k, ..)| k.edge == e && k.offset < top);
         let (l0, r0) = (if reaches(Edge::Left) { left } else { 0.0 }, if reaches(Edge::Right) { w - right } else { w });
         let end = keys.iter().filter(|(k, ..)| k.edge == Edge::Top).map(|(k, ..)| k.offset).fold(r0, f32::min);
-        items.push(item(Rect::new(l0, 0.0, (end - l0).max(0.0), top), ItemKind::TitleBar { title: screen.title.clone().unwrap_or_default() }));
+        let icon = screen.icon.clone().filter(|_| p.metrics.icon > 0.0);
+        items.push(item(Rect::new(l0, y0, (end - l0).max(0.0), top), ItemKind::TitleBar { title: screen.title.clone().unwrap_or_default(), icon }));
     }
     for (k, label, enabled) in &keys {
         let d = band[edge_ix(k.edge)];
         let rect = match k.edge {
-            Edge::Top => Rect::new(k.offset, 0.0, k.length, d),
+            Edge::Top => Rect::new(k.offset, y0, k.length, d),
             Edge::Bottom => Rect::new(k.offset, h - d, k.length, d),
             Edge::Left => Rect::new(0.0, k.offset, d, k.length),
             Edge::Right => Rect::new(w - d, k.offset, d, k.length),
@@ -109,41 +121,14 @@ pub fn layout(screen: &Screen, profile: &Profile, ui: &mut UiState) -> Frame {
         items.push(item(rect, ItemKind::Softkey { role: k.role, label: label.clone(), enabled: *enabled, edge: k.edge, hint: k.hint.clone() }));
     }
     let inset = p.frame.inset;
-    let body = Rect::new(left + inset, top + inset, (w - left - right - 2.0 * inset).max(0.0), (bottom - top - 2.0 * inset).max(0.0));
+    let body = Rect::new(left + inset, y0 + top + inset, (w - left - right - 2.0 * inset).max(0.0), (bottom - y0 - top - 2.0 * inset).max(0.0));
 
-    let mut b = Builder { p, tree: TaffyTree::new(), emits: Vec::new() };
-    let root_child = b.build(&screen.body, "b");
-    let root = b
-        .tree
-        .new_with_children(
-            Style {
-                flex_direction: FlexDirection::Column,
-                size: Size { width: length(body.w), height: auto() },
-                min_size: Size { width: auto(), height: length(body.h) },
-                ..Default::default()
-            },
-            &[root_child],
-        )
-        .unwrap();
-    // The single child should fill the body when it is shorter than it.
-    let mut st = b.tree.style(root_child).unwrap().clone();
-    if st.flex_grow == 0.0 {
-        st.flex_grow = 1.0;
-        b.tree.set_style(root_child, st).unwrap();
+    // A body that overflows gives up a gutter for its scrollbar.
+    let gutter = if p.screen.unit == Unit::Cell { 1.0 } else { (p.spacing.x * 2.0).max(4.0) };
+    let (mut b, mut abs, mut content_h) = flow(p, &screen.body, body.w, body.h);
+    if content_h > body.h + 0.5 {
+        (b, abs, content_h) = flow(p, &screen.body, (body.w - gutter).max(0.0), body.h);
     }
-    let p2 = p.clone();
-    b.tree
-        .compute_layout_with_measure(root, Size { width: AvailableSpace::Definite(body.w), height: AvailableSpace::MaxContent }, |input, _id, ctx, _style| {
-            let size = match ctx {
-                Some(c) => measure(&p2, c, input.known_dimensions, input.available_space),
-                None => Size::ZERO,
-            };
-            taffy::LayoutOutput::from_outer_size(size)
-        })
-        .unwrap();
-    let mut abs = HashMap::new();
-    absolute(&b.tree, root, 0.0, 0.0, &mut abs);
-    let content_h = b.tree.layout(root).unwrap().size.height;
 
     // Focus order is document order.
     let mut focus_order: Vec<Focusable> = Vec::new();
@@ -181,7 +166,9 @@ pub fn layout(screen: &Screen, profile: &Profile, ui: &mut UiState) -> Frame {
     for e in &b.emits {
         let r = abs[&e.node];
         let rect = Rect::new(body.x + r.x, body.y + r.y - ui.scroll, r.w, r.h);
-        if !rect.intersects(&body) && rect.h > 0.0 {
+        // Keep a body's height of overscan so painters can animate scrolling.
+        let overscan = Rect::new(body.x, body.y - body.h, body.w, body.h * 3.0);
+        if !rect.intersects(&overscan) && rect.h > 0.0 {
             continue;
         }
         let is_focused = focused.is_some_and(|i| focus_order[i].key == e.key);
@@ -190,13 +177,52 @@ pub fn layout(screen: &Screen, profile: &Profile, ui: &mut UiState) -> Frame {
         items.push(Item { rect, focused: is_focused, in_body: true, focus, kind });
     }
     if max_scroll > 0.0 {
-        let sw = if p.screen.unit == Unit::Cell { 1.0 } else { (p.spacing.x).max(2.0) };
+        let sw = gutter;
         items.push(item(
             Rect::new(w - sw, body.y, sw, body.h),
             ItemKind::Scrollbar { offset: ui.scroll, visible: body.h, total: content_h },
         ));
     }
     Frame { profile: p.id.clone(), width: w, height: h, body, items, focus_order, focused }
+}
+
+/// Lays out the body tree at `width`; returns the builder, absolute rects
+/// and the content height.
+fn flow<'a>(p: &'a Profile, node: &Node, width: f32, min_h: f32) -> (Builder<'a>, HashMap<NodeId, Rect>, f32) {
+    let mut b = Builder { p, tree: TaffyTree::new(), emits: Vec::new() };
+    let root_child = b.build(node, "b");
+    let root = b
+        .tree
+        .new_with_children(
+            Style {
+                flex_direction: FlexDirection::Column,
+                size: Size { width: length(width), height: auto() },
+                min_size: Size { width: auto(), height: length(min_h) },
+                ..Default::default()
+            },
+            &[root_child],
+        )
+        .unwrap();
+    // The single child should fill the body when it is shorter than it.
+    let mut st = b.tree.style(root_child).unwrap().clone();
+    if st.flex_grow == 0.0 {
+        st.flex_grow = 1.0;
+        b.tree.set_style(root_child, st).unwrap();
+    }
+    let p2 = p.clone();
+    b.tree
+        .compute_layout_with_measure(root, Size { width: AvailableSpace::Definite(width), height: AvailableSpace::MaxContent }, |input, _id, ctx, _style| {
+            let size = match ctx {
+                Some(c) => measure(&p2, c, input.known_dimensions, input.available_space),
+                None => Size::ZERO,
+            };
+            taffy::LayoutOutput::from_outer_size(size)
+        })
+        .unwrap();
+    let mut abs = HashMap::new();
+    absolute(&b.tree, root, 0.0, 0.0, &mut abs);
+    let content_h = b.tree.layout(root).unwrap().size.height;
+    (b, abs, content_h)
 }
 
 /// What a key press means on a laid-out frame.
@@ -355,27 +381,75 @@ enum Ctx {
     Fixed { w: f32, h: f32 },
 }
 
-fn glyph(p: &Profile, s: TextSize) -> flipctl_contract::profile::Glyph {
+fn glyph(p: &Profile, s: TextSize) -> &flipctl_contract::profile::Glyph {
     match s {
-        TextSize::Small => p.font.small,
-        TextSize::Normal => p.font.normal,
-        TextSize::Large => p.font.large,
+        TextSize::Small => &p.font.small,
+        TextSize::Normal => &p.font.normal,
+        TextSize::Large => &p.font.large,
     }
+}
+
+/// Width of `s` in screen units: exact for bitmap faces, by character count
+/// for monospace profiles.
+pub fn text_w(p: &Profile, size: TextSize, s: &str) -> f32 {
+    let g = glyph(p, size);
+    match g.face.as_deref().and_then(flipctl_pixels::face) {
+        Some(f) => f.width(s) as f32,
+        None => s.chars().count() as f32 * g.w,
+    }
+}
+
+/// Wraps `text` to `max_w` screen units with the profile's font.
+pub fn wrap_text(p: &Profile, size: TextSize, text: &str, max_w: f32) -> Vec<String> {
+    let g = glyph(p, size);
+    match g.face.as_deref().and_then(flipctl_pixels::face) {
+        Some(f) => wrap_by(text, max_w as i32, |s| f.width(s)),
+        None => wrap(text, (max_w / g.w).floor().max(1.0) as usize),
+    }
+}
+
+/// Greedy word wrap by measured width; words wider than a line are broken.
+pub fn wrap_by(text: &str, max_w: i32, width: impl Fn(&str) -> i32) -> Vec<String> {
+    let mut out = Vec::new();
+    for para in text.split('\n') {
+        let mut line = String::new();
+        for word in para.split_whitespace() {
+            let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+            if width(&candidate) <= max_w {
+                line = candidate;
+                continue;
+            }
+            if !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+            }
+            // Break a word that does not fit on its own.
+            let mut part = String::new();
+            for c in word.chars() {
+                part.push(c);
+                if width(&part) > max_w && part.chars().count() > 1 {
+                    part.pop();
+                    out.push(std::mem::replace(&mut part, c.to_string()));
+                }
+            }
+            line = part;
+        }
+        out.push(line);
+    }
+    out
 }
 
 fn measure(p: &Profile, c: &Ctx, known: Size<Option<f32>>, avail: Size<AvailableSpace>) -> Size<f32> {
     match c {
         Ctx::Text { text, size } => {
             let g = glyph(p, *size);
-            let full = text.split('\n').map(|l| l.chars().count()).max().unwrap_or(0) as f32 * g.w;
-            let longest = text.split_whitespace().map(|w| w.chars().count()).max().unwrap_or(0) as f32 * g.w;
+            let full = text.split('\n').map(|l| text_w(p, *size, l)).fold(0.0, f32::max);
+            let longest = text.split_whitespace().map(|w| text_w(p, *size, w)).fold(0.0, f32::max);
             let width = known.width.unwrap_or(match avail.width {
                 AvailableSpace::Definite(w) => full.min(w),
                 AvailableSpace::MinContent => longest,
                 AvailableSpace::MaxContent => full,
             });
-            let cols = (width / g.w).floor().max(1.0) as usize;
-            let lines = wrap(text, cols).len().max(1) as f32;
+            let lines = wrap_text(p, *size, text, width).len().max(1) as f32;
             Size { width, height: known.height.unwrap_or(lines * g.h) }
         }
         Ctx::Line { min_chars, extra_w, h } => {
@@ -401,7 +475,7 @@ enum What {
     Panel { border: bool },
     Text { text: String, size: TextSize, tone: Tone, align: TextAlign },
     Button { label: String, primary: bool, enabled: bool, action: Action },
-    Row { label: String, detail: Option<String>, action: Option<Action> },
+    Row { label: String, detail: Option<String>, icon: Option<String>, action: Option<Action> },
     Field { label: String, value: String, id: String, field: FieldKind },
     TableRow { header: bool, cells: Vec<(f32, String)> },
     Progress { label: Option<String>, value: Option<f64> },
@@ -427,12 +501,9 @@ impl Emit {
         let width = rect.w;
         match &self.what {
             What::Panel { border } => ItemKind::Panel { border: *border },
-            What::Text { text, size, tone, align } => {
-                let cols = (width / glyph(p, *size).w).floor().max(1.0) as usize;
-                ItemKind::Text { lines: wrap(text, cols), size: *size, tone: *tone, align: *align }
-            }
+            What::Text { text, size, tone, align } => ItemKind::Text { lines: wrap_text(p, *size, text, width), size: *size, tone: *tone, align: *align },
             What::Button { label, primary, enabled, .. } => ItemKind::Button { label: label.clone(), primary: *primary, enabled: *enabled },
-            What::Row { label, detail, action } => ItemKind::Row { label: label.clone(), detail: detail.clone(), actionable: action.is_some() },
+            What::Row { label, detail, icon, action } => ItemKind::Row { label: label.clone(), detail: detail.clone(), icon: icon.clone(), actionable: action.is_some() },
             What::Field { label, value, field, .. } => ItemKind::Field { label: label.clone(), value: value.clone(), field: field.clone() },
             What::TableRow { header, cells } => ItemKind::TableRow { header: *header, cells: table_cells(rect, cells) },
             What::Progress { label, value } => ItemKind::Progress { label: label.clone(), value: *value },
@@ -541,7 +612,7 @@ impl Builder<'_> {
             }
             Node::Text(t) => self.leaf(style, Ctx::Text { text: t.text.clone(), size: t.size }, path.into(), What::Text { text: t.text.clone(), size: t.size, tone: t.tone, align: t.align }),
             Node::Button(b) => {
-                let w = b.label.chars().count() as f32 * p.font.normal.w + 2.0 * pad;
+                let w = text_w(p, TextSize::Normal, &b.label) + 2.0 * pad;
                 let key = path.to_string();
                 self.leaf(
                     style,
@@ -561,11 +632,16 @@ impl Builder<'_> {
                     .enumerate()
                     .map(|(i, it)| {
                         let min = it.label.chars().count().min(12);
+                        let icon = it.icon.clone().filter(|_| p.metrics.icon > 0.0);
+                        let (h, extra) = match icon {
+                            Some(_) => (ch.max(p.metrics.icon + 6.0), p.metrics.icon + 4.0),
+                            None => (ch, 0.0),
+                        };
                         self.leaf(
                             Style { flex_shrink: 0.0, ..Default::default() },
-                            Ctx::Line { min_chars: min, extra_w: 2.0 * pad, h: ch },
+                            Ctx::Line { min_chars: min, extra_w: 2.0 * pad + extra, h },
                             format!("{path}#{i}"),
-                            What::Row { label: it.label.clone(), detail: it.detail.clone(), action: it.action.clone() },
+                            What::Row { label: it.label.clone(), detail: it.detail.clone(), icon, action: it.action.clone() },
                         )
                     })
                     .collect();

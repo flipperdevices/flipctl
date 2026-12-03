@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 flipctl-contract.workspace = true
-embedded-graphics.workspace = true
+flipctl-pixels.workspace = true
 
 [lints]
 workspace = true
