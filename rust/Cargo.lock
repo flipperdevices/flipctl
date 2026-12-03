@@ -523,6 +523,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "flipctl-pixels"
+version = "0.1.0"
+
+[[package]]
 name = "flipctl-showroom"
 version = "0.1.0"
 dependencies = [

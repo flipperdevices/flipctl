@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/flipctl-contract",
     "crates/flipctl-layout",
+    "crates/flipctl-pixels",
     "crates/flipctl-engine",
     "crates/flipctl-painter-lcd",
     "crates/flipctl-painter-tui",
@@ -44,6 +45,7 @@ quote = "1"
 proc-macro2 = "1"
 flipctl-contract = { path = "crates/flipctl-contract" }
 flipctl-layout = { path = "crates/flipctl-layout" }
+flipctl-pixels = { path = "crates/flipctl-pixels" }
 flipctl-host = { path = "crates/flipctl-host" }
 flipctl-painter-lcd = { path = "crates/flipctl-painter-lcd" }
 flipctl-painter-tui = { path = "crates/flipctl-painter-tui" }
