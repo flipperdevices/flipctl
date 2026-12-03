@@ -54,6 +54,9 @@ SDKs only make producing these documents pleasant: Rust derives, TypeScript
 builders, Python decorators. The showroom shows the intended shape. They
 compile to the same messages, so nothing in the host depends on them.
 
+[app-sketches.md](app-sketches.md) has example apps for both levels and
+possible SDK shapes, for discussion.
+
 ## Level 2: surfaces
 
 A `surface` widget reserves a pixel area. While it has focus, D-pad keys go
