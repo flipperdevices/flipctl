@@ -39,7 +39,7 @@ flowchart LR
 | Level | The app is | Good for | Status |
 |---|---|---|---|
 | 0 | A YAML manifest plus commands whose output feeds bound widgets | Scanners, dashboards, LLM-generated tools | Built |
-| 1 | A process in any language answering `render` and `call` ([plugins.md](plugins.md)) | Apps with logic | Engine side built; showroom runs a JS plugin |
+| 1 | A process in any language answering `render` and `call` ([plugins.md](plugins.md)) | Apps with logic | Built: Python example in the TUI, JavaScript in the showroom |
 | 2 | A level 1 app that adds a *surface* widget and gets raw keys | Games, live visualizations | Contract defined; not built |
 
 Levels share the same screen documents. A level 2 game still has a title, soft
@@ -63,8 +63,10 @@ rust/        the reference implementation (Cargo workspace)
   crates/flipctl-painter-lcd    grayscale framebuffer (embedded-graphics)
   crates/flipctl-painter-tui    terminal cells (ratatui)
   crates/flipctl-painter-web    positioned HTML
+  crates/flipctl-host           runs effects with real processes and plugins
+  crates/flipctl-tui            the terminal frontend
   crates/flipctl-showroom       all of the above in wasm, for site/
-examples/    apps/*.yaml and screens/*.yaml
+examples/    apps/*.yaml, screens/*.yaml, plugins/ (Python with no SDK)
 site/        the showroom page (GitHub Pages)
 docs/        this proposal
 ```
@@ -77,8 +79,8 @@ Each one is useful on its own.
 |---|---|---|
 | M0 | Contracts: types, schemas, profiles | Done |
 | M1 | Layout and the three painters; showroom | Done |
-| M2 | Daemon: real processes, HTTP API, device and terminal frontends | Next |
-| M3 | Level 1 process host plus Rust, Python and TypeScript SDKs | Engine side done |
+| M2 | Daemon: real processes, HTTP API, device and terminal frontends | Process host and terminal frontend built; HTTP daemon next |
+| M3 | Level 1 process host plus Rust, Python and TypeScript SDKs | Host done; SDKs sketched |
 | M4 | Agent tools (MCP): register, preview, run, read screens | Designed (prototype in an earlier Go branch) |
 | M5 | Level 2 surfaces | Designed |
 
@@ -92,5 +94,6 @@ Short records of the choices and their alternatives: [decisions.md](decisions.md
 cd rust && cargo test                      # contracts, layout, engine
 cargo run -p flipctl-contract --bin flipctl-contracts   # regenerate contracts/schemas
 cargo run -p flipctl-showroom --example snapshot -- ../examples/screens/weather.yaml out/
+cargo run -p flipctl-tui -- ../examples/apps/*.yaml   # from the repo root for the Python plugin
 site/build.sh                              # wasm into site/pkg, then serve site/
 ```
