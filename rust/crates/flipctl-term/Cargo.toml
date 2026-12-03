@@ -1,5 +1,5 @@
 [package]
-name = "flipctl-tui"
+name = "flipctl-term"
 description = "FlipCTL in a terminal: the engine with real processes, drawn by the terminal painter"
 version.workspace = true
 edition.workspace = true

@@ -1,5 +1,5 @@
 //! The terminal painter: draws a frame into a ratatui buffer (one cell per
-//! screen unit). The `flipctl-tui` binary flushes it to a real terminal; the
+//! screen unit). The `flipctl-term` binary flushes it to a real terminal; the
 //! showroom converts the same buffer to HTML with [`to_html`].
 
 use flipctl_contract::layout::{FieldKind, Frame, ItemKind, Rect};

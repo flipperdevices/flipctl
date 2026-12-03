@@ -1,4 +1,4 @@
-//! `flipctl-tui [APP.yaml ...]`: FlipCTL in a terminal.
+//! `flipctl-term [APP.yaml ...]`: FlipCTL in a terminal.
 //!
 //! Arrows move, Enter activates, Esc/Backspace go back, F1-F5 (or 1-5) are
 //! the soft keys, Ctrl-C quits. Apps given on the command line are

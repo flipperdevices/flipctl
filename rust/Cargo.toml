@@ -9,7 +9,7 @@ members = [
     "crates/flipctl-painter-web",
     "crates/flipctl-showroom",
     "crates/flipctl-host",
-    "crates/flipctl-tui",
+    "crates/flipctl-term",
 ]
 
 [workspace.package]

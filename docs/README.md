@@ -64,7 +64,7 @@ rust/        the reference implementation (Cargo workspace)
   crates/flipctl-painter-tui    terminal cells (ratatui)
   crates/flipctl-painter-web    positioned HTML
   crates/flipctl-host           runs effects with real processes and plugins
-  crates/flipctl-tui            the terminal frontend
+  crates/flipctl-term           the terminal frontend
   crates/flipctl-showroom       all of the above in wasm, for site/
 examples/    apps/*.yaml, screens/*.yaml, plugins/ (Python with no SDK)
 site/        the showroom page (GitHub Pages)
@@ -94,6 +94,6 @@ Short records of the choices and their alternatives: [decisions.md](decisions.md
 cd rust && cargo test                      # contracts, layout, engine
 cargo run -p flipctl-contract --bin flipctl-contracts   # regenerate contracts/schemas
 cargo run -p flipctl-showroom --example snapshot -- ../examples/screens/weather.yaml out/
-cargo run -p flipctl-tui -- ../examples/apps/*.yaml   # from the repo root for the Python plugin
+cargo run -p flipctl-term -- ../examples/apps/*.yaml   # from the repo root for the Python plugin
 site/build.sh                              # wasm into site/pkg, then serve site/
 ```

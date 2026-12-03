@@ -539,7 +539,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "flipctl-tui"
+name = "flipctl-term"
 version = "0.1.0"
 dependencies = [
  "flipctl-contract",

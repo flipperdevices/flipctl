@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A level 1 plugin with no SDK: JSON-RPC lines on stdin/stdout.
 
-Run it through FlipCTL:  flipctl-tui examples/apps/dice.yaml
+Run it through FlipCTL:  flipctl-term examples/apps/dice.yaml
 """
 import json
 import random
