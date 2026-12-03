@@ -165,3 +165,6 @@ main { max-width: 1500px; margin: 0 auto; padding: 0 20px; }
 .lang pre { border-radius: 0; font-size: 13.5px; padding: 18px 22px; }
 .links { padding-left: 20px; } .links li { margin: 6px 0; }
 footer { text-align: center; color: var(--dim); font-size: 13px; padding: 30px 20px 50px; border-top: 1px solid var(--line); }
+.tabs button.cta { background: var(--orange); color: var(--ink); font-weight: 650; }
+.tabs button.cta:hover { background: var(--orange-soft); }
+.tabs button.cta.on { box-shadow: inset 0 0 0 2px var(--ink), 0 0 0 2px var(--orange); }
