@@ -24,9 +24,12 @@ button { font: inherit; cursor: pointer; }
 main { max-width: 1500px; margin: 0 auto; padding: 0 20px; }
 
 /* ---- stage ---- */
-.stage { position: relative; display: grid; gap: 28px; grid-template-columns: minmax(560px, 1.1fr) minmax(560px, 1fr); align-items: start; padding: 24px 0; }
-.web-col, .subs-col { grid-column: 1 / -1; }
-@media (max-width: 1180px) { .stage { grid-template-columns: 1fr; } }
+/* Device and terminal share a row while they fit; otherwise the terminal
+   drops below. Both shrink a little on laptop screens first. */
+.stage { position: relative; display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; padding: 24px 0; }
+.device-col { flex: 0 1 auto; }
+.term-col { flex: 1 1 auto; }
+.web-col, .subs-col { flex: 1 1 100%; }
 .viewer { min-width: 0; }
 .viewer.active .label b { color: var(--orange); }
 .label { display: flex; gap: 10px; align-items: baseline; margin: 0 0 10px; font-size: 14px; }
@@ -39,8 +42,7 @@ main { max-width: 1500px; margin: 0 auto; padding: 0 20px; }
   background: linear-gradient(160deg, #3b3530, #24201c); box-shadow: inset 0 1px 0 #5a524a, 0 18px 40px #0008; }
 .device-face { display: flex; flex-direction: column; gap: 6px; }
 .bezel { padding: 8px; border-radius: 10px; background: #0b0908; box-shadow: inset 0 0 0 2px #000; }
-#lcd-flipper-one { width: 512px; height: 288px; }
-@media (max-width: 640px) { #lcd-flipper-one { width: 256px; height: 144px; } }
+#lcd-flipper-one { width: clamp(min(384px, calc(100vw - 260px)), 30vw, 512px); height: auto; aspect-ratio: 16 / 9; }
 .softkeys { position: relative; height: 26px; margin: 0 8px; }
 .softkeys button { position: absolute; top: 0; height: 100%; border: 0; border-radius: 6px; background: #4a423b; box-shadow: inset 0 -3px 0 #2a2420, 0 1px 0 #6a6058; }
 .softkeys button:active { transform: translateY(2px); box-shadow: inset 0 -1px 0 #2a2420; }
@@ -75,7 +77,7 @@ main { max-width: 1500px; margin: 0 auto; padding: 0 20px; }
 .term-bar { display: flex; gap: 7px; align-items: center; padding: 9px 12px; background: var(--panel2); font-size: 12px; color: var(--dim); }
 .term-bar i { width: 11px; height: 11px; border-radius: 50%; background: #4a423b; }
 .term-bar span { margin-left: 8px; }
-#term { margin: 0; padding: 10px 12px; font-size: 13px; line-height: 1.25; outline: none; overflow-x: auto; }
+#term { margin: 0; padding: 10px 12px; font-size: clamp(11px, 0.9vw, 13px); line-height: 1.25; outline: none; overflow-x: auto; }
 #term span { white-space: pre; }
 
 /* the web viewer */
@@ -143,8 +145,8 @@ main { max-width: 1500px; margin: 0 auto; padding: 0 20px; }
 .tabs button.on { background: var(--bg); color: var(--fg); }
 .tab-body { padding: 4px 18px 18px; }
 .hint { color: var(--dim); font-size: 14px; }
-.doc { max-height: 360px; overflow: auto; margin: 0; padding: 14px; border-radius: 10px; background: var(--bg); font-size: 13px; color: #e0d3c4; }
-#install textarea { width: 100%; height: 300px; padding: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: 13px/1.45 var(--mono); }
+.doc { max-height: min(680px, 75vh); overflow: auto; margin: 0; padding: 18px 20px; border-radius: 10px; background: var(--bg); font-size: 14.5px; line-height: 1.55; color: #e0d3c4; }
+#install textarea { width: 100%; height: min(560px, 65vh); padding: 18px 20px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: 14.5px/1.55 var(--mono); }
 .row { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
 .primary { border: 0; border-radius: 999px; padding: 8px 18px; background: var(--orange); color: var(--ink); font-weight: 650; }
 #install-msg { color: var(--dim); font-size: 14px; }

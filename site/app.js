@@ -63,7 +63,9 @@ function keyButtons(id, profile, scale) {
     if (vertical) {
       Object.assign(b.style, { top: `${k.offset * scale + gap}px`, height: `${k.length * scale - 2 * gap}px`, width: "100%" });
     } else {
-      Object.assign(b.style, { left: `${k.offset * scale + gap}px`, width: `${k.length * scale - 2 * gap}px` });
+      // Percentages, so the keys follow the LCD when it is scaled down.
+      const pct = (v) => `${(v / profile.screen.width) * 100}%`;
+      Object.assign(b.style, { left: `calc(${pct(k.offset)} + ${gap}px)`, width: `calc(${pct(k.length)} - ${2 * gap}px)` });
     }
     host.append(b);
   }
