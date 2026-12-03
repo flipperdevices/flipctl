@@ -1,0 +1,327 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Profile",
+  "type": "object",
+  "properties": {
+    "font": {
+      "$ref": "#/$defs/FontSpec"
+    },
+    "frame": {
+      "$ref": "#/$defs/FrameSpec"
+    },
+    "id": {
+      "type": "string"
+    },
+    "input": {
+      "$ref": "#/$defs/InputSpec"
+    },
+    "metrics": {
+      "$ref": "#/$defs/Metrics"
+    },
+    "name": {
+      "type": "string"
+    },
+    "screen": {
+      "$ref": "#/$defs/ScreenSpec"
+    },
+    "spacing": {
+      "description": "Screen units per style spacing unit, per axis. Terminals use whole\ncells, so their vertical spacing is coarse.",
+      "$ref": "#/$defs/Spacing"
+    },
+    "summary": {
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "screen",
+    "font",
+    "spacing",
+    "frame",
+    "metrics",
+    "input"
+  ],
+  "$defs": {
+    "Depth": {
+      "description": "Color depth. Renderers map levels onto their palette (the FlipCTL palette\nis orange on dark).",
+      "type": "string",
+      "enum": [
+        "mono",
+        "gray4",
+        "gray64",
+        "color"
+      ]
+    },
+    "Edge": {
+      "type": "string",
+      "enum": [
+        "top",
+        "bottom",
+        "left",
+        "right"
+      ]
+    },
+    "FontSpec": {
+      "description": "Monospace metrics for each text size, in screen units.",
+      "type": "object",
+      "properties": {
+        "large": {
+          "$ref": "#/$defs/Glyph"
+        },
+        "normal": {
+          "$ref": "#/$defs/Glyph"
+        },
+        "small": {
+          "$ref": "#/$defs/Glyph"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "small",
+        "normal",
+        "large"
+      ]
+    },
+    "FrameSpec": {
+      "description": "The fixed parts of the screen around the body.",
+      "type": "object",
+      "properties": {
+        "inset": {
+          "description": "Space between the frame and the body.",
+          "type": "number",
+          "format": "float"
+        },
+        "keys": {
+          "description": "Soft key labels, each placed exactly where its physical control is.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/KeySpec"
+          }
+        },
+        "title": {
+          "description": "A title band across the top; absent hides titles.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TitleSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "inset"
+      ]
+    },
+    "Glyph": {
+      "type": "object",
+      "properties": {
+        "h": {
+          "type": "number",
+          "format": "float"
+        },
+        "w": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "w",
+        "h"
+      ]
+    },
+    "InputSpec": {
+      "type": "object",
+      "properties": {
+        "dpad": {
+          "type": "boolean"
+        },
+        "keyboard": {
+          "type": "boolean"
+        },
+        "pointer": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "dpad",
+        "pointer",
+        "keyboard"
+      ]
+    },
+    "KeySpec": {
+      "description": "Where one soft key's label goes. Keys on the same edge form a band as\nthick as its thickest key; the body gets what the bands leave.",
+      "type": "object",
+      "properties": {
+        "collapse": {
+          "description": "Hide the label when the screen does not bind this key (toolbars);\nphysical keys keep their place.",
+          "type": "boolean",
+          "default": false
+        },
+        "depth": {
+          "description": "Recommended thickness into the screen; defaults to one line of small\ntext plus padding.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "edge": {
+          "$ref": "#/$defs/Edge"
+        },
+        "hint": {
+          "description": "The physical control's name, for frontends that show it (\"F5\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "length": {
+          "description": "Extent along the edge.",
+          "type": "number",
+          "format": "float"
+        },
+        "offset": {
+          "description": "Distance along the edge from its start (left for top/bottom, top for\nleft/right), in screen units.",
+          "type": "number",
+          "format": "float"
+        },
+        "role": {
+          "$ref": "#/$defs/SoftkeyRole"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "edge",
+        "offset",
+        "length"
+      ]
+    },
+    "Metrics": {
+      "description": "Intrinsic sizes of controls, in screen units.",
+      "type": "object",
+      "properties": {
+        "chart_h": {
+          "type": "number",
+          "format": "float"
+        },
+        "control_h": {
+          "description": "Buttons, inputs and list rows.",
+          "type": "number",
+          "format": "float"
+        },
+        "gauge_h": {
+          "type": "number",
+          "format": "float"
+        },
+        "pad_x": {
+          "description": "Horizontal padding inside controls.",
+          "type": "number",
+          "format": "float"
+        },
+        "pixel": {
+          "description": "Size of one surface or pixel-art pixel, per axis (terminals draw\n2x4 braille dots per cell).",
+          "$ref": "#/$defs/Spacing"
+        },
+        "radius": {
+          "description": "Hint for painters; layout ignores it.",
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "control_h",
+        "pad_x",
+        "gauge_h",
+        "chart_h",
+        "pixel"
+      ]
+    },
+    "ScreenSpec": {
+      "type": "object",
+      "properties": {
+        "depth": {
+          "$ref": "#/$defs/Depth"
+        },
+        "height": {
+          "type": "number",
+          "format": "float"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        },
+        "width": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "unit",
+        "depth"
+      ]
+    },
+    "SoftkeyRole": {
+      "description": "The physical soft keys under the Flipper One screen, left to right.",
+      "type": "string",
+      "enum": [
+        "escape",
+        "view",
+        "power",
+        "edit",
+        "run"
+      ]
+    },
+    "Spacing": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "format": "float"
+        },
+        "y": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ]
+    },
+    "TitleSpec": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "height"
+      ]
+    },
+    "Unit": {
+      "type": "string",
+      "enum": [
+        "px",
+        "cell"
+      ]
+    }
+  }
+}

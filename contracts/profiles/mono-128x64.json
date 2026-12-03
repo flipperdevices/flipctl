@@ -1,0 +1,74 @@
+{
+  "id": "mono-128x64",
+  "name": "128x64 mono",
+  "summary": "Small monochrome display with three soft keys",
+  "screen": {
+    "width": 128,
+    "height": 64,
+    "unit": "px",
+    "depth": "mono"
+  },
+  "font": {
+    "small": {
+      "w": 4,
+      "h": 6
+    },
+    "normal": {
+      "w": 5,
+      "h": 8
+    },
+    "large": {
+      "w": 6,
+      "h": 10
+    }
+  },
+  "spacing": {
+    "x": 1,
+    "y": 1
+  },
+  "frame": {
+    "inset": 1,
+    "keys": [
+      {
+        "role": "escape",
+        "edge": "bottom",
+        "offset": 0,
+        "length": 43,
+        "depth": 9
+      },
+      {
+        "role": "edit",
+        "edge": "bottom",
+        "offset": 43,
+        "length": 42,
+        "depth": 9
+      },
+      {
+        "role": "run",
+        "edge": "bottom",
+        "offset": 85,
+        "length": 43,
+        "depth": 9
+      }
+    ],
+    "title": {
+      "height": 9
+    }
+  },
+  "metrics": {
+    "control_h": 9,
+    "pad_x": 2,
+    "gauge_h": 7,
+    "chart_h": 16,
+    "pixel": {
+      "x": 1,
+      "y": 1
+    },
+    "radius": 0
+  },
+  "input": {
+    "dpad": true,
+    "pointer": false,
+    "keyboard": false
+  }
+}

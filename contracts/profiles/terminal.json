@@ -1,0 +1,93 @@
+{
+  "id": "terminal",
+  "name": "Terminal",
+  "summary": "80x24 terminal cells; soft keys on F1-F5",
+  "screen": {
+    "width": 80,
+    "height": 24,
+    "unit": "cell",
+    "depth": "color"
+  },
+  "font": {
+    "small": {
+      "w": 1,
+      "h": 1
+    },
+    "normal": {
+      "w": 1,
+      "h": 1
+    },
+    "large": {
+      "w": 1,
+      "h": 1
+    }
+  },
+  "spacing": {
+    "x": 1,
+    "y": 0.5
+  },
+  "frame": {
+    "inset": 0,
+    "keys": [
+      {
+        "role": "escape",
+        "edge": "bottom",
+        "offset": 0,
+        "length": 16,
+        "depth": 1,
+        "hint": "Esc"
+      },
+      {
+        "role": "view",
+        "edge": "bottom",
+        "offset": 16,
+        "length": 16,
+        "depth": 1,
+        "hint": "F2"
+      },
+      {
+        "role": "power",
+        "edge": "bottom",
+        "offset": 32,
+        "length": 16,
+        "depth": 1,
+        "hint": "F3"
+      },
+      {
+        "role": "edit",
+        "edge": "bottom",
+        "offset": 48,
+        "length": 16,
+        "depth": 1,
+        "hint": "F4"
+      },
+      {
+        "role": "run",
+        "edge": "bottom",
+        "offset": 64,
+        "length": 16,
+        "depth": 1,
+        "hint": "F5"
+      }
+    ],
+    "title": {
+      "height": 1
+    }
+  },
+  "metrics": {
+    "control_h": 1,
+    "pad_x": 1,
+    "gauge_h": 1,
+    "chart_h": 4,
+    "pixel": {
+      "x": 0.5,
+      "y": 0.25
+    },
+    "radius": 0
+  },
+  "input": {
+    "dpad": true,
+    "pointer": false,
+    "keyboard": true
+  }
+}

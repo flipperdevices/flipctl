@@ -1,0 +1,859 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Frame",
+  "type": "object",
+  "properties": {
+    "body": {
+      "description": "The body's visible area; body items are clipped to it.",
+      "$ref": "#/$defs/Rect"
+    },
+    "focus_order": {
+      "description": "Focusable items in traversal order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Focusable"
+      }
+    },
+    "focused": {
+      "description": "Index into `focus_order`.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint",
+      "minimum": 0
+    },
+    "height": {
+      "type": "number",
+      "format": "float"
+    },
+    "items": {
+      "description": "Paint order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Item"
+      }
+    },
+    "profile": {
+      "type": "string"
+    },
+    "width": {
+      "type": "number",
+      "format": "float"
+    }
+  },
+  "required": [
+    "profile",
+    "width",
+    "height",
+    "body",
+    "items",
+    "focus_order"
+  ],
+  "$defs": {
+    "Action": {
+      "description": "What pressing a button, soft key or list row does. Every action is\ndeclared in the screen, so frontends, agents and reviewers can see all\npossible interactions without running anything.",
+      "oneOf": [
+        {
+          "description": "Previous screen (or the launcher).",
+          "type": "string",
+          "const": "back"
+        },
+        {
+          "description": "The launcher.",
+          "type": "string",
+          "const": "home"
+        },
+        {
+          "description": "Another screen of the same app, by id.",
+          "type": "object",
+          "properties": {
+            "go": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "go"
+          ]
+        },
+        {
+          "description": "Another app, by id.",
+          "type": "object",
+          "properties": {
+            "open": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "open"
+          ]
+        },
+        {
+          "description": "Start one of the app's declared commands with the current form.",
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "run"
+          ]
+        },
+        {
+          "description": "Cancel the app's running command.",
+          "type": "string",
+          "const": "cancel"
+        },
+        {
+          "description": "Ask the app's process (level 1) for something; it answers with a\nscreen. Templates in params are filled from the form and, in list\nrows, from the row's record.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "$ref": "#/$defs/Call"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "call"
+          ]
+        },
+        {
+          "description": "Approve a registration waiting for confirmation. Only honored from\nthe device's own input (soft key or button), never from the API.",
+          "type": "object",
+          "properties": {
+            "confirm": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "confirm"
+          ]
+        },
+        {
+          "description": "Reject a registration waiting for confirmation.",
+          "type": "object",
+          "properties": {
+            "reject": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "reject"
+          ]
+        }
+      ]
+    },
+    "Call": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {}
+            }
+          },
+          "required": [
+            "method"
+          ]
+        }
+      ]
+    },
+    "ChartKind": {
+      "type": "string",
+      "enum": [
+        "line",
+        "bar"
+      ]
+    },
+    "Edge": {
+      "type": "string",
+      "enum": [
+        "top",
+        "bottom",
+        "left",
+        "right"
+      ]
+    },
+    "FieldKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "text",
+            "toggle"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "object",
+              "properties": {
+                "max": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "min": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double"
+                },
+                "step": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "step"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "number"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "select": {
+              "type": "object",
+              "properties": {
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "options"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "select"
+          ]
+        }
+      ]
+    },
+    "Focusable": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "Stable across re-layouts of the same screen.",
+          "type": "string"
+        },
+        "rect": {
+          "$ref": "#/$defs/Rect"
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        }
+      },
+      "required": [
+        "key",
+        "rect",
+        "target"
+      ]
+    },
+    "Item": {
+      "type": "object",
+      "properties": {
+        "focus": {
+          "description": "Index into [`Frame::focus_order`] if this item is focusable.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "focused": {
+          "type": "boolean",
+          "default": false
+        },
+        "in_body": {
+          "description": "Items inside the scrolling body are clipped to it.",
+          "type": "boolean",
+          "default": false
+        },
+        "kind": {
+          "$ref": "#/$defs/ItemKind"
+        },
+        "rect": {
+          "$ref": "#/$defs/Rect"
+        }
+      },
+      "required": [
+        "rect",
+        "kind"
+      ]
+    },
+    "ItemKind": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "const": "title_bar"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "item",
+            "title"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "edge": {
+              "$ref": "#/$defs/Edge"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "hint": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "item": {
+              "type": "string",
+              "const": "softkey"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "role": {
+              "$ref": "#/$defs/SoftkeyRole"
+            }
+          },
+          "required": [
+            "item",
+            "role",
+            "enabled",
+            "edge"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "border": {
+              "type": "boolean"
+            },
+            "item": {
+              "type": "string",
+              "const": "panel"
+            }
+          },
+          "required": [
+            "item",
+            "border"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/TextAlign"
+            },
+            "item": {
+              "type": "string",
+              "const": "text"
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "size": {
+              "$ref": "#/$defs/TextSize"
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone"
+            }
+          },
+          "required": [
+            "item",
+            "lines",
+            "size",
+            "tone",
+            "align"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "item": {
+              "type": "string",
+              "const": "button"
+            },
+            "label": {
+              "type": "string"
+            },
+            "primary": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "item",
+            "label",
+            "primary",
+            "enabled"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "actionable": {
+              "type": "boolean"
+            },
+            "detail": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "item": {
+              "type": "string",
+              "const": "row"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "item",
+            "label",
+            "actionable"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/FieldKind"
+            },
+            "item": {
+              "type": "string",
+              "const": "field"
+            },
+            "label": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "item",
+            "label",
+            "value",
+            "field"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cells": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/Rect"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "header": {
+              "type": "boolean"
+            },
+            "item": {
+              "type": "string",
+              "const": "table_row"
+            }
+          },
+          "required": [
+            "item",
+            "header",
+            "cells"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "const": "progress"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "value": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          },
+          "required": [
+            "item"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "const": "gauge"
+            },
+            "label": {
+              "type": "string"
+            },
+            "max": {
+              "type": "number",
+              "format": "double"
+            },
+            "min": {
+              "type": "number",
+              "format": "double"
+            },
+            "text": {
+              "type": "string"
+            },
+            "value": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": [
+            "item",
+            "label",
+            "value",
+            "min",
+            "max",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "const": "chart"
+            },
+            "kind": {
+              "$ref": "#/$defs/ChartKind"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "max": {
+              "type": "number",
+              "format": "double"
+            },
+            "min": {
+              "type": "number",
+              "format": "double"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            }
+          },
+          "required": [
+            "item",
+            "values",
+            "kind",
+            "min",
+            "max"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "const": "pixels"
+            },
+            "pixel": {
+              "$ref": "#/$defs/Spacing"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "item",
+            "rows",
+            "pixel"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "const": "divider"
+            }
+          },
+          "required": [
+            "item"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "item": {
+              "type": "string",
+              "const": "surface"
+            },
+            "pixel": {
+              "$ref": "#/$defs/Spacing"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "item",
+            "id",
+            "rows",
+            "pixel"
+          ]
+        },
+        {
+          "description": "A scroll indicator for the body.",
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "const": "scrollbar"
+            },
+            "offset": {
+              "type": "number",
+              "format": "float"
+            },
+            "total": {
+              "type": "number",
+              "format": "float"
+            },
+            "visible": {
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "required": [
+            "item",
+            "offset",
+            "visible",
+            "total"
+          ]
+        }
+      ]
+    },
+    "Rect": {
+      "type": "object",
+      "properties": {
+        "h": {
+          "type": "number",
+          "format": "float"
+        },
+        "w": {
+          "type": "number",
+          "format": "float"
+        },
+        "x": {
+          "type": "number",
+          "format": "float"
+        },
+        "y": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    "SoftkeyRole": {
+      "description": "The physical soft keys under the Flipper One screen, left to right.",
+      "type": "string",
+      "enum": [
+        "escape",
+        "view",
+        "power",
+        "edit",
+        "run"
+      ]
+    },
+    "Spacing": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "format": "float"
+        },
+        "y": {
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ]
+    },
+    "Target": {
+      "description": "What activating a focusable does.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/Action"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "action"
+          ]
+        },
+        {
+          "description": "Edit a field (text/number), toggle, or step a select.",
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "$ref": "#/$defs/FieldKind"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "field"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "field"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "surface"
+          ]
+        }
+      ]
+    },
+    "TextAlign": {
+      "type": "string",
+      "enum": [
+        "start",
+        "center",
+        "end"
+      ]
+    },
+    "TextSize": {
+      "type": "string",
+      "enum": [
+        "small",
+        "normal",
+        "large"
+      ]
+    },
+    "Tone": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "dim",
+        "accent",
+        "danger"
+      ]
+    }
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "id": "flipper-one",
+  "name": "Flipper One",
+  "summary": "2.39-inch 256x144 6-bit grayscale IPS LCD. Five soft keys under the screen (Escape, View, Power, Edit, Run), a D-pad with OK, Back. Key positions are approximate until the hardware is final.",
+  "screen": {
+    "width": 256,
+    "height": 144,
+    "unit": "px",
+    "depth": "gray64"
+  },
+  "font": {
+    "small": {
+      "w": 5,
+      "h": 8
+    },
+    "normal": {
+      "w": 6,
+      "h": 10
+    },
+    "large": {
+      "w": 8,
+      "h": 13
+    }
+  },
+  "spacing": {
+    "x": 2,
+    "y": 2
+  },
+  "frame": {
+    "inset": 2,
+    "keys": [
+      {
+        "role": "escape",
+        "edge": "bottom",
+        "offset": 0,
+        "length": 51,
+        "depth": 13,
+        "hint": "Escape"
+      },
+      {
+        "role": "view",
+        "edge": "bottom",
+        "offset": 51,
+        "length": 51,
+        "depth": 13,
+        "hint": "View"
+      },
+      {
+        "role": "power",
+        "edge": "bottom",
+        "offset": 102,
+        "length": 52,
+        "depth": 13,
+        "hint": "Power"
+      },
+      {
+        "role": "edit",
+        "edge": "bottom",
+        "offset": 154,
+        "length": 51,
+        "depth": 13,
+        "hint": "Edit"
+      },
+      {
+        "role": "run",
+        "edge": "bottom",
+        "offset": 205,
+        "length": 51,
+        "depth": 13,
+        "hint": "Run"
+      }
+    ],
+    "title": {
+      "height": 12
+    }
+  },
+  "metrics": {
+    "control_h": 12,
+    "pad_x": 3,
+    "gauge_h": 10,
+    "chart_h": 34,
+    "pixel": {
+      "x": 1,
+      "y": 1
+    },
+    "radius": 0
+  },
+  "input": {
+    "dpad": true,
+    "pointer": false,
+    "keyboard": false
+  }
+}

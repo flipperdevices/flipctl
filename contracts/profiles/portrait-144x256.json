@@ -1,0 +1,74 @@
+{
+  "id": "portrait-144x256",
+  "name": "144x256 portrait",
+  "summary": "A tall grayscale display with three soft keys",
+  "screen": {
+    "width": 144,
+    "height": 256,
+    "unit": "px",
+    "depth": "gray64"
+  },
+  "font": {
+    "small": {
+      "w": 5,
+      "h": 8
+    },
+    "normal": {
+      "w": 6,
+      "h": 10
+    },
+    "large": {
+      "w": 8,
+      "h": 13
+    }
+  },
+  "spacing": {
+    "x": 2,
+    "y": 2
+  },
+  "frame": {
+    "inset": 2,
+    "keys": [
+      {
+        "role": "escape",
+        "edge": "bottom",
+        "offset": 0,
+        "length": 48,
+        "depth": 14
+      },
+      {
+        "role": "edit",
+        "edge": "bottom",
+        "offset": 48,
+        "length": 48,
+        "depth": 14
+      },
+      {
+        "role": "run",
+        "edge": "bottom",
+        "offset": 96,
+        "length": 48,
+        "depth": 14
+      }
+    ],
+    "title": {
+      "height": 13
+    }
+  },
+  "metrics": {
+    "control_h": 13,
+    "pad_x": 3,
+    "gauge_h": 10,
+    "chart_h": 40,
+    "pixel": {
+      "x": 1,
+      "y": 1
+    },
+    "radius": 0
+  },
+  "input": {
+    "dpad": true,
+    "pointer": false,
+    "keyboard": false
+  }
+}

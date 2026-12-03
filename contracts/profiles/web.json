@@ -1,0 +1,85 @@
+{
+  "id": "web",
+  "name": "Web",
+  "summary": "Browser layout: wider, pointer-driven, soft keys in the title bar",
+  "screen": {
+    "width": 720,
+    "height": 420,
+    "unit": "px",
+    "depth": "color"
+  },
+  "font": {
+    "small": {
+      "w": 7.2,
+      "h": 15
+    },
+    "normal": {
+      "w": 8.4,
+      "h": 18
+    },
+    "large": {
+      "w": 10.8,
+      "h": 24
+    }
+  },
+  "spacing": {
+    "x": 6,
+    "y": 6
+  },
+  "frame": {
+    "inset": 12,
+    "keys": [
+      {
+        "role": "escape",
+        "edge": "top",
+        "offset": 316,
+        "length": 92,
+        "depth": 44,
+        "collapse": true
+      },
+      {
+        "role": "view",
+        "edge": "top",
+        "offset": 416,
+        "length": 92,
+        "depth": 44,
+        "collapse": true
+      },
+      {
+        "role": "edit",
+        "edge": "top",
+        "offset": 516,
+        "length": 92,
+        "depth": 44,
+        "collapse": true
+      },
+      {
+        "role": "run",
+        "edge": "top",
+        "offset": 616,
+        "length": 92,
+        "depth": 44,
+        "collapse": true
+      }
+    ],
+    "title": {
+      "height": 44
+    }
+  },
+  "metrics": {
+    "control_h": 34,
+    "pad_x": 12,
+    "gauge_h": 30,
+    "chart_h": 110,
+    "pixel": {
+      "x": 3,
+      "y": 3
+    },
+    "radius": 8
+  },
+  "input": {
+    "dpad": true,
+    "pointer": true,
+    "keyboard": true
+  }
+}

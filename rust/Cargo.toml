@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = ["crates/flipctl-contract", "crates/flipctl-layout", "crates/flipctl-render"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+serde_path_to_error = "0.1"
+schemars = "1"
+thiserror = "2"
+taffy = { version = "0.16", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "block_layout", "content_size"] }
+ratatui-core = "0.1"
+ratatui = "0.30"
+crossterm = "0.29"
+embedded-graphics = "0.8"
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures = "0.3"
+tower-http = { version = "0.7", features = ["fs", "cors"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "blocking", "stream"] }
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+console_error_panic_hook = "0.1"
+base64 = "0.23"
+syn = { version = "2", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"
+flipctl-contract = { path = "crates/flipctl-contract" }
+flipctl-layout = { path = "crates/flipctl-layout" }
+flipctl-render = { path = "crates/flipctl-render" }
+flipctl-engine = { path = "crates/flipctl-engine" }
+flipctl-sdk = { path = "crates/flipctl-sdk" }
+flipctl-sdk-macros = { path = "crates/flipctl-sdk-macros" }
+
+[workspace.lints.cargo]
+unused_workspace_dependencies = "allow"

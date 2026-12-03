@@ -1,0 +1,1039 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Screen",
+  "description": "One screen of an app.",
+  "type": "object",
+  "properties": {
+    "body": {
+      "description": "The main area.",
+      "$ref": "#/$defs/Node"
+    },
+    "softkeys": {
+      "description": "Actions bound to the device's soft keys. Escape defaults to Back.",
+      "$ref": "#/$defs/Softkeys"
+    },
+    "title": {
+      "description": "Shown in the title bar, if the profile has one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "body"
+  ],
+  "$defs": {
+    "Action": {
+      "description": "What pressing a button, soft key or list row does. Every action is\ndeclared in the screen, so frontends, agents and reviewers can see all\npossible interactions without running anything.",
+      "oneOf": [
+        {
+          "description": "Previous screen (or the launcher).",
+          "type": "string",
+          "const": "back"
+        },
+        {
+          "description": "The launcher.",
+          "type": "string",
+          "const": "home"
+        },
+        {
+          "description": "Another screen of the same app, by id.",
+          "type": "object",
+          "properties": {
+            "go": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "go"
+          ]
+        },
+        {
+          "description": "Another app, by id.",
+          "type": "object",
+          "properties": {
+            "open": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "open"
+          ]
+        },
+        {
+          "description": "Start one of the app's declared commands with the current form.",
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "run"
+          ]
+        },
+        {
+          "description": "Cancel the app's running command.",
+          "type": "string",
+          "const": "cancel"
+        },
+        {
+          "description": "Ask the app's process (level 1) for something; it answers with a\nscreen. Templates in params are filled from the form and, in list\nrows, from the row's record.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "$ref": "#/$defs/Call"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "call"
+          ]
+        },
+        {
+          "description": "Approve a registration waiting for confirmation. Only honored from\nthe device's own input (soft key or button), never from the API.",
+          "type": "object",
+          "properties": {
+            "confirm": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "confirm"
+          ]
+        },
+        {
+          "description": "Reject a registration waiting for confirmation.",
+          "type": "object",
+          "properties": {
+            "reject": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "reject"
+          ]
+        }
+      ]
+    },
+    "Align": {
+      "type": "string",
+      "enum": [
+        "start",
+        "center",
+        "end",
+        "stretch"
+      ]
+    },
+    "Binding": {
+      "description": "A path into app state plus a small, fixed set of transformations.\n\nPaths: `form.<id>`, `job.state`, `job.records` (JSON lines a command\nprinted), `job.last` (the latest record), `job.lines`, `job.count`.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "For lists: what selecting a row does (templates allowed).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bind": {
+          "type": "string"
+        },
+        "desc": {
+          "type": "boolean"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "field": {
+          "description": "Take one field of each record (a series), or of a single record.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "For lists: templates over each record's fields.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latest_by": {
+          "description": "Keep only the latest record per value of this field.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "description": "Keep at most this many records (after sorting), from the end if\nunsorted.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "sort": {
+          "description": "Sort by this field (numbers numerically).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "where": {
+          "description": "Keep only records whose fields equal these values (compared as text).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bind"
+      ]
+    },
+    "BoxStyle": {
+      "description": "Box properties every node accepts, in abstract spacing units that each\nprofile maps to pixels or terminal cells.",
+      "type": "object",
+      "properties": {
+        "border": {
+          "description": "Draw a frame around the node.",
+          "type": "boolean"
+        },
+        "grow": {
+          "description": "Share of free space along the parent's direction.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Length"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "padding": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "width": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Length"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Call": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {}
+            }
+          },
+          "required": [
+            "method"
+          ]
+        }
+      ]
+    },
+    "ChartKind": {
+      "type": "string",
+      "enum": [
+        "line",
+        "bar"
+      ]
+    },
+    "Column": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "weight": {
+          "description": "Relative width; columns share the table's width by these weights.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "key"
+      ]
+    },
+    "Data": {
+      "description": "A value given inline, or bound to app state and resolved by the engine.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Binding"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ListItem"
+          }
+        }
+      ]
+    },
+    "Data2": {
+      "description": "A value given inline, or bound to app state and resolved by the engine.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Binding"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      ]
+    },
+    "Data3": {
+      "description": "A value given inline, or bound to app state and resolved by the engine.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Binding"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        }
+      ]
+    },
+    "Data4": {
+      "description": "A value given inline, or bound to app state and resolved by the engine.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Binding"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      ]
+    },
+    "Direction": {
+      "type": "string",
+      "enum": [
+        "column",
+        "row"
+      ]
+    },
+    "InputKind": {
+      "type": "string",
+      "enum": [
+        "text",
+        "number"
+      ]
+    },
+    "Justify": {
+      "type": "string",
+      "enum": [
+        "start",
+        "center",
+        "end",
+        "between"
+      ]
+    },
+    "Length": {
+      "description": "A size in spacing units (`12`) or a share of the parent (`\"50%\"`).",
+      "anyOf": [
+        {
+          "type": "number",
+          "format": "float"
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?%$"
+        }
+      ]
+    },
+    "ListItem": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Action"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "label"
+      ]
+    },
+    "Node": {
+      "description": "A widget or a layout container.",
+      "oneOf": [
+        {
+          "description": "Lays out children in a row or column (flexbox).",
+          "type": "object",
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/Align",
+              "default": "stretch"
+            },
+            "children": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Node"
+              }
+            },
+            "direction": {
+              "$ref": "#/$defs/Direction",
+              "default": "column"
+            },
+            "gap": {
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            },
+            "justify": {
+              "$ref": "#/$defs/Justify",
+              "default": "start"
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "stack"
+            },
+            "wrap": {
+              "description": "Wrap children onto new lines when they do not fit (responsive rows).",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/TextAlign"
+            },
+            "size": {
+              "$ref": "#/$defs/TextSize"
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "text": {
+              "description": "May contain `{{templates}}`.",
+              "type": "string"
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone"
+            },
+            "type": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/Action"
+            },
+            "disabled": {
+              "type": "boolean"
+            },
+            "label": {
+              "type": "string"
+            },
+            "primary": {
+              "type": "boolean"
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "button"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "label",
+            "action"
+          ]
+        },
+        {
+          "description": "Selectable rows; the workhorse of small screens.",
+          "type": "object",
+          "properties": {
+            "empty": {
+              "description": "Shown when there are no items.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "items": {
+              "$ref": "#/$defs/Data"
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "list"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "items"
+          ]
+        },
+        {
+          "description": "A text or number field. Its value lives in the app's form state under `id`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/$defs/InputKind"
+            },
+            "label": {
+              "type": "string"
+            },
+            "max": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "min": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "step": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "input"
+            },
+            "value": {
+              "description": "Initial value; the engine replaces it with the current one.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id",
+            "label"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "toggle"
+            },
+            "value": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id",
+            "label"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "select"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id",
+            "label",
+            "options"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Column"
+              }
+            },
+            "empty": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rows": {
+              "$ref": "#/$defs/Data2"
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "table"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "columns",
+            "rows"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "progress"
+            },
+            "value": {
+              "description": "0 to 1; absent means indeterminate.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Data3"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "A labelled bar for one value in a range, e.g. signal strength.",
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "max": {
+              "type": "number",
+              "format": "double"
+            },
+            "min": {
+              "type": "number",
+              "format": "double"
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "gauge"
+            },
+            "unit": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "value": {
+              "$ref": "#/$defs/Data3"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "label",
+            "value",
+            "min",
+            "max"
+          ]
+        },
+        {
+          "description": "A line or bar chart of a series.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/ChartKind"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "max": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "min": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "chart"
+            },
+            "values": {
+              "$ref": "#/$defs/Data4"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "values"
+          ]
+        },
+        {
+          "description": "Pixel art: rows of '#' (on), '+' (half) and '.' (off).",
+          "type": "object",
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "pixels"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "rows"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "divider"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "spacer"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "A region drawn by a plugin at its own pace, with raw input while\nfocused (level 2: games and other rich interactions).",
+          "type": "object",
+          "properties": {
+            "height": {
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            },
+            "id": {
+              "type": "string"
+            },
+            "rows": {
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
+              }
+            },
+            "style": {
+              "$ref": "#/$defs/BoxStyle"
+            },
+            "type": {
+              "type": "string",
+              "const": "surface"
+            },
+            "width": {
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id",
+            "width",
+            "height"
+          ]
+        }
+      ]
+    },
+    "Softkey": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "action"
+      ]
+    },
+    "Softkeys": {
+      "description": "The app-defined soft keys. Power is reserved for the system.",
+      "type": "object",
+      "properties": {
+        "edit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Softkey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "escape": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Softkey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Softkey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Softkey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "TextAlign": {
+      "type": "string",
+      "enum": [
+        "start",
+        "center",
+        "end"
+      ]
+    },
+    "TextSize": {
+      "type": "string",
+      "enum": [
+        "small",
+        "normal",
+        "large"
+      ]
+    },
+    "Tone": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "dim",
+        "accent",
+        "danger"
+      ]
+    }
+  }
+}
