@@ -1,6 +1,6 @@
 # Screens, actions and apps (contract A)
 
-Everything an app, plugin or agent produces. Schemas:
+Everything an app, plugin or remote client produces. Schemas:
 [`contracts/schemas/screen.json`](../contracts/schemas/screen.json),
 [`app-manifest.json`](../contracts/schemas/app-manifest.json).
 
@@ -48,6 +48,7 @@ terminal. Prefer `grow` and percentages so screens fit every profile.
 |---|---|
 | `back`, `home` | Navigate |
 | `{go: screen}` | Push one of the app's screens |
+| `{go: {screen, set: {id: value}}}` | Set form values (templates allowed), then push |
 | `{open: app}` | Open another app |
 | `{run: command}`, `cancel` | Start or stop one of the app's declared commands |
 | `{call: method}` / `{call: {method, params}}` | Ask the app's plugin for the next screen (level 1) |
@@ -67,13 +68,35 @@ items: {bind: records, latest_by: addr, sort: rssi, desc: true, limit: 10,
 ```
 
 Sources: `records` (JSON lines from the app's latest command), `lines`
-(raw output), `last` (the last record). Steps run in order: `where`,
-`latest_by`, `sort`/`desc`, `limit`.
+(raw output), `last` (the last record). Prefix a command name to read that
+command's latest run instead: `hosts.records`, `ports.last`. Steps run in
+order: `where`, `latest_by`, `sort`/`desc`, `limit`.
 
 Templates (`{...}`) work in labels, text, titles, actions and command
-arguments: `form.<id>`, `last.<field>`, `job.state`, `job.count`, and the
-record's own fields inside list bindings. Command arguments are passed as
-separate argv entries, never through a shell.
+arguments: `form.<id>`, `last.<field>`, `job.state`, `job.count`, the same
+per command (`hosts.state`, `ports.count`), and the record's own fields
+inside list bindings.
+
+A screen can start a command when it opens: `run: ports`.
+
+## Commands and shell pipelines
+
+`exec` runs a program directly. `sh` runs a POSIX shell script, so any CLI
+plus `jq` becomes a data source with no code:
+
+```yaml
+commands:
+  hosts:
+    env: {TARGET: "{form.target}"}       # values arrive as variables
+    sh: |
+      nmap -sn -oG - "$TARGET" |
+        jq -Rc 'capture("^Host: (?<ip>\\S+) \\((?<name>[^)]*)\\)\\s+Status: Up")'
+```
+
+Templates never go into the script itself, only into `env` and `args`, so a
+form value cannot inject commands. See
+[`examples/apps/nmap.yaml`](../examples/apps/nmap.yaml): pick a range, scan,
+select a host, and its port scan starts.
 
 ## Apps
 
@@ -84,11 +107,12 @@ metadata:
   id: weather                     # [a-z0-9][a-z0-9._-]*
   title: Weather stations
   category: Sub-GHz
-  owner: {agent: assistant}       # set when an agent made it
+  owner: {client: workshop-laptop} # set by whoever registered it at runtime
 spec:
   capabilities: {devices: [/dev/subghz0]}
   commands:
     listen: {exec: rtl_433, args: [-F, json, -f, "{form.freq}M"], parse: jsonl}
+    # or: {sh: "...", env: {...}}
   handler: {exec: python3, args: [weather.py]}   # optional: level 1
   screens: {main: ...}
   entry: main

@@ -23,6 +23,7 @@ const APPS: &[(&str, &str)] = &[
     ("wifi-scan", include_str!("../../../../examples/apps/wifi.yaml")),
     ("ble-watch", include_str!("../../../../examples/apps/ble.yaml")),
     ("ping", include_str!("../../../../examples/apps/ping.yaml")),
+    ("nmap", include_str!("../../../../examples/apps/nmap.yaml")),
 ];
 
 struct Viewer {
@@ -60,7 +61,7 @@ fn key_of(name: &str) -> Option<Key> {
 }
 
 fn role_of(name: &str) -> Option<SoftkeyRole> {
-    SoftkeyRole::ALL.into_iter().find(|r| r.name() == name)
+    SoftkeyRole::ALL.into_iter().find(|r| r.name().eq_ignore_ascii_case(name))
 }
 
 #[wasm_bindgen]
@@ -78,7 +79,7 @@ impl Showroom {
         Showroom { engine, viewers, sims: BTreeMap::new(), plugin_queue: vec![], sources, now: 0.0, seed: 7, toast: None }
     }
 
-    /// Registers an app from YAML, as an agent would. Returns a message.
+    /// Registers an app from YAML at runtime, as a remote client would. Returns a message.
     pub fn register(&mut self, yaml: &str, tier: &str, source: Option<String>) -> Result<String, String> {
         let m: AppManifest = from_yaml(yaml).map_err(|e| e.to_string())?;
         let id = m.metadata.id.to_string();
@@ -137,8 +138,17 @@ impl Showroom {
     fn run(&mut self, fx: Vec<Effect>) {
         for f in fx {
             match f {
-                Effect::Spawn { job, exec, args, .. } => {
+                Effect::Spawn { job, app, command, exec, args, env, .. } => {
                     self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    // No shell in the browser: shell apps get a stand-in that
+                    // prints what their pipeline would.
+                    let (exec, args) = match (exec.as_str(), app.as_str()) {
+                        ("sh", "nmap") => {
+                            let host = env.iter().find(|(k, _)| k == "HOST").map(|(_, v)| v.clone()).unwrap_or_default();
+                            ("flipctl-sim".to_string(), vec![format!("nmap-{command}"), "--host".into(), host])
+                        }
+                        _ => (exec, args),
+                    };
                     match (exec.as_str(), Sim::new(&args, self.seed >> 11)) {
                         ("flipctl-sim", Some(sim)) => {
                             self.sims.insert(job, Running { sim, due: self.now + 120.0 });

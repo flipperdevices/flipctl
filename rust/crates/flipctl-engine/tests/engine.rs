@@ -25,7 +25,7 @@ fn run_sim(e: &mut Engine, fx: Vec<Effect>, steps: usize) {
 
 #[test]
 fn example_apps_are_valid() {
-    for name in ["weather", "wifi", "ble", "ping"] {
+    for name in ["weather", "wifi", "ble", "ping", "nmap", "dice"] {
         manifest(name).validate().unwrap();
     }
 }

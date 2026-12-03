@@ -38,7 +38,7 @@ flowchart LR
 
 | Level | The app is | Good for | Status |
 |---|---|---|---|
-| 0 | A YAML manifest plus commands whose output feeds bound widgets | Scanners, dashboards, LLM-generated tools | Built |
+| 0 | A YAML manifest plus commands (or shell pipelines) whose output feeds bound widgets | Scanners, dashboards, wrappers around CLI tools | Built |
 | 1 | A process in any language answering `render` and `call` ([plugins.md](plugins.md)) | Apps with logic | Built: Python example in the TUI, JavaScript in the showroom |
 | 2 | A level 1 app that adds a *surface* widget and gets raw keys | Games, live visualizations | Contract defined; not built |
 
@@ -48,8 +48,8 @@ keys and a body; one widget in the body is a fast pixel surface.
 ## Safety
 
 Apps declare capabilities (network, device paths, RF transmit). An app that
-is not built in waits for the owner to approve it **on the device**, so an
-agent can propose an app but cannot grant itself access.
+is not built in waits for the owner to approve it **on the device**, so a
+remote client or script can propose an app but cannot grant itself access.
 → [security.md](security.md)
 
 ## Repository map
@@ -81,7 +81,7 @@ Each one is useful on its own.
 | M1 | Layout and the three painters; showroom | Done |
 | M2 | Daemon: real processes, HTTP API, device and terminal frontends | Process host and terminal frontend built; HTTP daemon next |
 | M3 | Level 1 process host plus Rust, Python and TypeScript SDKs | Host done; SDKs sketched |
-| M4 | Agent tools (MCP): register, preview, run, read screens | Designed (prototype in an earlier Go branch) |
+| M4 | Remote API: register, preview, run and read screens from other machines | Designed (prototype in an earlier Go branch) |
 | M5 | Level 2 surfaces | Designed |
 
 ## Decisions

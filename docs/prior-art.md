@@ -20,5 +20,5 @@ Thank you to their authors.
   *where the keys are*; one layout engine produces positioned frames.
   Painters stay small, and a new display needs no app changes.
 - **Everything interactive is declared.** Every button names its action, so
-  agents can generate apps and the host can check them before they run.
+  apps can be generated, reviewed and checked before they run.
 - **One contract for every level,** from YAML to games.

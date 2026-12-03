@@ -8,6 +8,13 @@
       "description": "The main area.",
       "$ref": "#/$defs/Node"
     },
+    "run": {
+      "description": "A command to start when the screen opens.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "softkeys": {
       "description": "Actions bound to the device's soft keys. Escape defaults to Back.",
       "$ref": "#/$defs/Softkeys"
@@ -26,7 +33,7 @@
   ],
   "$defs": {
     "Action": {
-      "description": "What pressing a button, soft key or list row does. Every action is\ndeclared in the screen, so frontends, agents and reviewers can see all\npossible interactions without running anything.",
+      "description": "What pressing a button, soft key or list row does. Every action is\ndeclared in the screen, so frontends, tools and reviewers can see all\npossible interactions without running anything.",
       "oneOf": [
         {
           "description": "Previous screen (or the launcher).",
@@ -39,11 +46,11 @@
           "const": "home"
         },
         {
-          "description": "Another screen of the same app, by id.",
+          "description": "Another screen of the same app: `{go: chart}`, or\n`{go: {screen: host, set: {host: \"{ip}\"}}}` to set form values first.",
           "type": "object",
           "properties": {
             "go": {
-              "type": "string"
+              "$ref": "#/$defs/Go"
             }
           },
           "additionalProperties": false,
@@ -376,6 +383,32 @@
       "enum": [
         "column",
         "row"
+      ]
+    },
+    "Go": {
+      "description": "Where `go` goes, and form values to set on the way.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "screen": {
+              "type": "string"
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {}
+            }
+          },
+          "required": [
+            "screen"
+          ]
+        }
       ]
     },
     "InputKind": {

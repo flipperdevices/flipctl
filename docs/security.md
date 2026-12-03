@@ -1,7 +1,7 @@
 # Capabilities and approval
 
-FlipCTL runs tools that touch radios and networks, and agents may write apps
-for it. The rule: **declaring is cheap, granting happens on the device.**
+FlipCTL runs tools that touch radios and networks, and apps can be
+registered at runtime by other machines and scripts. The rule: **declaring is cheap, granting happens on the device.**
 
 ## Capabilities
 
@@ -22,7 +22,7 @@ need nothing beyond the sandbox.
 |---|---|---|---|
 | system | Ships with the device | None | Permanent; cannot be replaced by other tiers |
 | installed | The owner | On the device, if it asks for capabilities | Permanent |
-| ephemeral | An agent, at runtime | On the device, if it asks for capabilities | Until restart |
+| ephemeral | A remote client or script, at runtime | On the device, if it asks for capabilities | Until restart |
 
 Approval is a system screen with **Deny** on Escape and **Allow** on Run.
 Its `confirm`/`reject` actions are reserved: apps cannot put them on their
@@ -31,7 +31,10 @@ not ask again; asking for more does.
 
 ## In the daemon (M2)
 
-- Commands run without a shell (`exec` plus argv; templates fill whole arguments).
+- `exec` commands run without a shell; templates fill whole arguments.
+- `sh` scripts are fixed text in the manifest. Values reach them only through
+  `env` and `args` (`"$HOST"`), never by pasting into the script, so a form
+  value cannot inject commands.
 - Each app's commands run in a bubblewrap sandbox: no network unless
   `network`, and only the device nodes listed.
 - Per-app timeouts and output limits.

@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// What pressing a button, soft key or list row does. Every action is
-/// declared in the screen, so frontends, agents and reviewers can see all
+/// declared in the screen, so frontends, tools and reviewers can see all
 /// possible interactions without running anything.
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -15,8 +15,9 @@ pub enum Action {
     Back,
     /// The launcher.
     Home,
-    /// Another screen of the same app, by id.
-    Go(String),
+    /// Another screen of the same app: `{go: chart}`, or
+    /// `{go: {screen: host, set: {host: "{ip}"}}}` to set form values first.
+    Go(Go),
     /// Another app, by id.
     Open(String),
     /// Start one of the app's declared commands with the current form.
@@ -70,4 +71,36 @@ pub enum Key {
     Right,
     Ok,
     Back,
+}
+
+/// Where `go` goes, and form values to set on the way.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(untagged)]
+pub enum Go {
+    Screen(String),
+    WithForm {
+        screen: String,
+        #[serde(default)]
+        set: BTreeMap<String, String>,
+    },
+}
+
+impl Go {
+    pub fn screen(&self) -> &str {
+        match self {
+            Go::Screen(s) | Go::WithForm { screen: s, .. } => s,
+        }
+    }
+    pub fn set(&self) -> BTreeMap<String, String> {
+        match self {
+            Go::Screen(_) => BTreeMap::new(),
+            Go::WithForm { set, .. } => set.clone(),
+        }
+    }
+}
+
+impl From<&str> for Go {
+    fn from(s: &str) -> Self {
+        Go::Screen(s.to_string())
+    }
 }

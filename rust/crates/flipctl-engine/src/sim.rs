@@ -28,7 +28,7 @@ impl Rng {
     }
 }
 
-pub const SCENARIOS: &[&str] = &["weather", "wifi", "ble", "ping"];
+pub const SCENARIOS: &[&str] = &["weather", "wifi", "ble", "ping", "nmap-hosts", "nmap-ports"];
 
 /// A running scenario. Call [`Sim::step`] every [`Sim::interval_ms`].
 pub struct Sim {
@@ -53,6 +53,8 @@ impl Sim {
             "wifi" => 180,
             "ble" => 250,
             "ping" => 500,
+            "nmap-hosts" => 350,
+            "nmap-ports" => 300,
             _ => 600,
         }
     }
@@ -113,6 +115,27 @@ impl Sim {
                     return None;
                 }
                 json!({"seq": self.t, "host": host, "ms": (r.range(8.0, 30.0) * 10.0).round() / 10.0})
+            }
+            // What examples/apps/nmap.yaml's pipelines print.
+            "nmap-hosts" => {
+                const HOSTS: [(&str, &str); 6] = [
+                    ("192.168.1.1", "router.lan"),
+                    ("192.168.1.10", "nas.lan"),
+                    ("192.168.1.23", "printer.lan"),
+                    ("192.168.1.42", "-"),
+                    ("192.168.1.57", "tv.lan"),
+                    ("192.168.1.88", "pi.lan"),
+                ];
+                let (ip, name) = *HOSTS.get(self.t as usize - 1)?;
+                json!({"ip": ip, "name": name})
+            }
+            "nmap-ports" => {
+                const PORTS: [(u16, &str); 9] = [(22, "ssh"), (53, "domain"), (80, "http"), (139, "netbios-ssn"), (443, "https"), (445, "microsoft-ds"), (631, "ipp"), (8080, "http-proxy"), (9100, "jetdirect")];
+                // A stable, host-dependent subset.
+                let h = host.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+                let open: Vec<_> = PORTS.iter().enumerate().filter(|(i, _)| (h >> i) & 1 == 1 || *i == 0).map(|(_, p)| *p).collect();
+                let (port, service) = *open.get(self.t as usize - 1)?;
+                json!({"port": port, "state": "open", "proto": "tcp", "service": service})
             }
             _ => return None,
         };

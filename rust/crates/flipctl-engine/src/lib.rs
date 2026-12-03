@@ -27,7 +27,7 @@ pub enum Tier {
     System,
     /// Installed by the owner.
     Installed,
-    /// Made on the fly (by an agent); goes away on restart.
+    /// Registered at runtime by a remote client or script; goes away on restart.
     Ephemeral,
 }
 
@@ -63,7 +63,7 @@ const MAX_LINES: usize = 400;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     /// Start `exec args...` (no shell) and report each output line.
-    Spawn { job: JobId, app: String, exec: String, args: Vec<String>, timeout_secs: u32 },
+    Spawn { job: JobId, app: String, command: String, exec: String, args: Vec<String>, env: Vec<(String, String)>, timeout_secs: u32 },
     Kill { job: JobId },
     /// Send a level 1 request to the app's handler process.
     Plugin { app: String, request: PluginRequest },
@@ -95,7 +95,9 @@ pub const HOME: &str = "home";
 pub struct Engine {
     apps: BTreeMap<String, App>,
     jobs: BTreeMap<JobId, Job>,
+    /// The most recent job per app, and the latest job per (app, command).
     latest: BTreeMap<String, JobId>,
+    by_command: BTreeMap<(String, String), JobId>,
     next_job: JobId,
     stack: Vec<View>,
     forms: BTreeMap<String, BTreeMap<String, String>>,
@@ -218,22 +220,34 @@ impl Engine {
             },
         };
         let form = self.form_with_defaults(&v.app, &base);
-        let job = self.latest_job(&v.app);
-        let empty: Vec<Record> = Vec::new();
-        let no_lines: Vec<String> = Vec::new();
-        let ctx = Ctx {
-            form: &form,
-            records: job.map(|j| &j.records).unwrap_or(&empty),
-            lines: job.map(|j| &j.lines).unwrap_or(&no_lines),
-            job_state: match job.map(|j| &j.state) {
-                None => "idle",
-                Some(JobState::Running) => "running",
-                Some(JobState::Done) => "done",
-                Some(JobState::Failed(_)) => "failed",
-                Some(JobState::Cancelled) => "cancelled",
-            },
-        };
+        let ctx = Ctx { form: &form, latest: self.source(self.latest.get(&v.app)), commands: self.sources(&v.app) };
         ctx.resolve(&base)
+    }
+
+    fn source(&self, job: Option<&JobId>) -> bind::Source<'_> {
+        match job.and_then(|j| self.jobs.get(j)) {
+            None => bind::Source::IDLE,
+            Some(j) => bind::Source {
+                records: &j.records,
+                lines: &j.lines,
+                state: match j.state {
+                    JobState::Running => "running",
+                    JobState::Done => "done",
+                    JobState::Failed(_) => "failed",
+                    JobState::Cancelled => "cancelled",
+                },
+            },
+        }
+    }
+
+    fn sources(&self, app: &str) -> BTreeMap<String, bind::Source<'_>> {
+        let mut m = BTreeMap::new();
+        if let Some(a) = self.apps.get(app) {
+            for cmd in a.manifest.spec.commands.keys() {
+                m.insert(cmd.clone(), self.source(self.by_command.get(&(app.to_string(), cmd.clone()))));
+            }
+        }
+        m
     }
 
     fn form_with_defaults(&self, app: &str, screen: &Screen) -> BTreeMap<String, String> {
@@ -263,10 +277,7 @@ impl Engine {
             .iter()
             .map(|a| ListItem {
                 label: a.manifest.metadata.title.clone(),
-                detail: match a.tier {
-                    Tier::Ephemeral => Some("agent".into()),
-                    _ => Some(a.manifest.metadata.category.clone()).filter(|c| !c.is_empty()),
-                },
+                detail: Some(a.manifest.metadata.category.clone()).filter(|c| !c.is_empty()),
                 action: Some(Action::Open(a.manifest.metadata.id.to_string())),
             })
             .collect();
@@ -274,6 +285,7 @@ impl Engine {
             title: Some("FlipCTL".into()),
             softkeys: Softkeys::default(),
             body: Node::List(List { items: flipctl_contract::Data::Value(items), empty: Some("No apps yet".into()), style: Default::default() }),
+            run: None,
         }
     }
 
@@ -294,9 +306,12 @@ impl Engine {
                 self.stack.truncate(1);
                 vec![]
             }
-            Action::Go(screen) => {
+            Action::Go(go) => {
+                let form = self.forms.entry(app.clone()).or_default();
+                form.extend(go.set());
+                let screen = go.screen().to_string();
                 self.stack.push(View { app: app.clone(), screen: screen.clone(), dynamic: None });
-                self.render_effect(&app, screen)
+                self.enter(&app, &screen)
             }
             Action::Open(id) => {
                 let Some(a) = self.apps.get(id) else {
@@ -305,7 +320,7 @@ impl Engine {
                 };
                 let entry = a.manifest.spec.entry.clone();
                 self.stack.push(View { app: id.clone(), screen: entry.clone(), dynamic: None });
-                self.render_effect(id, &entry)
+                self.enter(id, &entry)
             }
             Action::Run(cmd) => self.run(&app, cmd),
             Action::Cancel => self.cancel(&app),
@@ -331,6 +346,16 @@ impl Engine {
         }
     }
 
+    /// Effects of arriving on a screen: ask the plugin for it, or start its command.
+    fn enter(&mut self, app: &str, screen: &str) -> Vec<Effect> {
+        let mut fx = self.render_effect(app, screen);
+        let run = self.apps.get(app).and_then(|a| a.manifest.spec.screens.get(screen)).and_then(|s| s.run.clone());
+        if let Some(cmd) = run {
+            fx.extend(self.run(app, &cmd));
+        }
+        fx
+    }
+
     fn render_effect(&self, app: &str, screen: &str) -> Vec<Effect> {
         match self.apps.get(app) {
             Some(a) if a.manifest.spec.handler.is_some() && !a.manifest.spec.screens.contains_key(screen) => {
@@ -342,29 +367,41 @@ impl Engine {
 
     fn run(&mut self, app: &str, cmd: &str) -> Vec<Effect> {
         let Some(c) = self.apps.get(app).and_then(|a| a.manifest.spec.commands.get(cmd)).cloned() else { return vec![] };
-        let mut fx = self.cancel(app);
+        let key = (app.to_string(), cmd.to_string());
+        let mut fx = self.kill(self.by_command.get(&key).copied());
         let screen = self.screen();
         let form = self.form_with_defaults(app, &screen);
-        let ctx = Ctx { form: &form, records: &[], lines: &[], job_state: "idle" };
-        let args = c.args.iter().map(|a| ctx.template(a, None)).collect();
+        let ctx = Ctx { form: &form, latest: bind::Source::IDLE, commands: BTreeMap::new() };
+        let (exec, args) = c.argv();
+        // Templates fill whole arguments, and never the shell script itself.
+        let fixed = if c.sh.is_some() { 2 } else { 0 };
+        let args = args.iter().enumerate().map(|(i, a)| if i < fixed { a.clone() } else { ctx.template(a, None) }).collect();
+        let env = c.env.iter().map(|(k, v)| (k.clone(), ctx.template(v, None))).collect();
         self.next_job += 1;
         let id = self.next_job;
         self.jobs.insert(id, Job { id, app: app.into(), command: cmd.into(), parse: c.parse, state: JobState::Running, lines: vec![], records: vec![] });
-        if let Some(old) = self.latest.insert(app.into(), id) {
+        if let Some(old) = self.by_command.insert(key, id) {
             self.jobs.remove(&old);
         }
-        fx.push(Effect::Spawn { job: id, app: app.into(), exec: c.exec, args, timeout_secs: c.timeout_secs });
+        self.latest.insert(app.into(), id);
+        fx.push(Effect::Spawn { job: id, app: app.into(), command: cmd.into(), exec, args, env, timeout_secs: c.timeout_secs });
         fx
     }
 
-    fn cancel(&mut self, app: &str) -> Vec<Effect> {
-        match self.latest.get(app).and_then(|j| self.jobs.get_mut(j)) {
+    fn kill(&mut self, job: Option<JobId>) -> Vec<Effect> {
+        match job.and_then(|j| self.jobs.get_mut(&j)) {
             Some(j) if j.state == JobState::Running => {
                 j.state = JobState::Cancelled;
                 vec![Effect::Kill { job: j.id }]
             }
             _ => vec![],
         }
+    }
+
+    /// Stops every running job of an app.
+    fn cancel(&mut self, app: &str) -> Vec<Effect> {
+        let ids: Vec<JobId> = self.by_command.iter().filter(|((a, _), _)| a == app).map(|(_, j)| *j).collect();
+        ids.into_iter().flat_map(|j| self.kill(Some(j))).collect()
     }
 
     /// Sets a form field on the current screen.
@@ -463,6 +500,7 @@ fn message(title: &str, text: &str) -> Screen {
         title: Some(title.into()),
         softkeys: Softkeys::default(),
         body: Node::Text(Text { text: text.into(), size: TextSize::Normal, tone: Tone::Dim, align: Default::default(), style: Default::default() }),
+        run: None,
     }
 }
 
@@ -470,7 +508,7 @@ fn approval_screen(p: &Pending) -> Screen {
     let m = &p.manifest.metadata;
     let mut lines = vec![Node::Text(Text { text: m.title.clone(), size: TextSize::Large, tone: Tone::Normal, align: Default::default(), style: Default::default() })];
     if let Some(o) = &m.owner {
-        lines.push(Node::Text(Text { text: format!("from {}", o.agent), size: TextSize::Small, tone: Tone::Dim, align: Default::default(), style: Default::default() }));
+        lines.push(Node::Text(Text { text: format!("from {}", o.client), size: TextSize::Small, tone: Tone::Dim, align: Default::default(), style: Default::default() }));
     }
     lines.push(Node::Text(Text {
         text: format!("wants: {}", p.manifest.spec.capabilities.names().join(", ")),
@@ -488,5 +526,6 @@ fn approval_screen(p: &Pending) -> Screen {
             ..Default::default()
         },
         body: Node::Stack(Stack { gap: 2, children: lines, ..Default::default() }),
+        run: None,
     }
 }

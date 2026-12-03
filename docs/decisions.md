@@ -5,8 +5,8 @@ Short records: the choice, why, and what was given up.
 ### 1. Declarative screens, not HTML
 
 **Chosen:** a small widget vocabulary in JSON/YAML.
-**Why:** it fits a 256×144 panel, can be checked before running, and agents
-write it well. HTML would need a browser engine on the device or a lossy
+**Why:** it fits a 256×144 panel, can be checked before running, and is
+easy to write by hand or generate. HTML would need a browser engine on the device or a lossy
 conversion for the terminal.
 **Given up:** arbitrary visual design. Flexbox in the body keeps most of it.
 
@@ -47,5 +47,5 @@ slow plugin cannot freeze input.
 ### 7. Approval on the device
 
 **Chosen:** capability grants need a key press on the device.
-**Why:** agents and remote clients can propose apps but cannot grant
+**Why:** remote clients and scripts can propose apps but cannot grant
 themselves radio or network access.

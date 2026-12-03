@@ -28,6 +28,9 @@ pub struct Screen {
     pub softkeys: Softkeys,
     /// The main area.
     pub body: Node,
+    /// A command to start when the screen opens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 /// The app-defined soft keys. Power is reserved for the system.

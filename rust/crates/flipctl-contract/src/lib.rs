@@ -1,7 +1,7 @@
 //! The FlipCTL contracts.
 //!
 //! - **Contract A** ([`screen`], [`action`], [`app`], [`protocol`]): what apps,
-//!   plugins and agents produce. Language-neutral; the JSON Schemas in
+//!   plugins and remote clients produce. Language-neutral; the JSON Schemas in
 //!   `contracts/schemas` are generated from these types.
 //! - **Contract B** ([`layout`]) plus [`profile`]: what the layout middleware
 //!   produces for each display, and what painters draw.

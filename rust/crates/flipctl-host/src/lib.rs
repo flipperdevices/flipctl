@@ -48,7 +48,7 @@ impl Host {
     pub fn run(&mut self, effects: Vec<Effect>, handler: impl Fn(&str) -> Option<Handler>) {
         for e in effects {
             match e {
-                Effect::Spawn { job, exec, args, .. } => self.spawn(job, &exec, &args),
+                Effect::Spawn { job, exec, args, env, .. } => self.spawn(job, &exec, &args, &env),
                 Effect::Kill { job } => {
                     if let Some(c) = self.jobs.remove(&job) {
                         if let Some(mut child) = c.lock().unwrap().take() {
@@ -67,8 +67,8 @@ impl Host {
         }
     }
 
-    fn spawn(&mut self, job: JobId, exec: &str, args: &[String]) {
-        let child = Command::new(exec).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    fn spawn(&mut self, job: JobId, exec: &str, args: &[String], env: &[(String, String)]) {
+        let child = Command::new(exec).args(args).envs(env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
         let mut child = match child {
             Ok(c) => c,
             Err(_) if exec == "flipctl-sim" => return self.simulate(job, args),

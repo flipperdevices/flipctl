@@ -1,22 +1,37 @@
 //! Turns a screen with bindings and `{templates}` into a concrete screen.
 //!
-//! Sources: `records` (the app's latest job output), `lines` (raw output
-//! lines as `{line}` records), `last` (the last record). Templates read
-//! `form.<id>`, `job.state`, `job.count`, `last.<field>`, and inside list
-//! bindings, the record's own fields.
+//! Sources: `records` (JSON lines from the app's latest job), `lines` (raw
+//! output as `{line}` records), `last` (the last record); prefix with a
+//! command name (`scan.records`) to read that command's latest job.
+//! Templates read `form.<id>`, `job.state`, `job.count`, `last.<field>`,
+//! the same per command (`scan.state`), and inside list bindings, the
+//! record's own fields.
 
 use std::collections::BTreeMap;
 
 use flipctl_contract::{Action, Binding, Data, ListItem, Node, Record, Screen};
 use serde_json::Value;
 
-/// What a screen can read.
-pub struct Ctx<'a> {
-    pub form: &'a BTreeMap<String, String>,
+/// One command's latest output.
+#[derive(Clone, Copy)]
+pub struct Source<'a> {
     pub records: &'a [Record],
     pub lines: &'a [String],
     /// `idle`, `running`, `done`, `failed` or `cancelled`.
-    pub job_state: &'a str,
+    pub state: &'a str,
+}
+
+impl Source<'static> {
+    pub const IDLE: Self = Source { records: &[], lines: &[], state: "idle" };
+}
+
+/// What a screen can read.
+pub struct Ctx<'a> {
+    pub form: &'a BTreeMap<String, String>,
+    /// The app's most recent job (`records`, `job.state`, `last.x`).
+    pub latest: Source<'a>,
+    /// Each command's latest job (`scan.records`, `scan.state`).
+    pub commands: BTreeMap<String, Source<'a>>,
 }
 
 impl Ctx<'_> {
@@ -29,12 +44,17 @@ impl Ctx<'_> {
         if let Some(id) = key.strip_prefix("form.") {
             return self.form.get(id).cloned();
         }
-        if let Some(f) = key.strip_prefix("last.") {
-            return self.records.last().and_then(|r| r.get(f)).map(cell);
+        let (src, rest) = match key.split_once('.') {
+            Some(("job", rest)) => (self.latest, rest),
+            Some((cmd, rest)) if self.commands.contains_key(cmd) => (self.commands[cmd], rest),
+            _ => (self.latest, key),
+        };
+        if let Some(f) = rest.strip_prefix("last.") {
+            return src.records.last().and_then(|r| r.get(f)).map(cell);
         }
-        match key {
-            "job.state" => Some(self.job_state.to_string()),
-            "job.count" => Some(self.records.len().to_string()),
+        match rest {
+            "state" => Some(src.state.to_string()),
+            "count" => Some(src.records.len().to_string()),
             _ => None,
         }
     }
@@ -72,8 +92,13 @@ impl Ctx<'_> {
     /// The records a binding selects, after filtering, de-duplicating,
     /// sorting and limiting.
     pub fn select(&self, b: &Binding) -> Vec<Record> {
-        let mut recs: Vec<Record> = match b.bind.as_str() {
-            "lines" | "job.lines" => self
+        let (src, what) = match b.bind.split_once('.') {
+            Some(("job", w)) => (self.latest, w),
+            Some((cmd, w)) => (self.commands.get(cmd).copied().unwrap_or(Source::IDLE), w),
+            None => (self.latest, b.bind.as_str()),
+        };
+        let mut recs: Vec<Record> = match what {
+            "lines" => src
                 .lines
                 .iter()
                 .map(|l| {
@@ -82,8 +107,8 @@ impl Ctx<'_> {
                     r
                 })
                 .collect(),
-            "last" => self.records.last().cloned().into_iter().collect(),
-            _ => self.records.to_vec(),
+            "last" => src.records.last().cloned().into_iter().collect(),
+            _ => src.records.to_vec(),
         };
         if !b.filter.is_empty() {
             recs.retain(|r| b.filter.iter().all(|(k, want)| r.get(k).map(cell).as_deref() == Some(self.template(want, None).as_str())));

@@ -37,7 +37,7 @@ pub struct Metadata {
     pub category: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub version: String,
-    /// Who registered the app at runtime (an agent and its conversation).
+    /// Who registered the app at runtime, shown when asking for approval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<Owner>,
 }
@@ -45,7 +45,7 @@ pub struct Metadata {
 /// Everything the core needs to know about an app before running any of it.
 ///
 /// - Level 0 (declarative): `screens` plus `commands` wrapping existing
-///   CLI tools. Nothing to build; agents generate exactly this.
+///   CLI tools. Nothing to build, and easy to generate.
 /// - Level 1 (process): add a `handler`, an executable in any language that
 ///   speaks the plugin protocol; it answers `call` actions with screens.
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq, Default)]
@@ -139,13 +139,38 @@ impl Capabilities {
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Command {
+    /// The program to run, without a shell. Use either `exec` or `sh`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub exec: String,
-    #[serde(default)]
+    /// Arguments; `{templates}` fill whole arguments. With `sh`, these are
+    /// the script's `$1`, `$2`, ...
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
+    /// A POSIX shell script (`sh -c`). Pass values through `env` or `args`
+    /// and quote them (`"$HOST"`): templates are never pasted into the script.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sh: Option<String>,
+    /// Environment variables; values may use `{templates}`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
     #[serde(default)]
     pub parse: Parse,
     #[serde(default = "default_timeout")]
     pub timeout_secs: u32,
+}
+
+impl Command {
+    /// The program and arguments to start, before templates.
+    pub fn argv(&self) -> (String, Vec<String>) {
+        match &self.sh {
+            Some(script) => {
+                let mut a = vec!["-c".to_string(), script.clone(), "sh".to_string()];
+                a.extend(self.args.iter().cloned());
+                ("sh".to_string(), a)
+            }
+            None => (self.exec.clone(), self.args.clone()),
+        }
+    }
 }
 
 fn default_timeout() -> u32 {
@@ -174,9 +199,9 @@ pub struct Handler {
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Owner {
-    pub agent: String,
+    pub client: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub conversation: Option<String>,
+    pub note: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -227,7 +252,15 @@ impl AppManifest {
             }
         }
         for (name, c) in &self.spec.commands {
-            for a in std::iter::once(&c.exec).chain(&c.args) {
+            if c.exec.is_empty() == c.sh.is_none() {
+                return bad(format!("command {name}: set exactly one of exec or sh"));
+            }
+            for k in c.env.keys() {
+                if k.is_empty() || !k.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
+                    return bad(format!("command {name}: invalid env name {k:?}"));
+                }
+            }
+            for a in std::iter::once(&c.exec).chain(&c.args).chain(c.env.values()) {
                 if a.contains(['\n', '\0']) {
                     return bad(format!("command {name}: arguments cannot contain newlines"));
                 }
@@ -241,8 +274,8 @@ impl AppManifest {
                     return;
                 }
                 match a {
-                    crate::Action::Go(s) if !self.spec.screens.contains_key(s) && self.spec.handler.is_none() => {
-                        err = Some(format!("screen {sid}: go to unknown screen {s:?}"))
+                    crate::Action::Go(g) if !self.spec.screens.contains_key(g.screen()) && self.spec.handler.is_none() => {
+                        err = Some(format!("screen {sid}: go to unknown screen {:?}", g.screen()))
                     }
                     crate::Action::Run(c) if !self.spec.commands.contains_key(c) => {
                         err = Some(format!(
@@ -260,6 +293,11 @@ impl AppManifest {
                 }
             };
             screen.visit_actions(&mut check);
+            if let Some(c) = &screen.run {
+                if !self.spec.commands.contains_key(c) {
+                    err = Some(format!("screen {sid}: run unknown command {c:?}"));
+                }
+            }
             if let Some(e) = err {
                 return bad(e);
             }

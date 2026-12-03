@@ -26,7 +26,7 @@
   ],
   "$defs": {
     "Action": {
-      "description": "What pressing a button, soft key or list row does. Every action is\ndeclared in the screen, so frontends, agents and reviewers can see all\npossible interactions without running anything.",
+      "description": "What pressing a button, soft key or list row does. Every action is\ndeclared in the screen, so frontends, tools and reviewers can see all\npossible interactions without running anything.",
       "oneOf": [
         {
           "description": "Previous screen (or the launcher).",
@@ -39,11 +39,11 @@
           "const": "home"
         },
         {
-          "description": "Another screen of the same app, by id.",
+          "description": "Another screen of the same app: `{go: chart}`, or\n`{go: {screen: host, set: {host: \"{ip}\"}}}` to set form values first.",
           "type": "object",
           "properties": {
             "go": {
-              "type": "string"
+              "$ref": "#/$defs/Go"
             }
           },
           "additionalProperties": false,
@@ -138,7 +138,7 @@
       "pattern": "^[a-z0-9][a-z0-9._-]{0,95}$"
     },
     "AppSpec": {
-      "description": "Everything the core needs to know about an app before running any of it.\n\n- Level 0 (declarative): `screens` plus `commands` wrapping existing\n  CLI tools. Nothing to build; agents generate exactly this.\n- Level 1 (process): add a `handler`, an executable in any language that\n  speaks the plugin protocol; it answers `call` actions with screens.",
+      "description": "Everything the core needs to know about an app before running any of it.\n\n- Level 0 (declarative): `screens` plus `commands` wrapping existing\n  CLI tools. Nothing to build, and easy to generate.\n- Level 1 (process): add a `handler`, an executable in any language that\n  speaks the plugin protocol; it answers `call` actions with screens.",
       "type": "object",
       "properties": {
         "capabilities": {
@@ -384,18 +384,33 @@
       "type": "object",
       "properties": {
         "args": {
+          "description": "Arguments; `{templates}` fill whole arguments. With `sh`, these are\nthe script's `$1`, `$2`, ...",
           "type": "array",
-          "default": [],
           "items": {
             "type": "string"
           }
         },
+        "env": {
+          "description": "Environment variables; values may use `{templates}`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "exec": {
+          "description": "The program to run, without a shell. Use either `exec` or `sh`.",
           "type": "string"
         },
         "parse": {
           "$ref": "#/$defs/Parse",
           "default": "jsonl"
+        },
+        "sh": {
+          "description": "A POSIX shell script (`sh -c`). Pass values through `env` or `args`\nand quote them (`\"$HOST\"`): templates are never pasted into the script.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "timeout_secs": {
           "type": "integer",
@@ -404,10 +419,7 @@
           "minimum": 0
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "exec"
-      ]
+      "additionalProperties": false
     },
     "Data": {
       "description": "A value given inline, or bound to app state and resolved by the engine.",
@@ -470,6 +482,32 @@
       "enum": [
         "column",
         "row"
+      ]
+    },
+    "Go": {
+      "description": "Where `go` goes, and form values to set on the way.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "screen": {
+              "type": "string"
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {}
+            }
+          },
+          "required": [
+            "screen"
+          ]
+        }
       ]
     },
     "Handler": {
@@ -564,7 +602,7 @@
           "$ref": "#/$defs/AppId"
         },
         "owner": {
-          "description": "Who registered the app at runtime (an agent and its conversation).",
+          "description": "Who registered the app at runtime, shown when asking for approval.",
           "anyOf": [
             {
               "$ref": "#/$defs/Owner"
@@ -1102,10 +1140,10 @@
     "Owner": {
       "type": "object",
       "properties": {
-        "agent": {
+        "client": {
           "type": "string"
         },
-        "conversation": {
+        "note": {
           "type": [
             "string",
             "null"
@@ -1114,7 +1152,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "agent"
+        "client"
       ]
     },
     "Parse": {
@@ -1139,6 +1177,13 @@
         "body": {
           "description": "The main area.",
           "$ref": "#/$defs/Node"
+        },
+        "run": {
+          "description": "A command to start when the screen opens.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "softkeys": {
           "description": "Actions bound to the device's soft keys. Escape defaults to Back.",
