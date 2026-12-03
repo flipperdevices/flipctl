@@ -6,9 +6,10 @@ the display, already positioned. Painters only draw frames. Schema:
 
 ## Steps
 
-1. **Bands.** Soft keys go where the profile puts them; each edge's band is
-   as thick as its thickest key. The title band sits on top and stops where
-   a top-edge key starts.
+1. **Bands.** The status bar (if the profile has one and the screen is not
+   `fullscreen`) goes on top. Soft keys go where the profile puts them; each
+   edge's band is as thick as its thickest key. The title band sits under the
+   status bar and stops where a top-edge key starts.
 2. **Body.** What the bands leave, minus `inset`, is laid out with flexbox
    ([taffy](https://github.com/DioxusLabs/taffy)). Text is measured with the
    profile's fonts; one-line controls never shrink below their text, so
@@ -16,8 +17,10 @@ the display, already positioned. Painters only draw frames. Schema:
 3. **Focus.** Focusable items (actionable rows, buttons, fields, surfaces)
    are listed in document order with a stable key (`0.1#2`), so focus
    survives data updates and can be mirrored between displays.
-4. **Scroll.** If the body overflows, it scrolls to keep focus visible and a
-   scrollbar item is added.
+4. **Scroll.** If the body overflows, it is laid out again a gutter narrower,
+   scrolls to keep focus visible, and gets a scrollbar item. Items within a
+   body's height above and below stay in the frame so painters can animate
+   scrolling.
 
 ## A frame
 
@@ -54,3 +57,20 @@ app state is shared.
 
 A painter may restyle (the web rounds corners and shows keys as pills) but
 does not move anything.
+
+## Motion
+
+Frames are still pictures; motion is the painter's business. The LCD
+painter's `Animator` keeps the last frame of one display and, because focus
+keys are stable, knows that focus moved from one row to another. It returns
+an `Anim` for each paint:
+
+- the selection outline glides to its new row (110 ms, ease-out), and the
+  body glides when it scrolls (150 ms);
+- a pressed row or soft key flashes inverted for 120 ms before its action
+  runs;
+- the focused row's icon plays its animation;
+- a toast is drawn as a message box.
+
+A new screen snaps instead of gliding. None of this needs app changes or a
+round trip, and frontends without motion (the terminal) ignore it.

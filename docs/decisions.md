@@ -44,7 +44,15 @@ of doing I/O.
 slow plugin cannot freeze input.
 **Given up:** per-frame animation over this path; that is what surfaces (level 2) are for.
 
-### 7. Approval on the device
+### 7. Motion in the painter, not the contract
+
+**Chosen:** frames stay still pictures; an `Animator` beside the LCD painter
+compares consecutive frames (focus keys are stable) and draws the in-between.
+**Why:** apps, plugins and layout stay stateless and testable, every app gets
+the same motion for free, and displays that cannot animate lose nothing.
+**Given up:** app-defined animation outside icons and surfaces.
+
+### 8. Approval on the device
 
 **Chosen:** capability grants need a key press on the device.
 **Why:** remote clients and scripts can propose apps but cannot grant

@@ -14,6 +14,16 @@ Thank you to their authors.
 | [#10](https://github.com/flipperdevices/flipctl/pull/10) Upstream proposal package (delk73) | Declared extension points and capabilities; the core owns state |
 | [#13](https://github.com/flipperdevices/flipctl/pull/13) Arch draft (Atarity) | Trust tiers, permissions with polkit, per-plugin identity |
 
+## Look and feel
+
+The Flipper One's display style follows Flipper's own UI prototype,
+[`fake-flipctl2`](https://github.com/flipperdevices/flipperone-testing/tree/dev/fake-flipctl2):
+the black status bar, the gray title band, bold text and a drop-shadowed
+outline on the focused row, gray value pills, press flashes and animated
+icons. Nothing was copied from it: the code, icons and fonts here are new.
+The fonts are [Pixel Operator](https://www.dafont.com/pixel-operator.font)
+by Jayvee Enaguas (CC0 1.0).
+
 ## What is different here
 
 - **Layout is a separate, shared step.** Apps say *what*; profiles say

@@ -60,7 +60,8 @@ rust/        the reference implementation (Cargo workspace)
   crates/flipctl-contract       types for both contracts; generates the schemas
   crates/flipctl-layout         screen + profile -> frame
   crates/flipctl-engine         apps, navigation, jobs, data binding; no I/O
-  crates/flipctl-painter-lcd    grayscale framebuffer (embedded-graphics)
+  crates/flipctl-pixels         bitmap fonts and icons, shared by layout and the LCD painter
+  crates/flipctl-painter-lcd    grayscale framebuffer, with motion between frames
   crates/flipctl-painter-tui    terminal cells (ratatui)
   crates/flipctl-painter-web    positioned HTML
   crates/flipctl-host           runs effects with real processes and plugins
@@ -94,6 +95,7 @@ Short records of the choices and their alternatives: [decisions.md](decisions.md
 cd rust && cargo test                      # contracts, layout, engine
 cargo run -p flipctl-contract --bin flipctl-contracts   # regenerate contracts/schemas
 cargo run -p flipctl-showroom --example snapshot -- ../examples/screens/weather.yaml out/
+cargo run -p flipctl-showroom --example frames -- out/ "down,film:160,ok,film:160"   # motion, frame by frame
 cargo run -p flipctl-term -- ../examples/apps/*.yaml   # from the repo root for the Python plugin
 site/build.sh                              # wasm into site/pkg, then serve site/
 ```

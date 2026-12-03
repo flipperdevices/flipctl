@@ -79,6 +79,27 @@ inside list bindings.
 
 A screen can start a command when it opens: `run: ports`.
 
+## Icons and the status bar
+
+```yaml
+metadata:
+  icon: wifi                        # launcher row and title bar
+screens:
+  main:
+    fullscreen: true                # no status bar (games, viewers)
+    body:
+      type: list
+      items: {bind: records, label: "{ssid}", icon: wifi}
+```
+
+Icons come from a shared set (`wifi`, `bluetooth`, `network`, `ping`,
+`weather`, `radio`, `thermometer`, `dice`, `apps`, ...); several are animated
+and play while their row is focused. Apps without an icon get one for their
+category. Displays without icons ignore them.
+
+The status bar (clock, Wi-Fi, a spinner while a command runs, battery) is the
+system's: the engine fills `system` on every screen, and an app cannot set it.
+
 ## Commands and shell pipelines
 
 `exec` runs a program directly. `sh` runs a POSIX shell script, so any CLI
