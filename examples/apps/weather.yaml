@@ -1,0 +1,49 @@
+# Listens for 433 MHz weather stations and shows the latest readings.
+apiVersion: flipctl.dev/v1
+kind: App
+metadata:
+  id: weather
+  title: Weather stations
+  summary: Decode nearby 433 MHz weather sensors
+  category: Sub-GHz
+spec:
+  capabilities:
+    devices: [/dev/subghz0]
+  commands:
+    listen:
+      exec: flipctl-sim
+      args: [weather, --freq, "{form.freq}"]
+  screens:
+    main:
+      title: Weather stations
+      softkeys:
+        view: {label: Chart, action: {go: chart}}
+        edit: {label: Stop, action: cancel}
+        run: {label: Listen, action: {run: listen}}
+      body:
+        type: stack
+        gap: 2
+        children:
+          - type: stack
+            direction: row
+            wrap: true
+            gap: 2
+            children:
+              - {type: gauge, label: "{last.name}", value: {bind: last, field: temp_c}, min: -10, max: 30, unit: "°C", style: {grow: 1, width: "40%"}}
+              - {type: gauge, label: Signal, value: {bind: last, field: rssi}, min: -100, max: -40, unit: dBm, style: {grow: 1, width: "40%"}}
+          - type: list
+            items: {bind: records, latest_by: station, sort: station, label: "{station} {name}", detail: "{temp_c}°C {humidity}%", action: {go: chart}}
+            empty: "Press Listen ({job.state})"
+          - {type: input, id: freq, label: Frequency, kind: number, value: "433.92", min: 300, max: 928, step: 0.01}
+    chart:
+      title: Temperature
+      softkeys:
+        escape: {label: Back, action: back}
+      body:
+        type: stack
+        gap: 2
+        children:
+          - {type: chart, label: "Garden °C", values: {bind: records, where: {station: ws-07}, field: temp_c, limit: 40}, style: {grow: 1}}
+          - type: table
+            columns: [{key: name, label: Station, weight: 2}, {key: temp_c, label: "°C"}, {key: humidity, label: "%"}]
+            rows: {bind: records, latest_by: station, sort: name}

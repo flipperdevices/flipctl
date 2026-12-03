@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/flipctl-contract", "crates/flipctl-layout", "crates/flipctl-render"]
+members = ["crates/flipctl-contract", "crates/flipctl-layout", "crates/flipctl-render", "crates/flipctl-engine"]
 
 [workspace.package]
 version = "0.1.0"

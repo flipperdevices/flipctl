@@ -1,0 +1,28 @@
+# Pings a host and charts latency. No capabilities beyond network.
+apiVersion: flipctl.dev/v1
+kind: App
+metadata:
+  id: ping
+  title: Ping
+  summary: Latency to a host
+  category: Network
+spec:
+  capabilities:
+    network: true
+  commands:
+    ping:
+      exec: flipctl-sim
+      args: [ping, --host, "{form.host}"]
+  screens:
+    main:
+      title: "Ping {form.host}"
+      softkeys:
+        edit: {label: Stop, action: cancel}
+        run: {label: Ping, action: {run: ping}}
+      body:
+        type: stack
+        gap: 2
+        children:
+          - {type: select, id: host, label: Host, options: [10.0.0.1, 1.1.1.1, 9.9.9.9]}
+          - {type: gauge, label: Latency, value: {bind: last, field: ms}, min: 0, max: 40, unit: ms}
+          - {type: chart, kind: bar, values: {bind: records, field: ms, limit: 30}, min: 0, max: 40, style: {grow: 1}}

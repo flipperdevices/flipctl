@@ -57,6 +57,15 @@ impl Softkeys {
             SoftkeyRole::Power => None,
         }
     }
+    pub fn get_mut(&mut self, role: SoftkeyRole) -> Option<&mut Softkey> {
+        match role {
+            SoftkeyRole::Escape => self.escape.as_mut(),
+            SoftkeyRole::View => self.view.as_mut(),
+            SoftkeyRole::Edit => self.edit.as_mut(),
+            SoftkeyRole::Run => self.run.as_mut(),
+            SoftkeyRole::Power => None,
+        }
+    }
 }
 
 /// The physical soft keys under the Flipper One screen, left to right.

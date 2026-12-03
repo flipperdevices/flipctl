@@ -150,6 +150,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "flipctl-engine"
+version = "0.1.0"
+dependencies = [
+ "flipctl-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "flipctl-layout"
 version = "0.1.0"
 dependencies = [

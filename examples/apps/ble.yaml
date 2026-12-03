@@ -1,0 +1,25 @@
+# Watches Bluetooth LE advertisements.
+apiVersion: flipctl.dev/v1
+kind: App
+metadata:
+  id: ble-watch
+  title: BLE watch
+  summary: Nearby Bluetooth LE devices
+  category: Bluetooth
+spec:
+  capabilities:
+    devices: [/dev/hci0]
+  commands:
+    watch:
+      exec: flipctl-sim
+      args: [ble]
+  screens:
+    main:
+      title: BLE devices
+      softkeys:
+        edit: {label: Stop, action: cancel}
+        run: {label: Watch, action: {run: watch}}
+      body:
+        type: list
+        items: {bind: records, latest_by: addr, sort: rssi, desc: true, label: "{name}", detail: "{kind} {rssi}"}
+        empty: Press Watch
