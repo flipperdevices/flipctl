@@ -18,8 +18,9 @@ spec:
   capabilities:
     network: true
   commands:
-    # Every 3 s: each domain the laptop asked for, how often, and whether
-    # it is on the deny list.
+    # Every 3 s: each domain the laptop asked for, whether it is on the
+    # deny list, and how many lookups were answered. Blocked lookups are
+    # not connections, so a blocked domain stops counting.
     lookups:
       env: {CLIENT: tommys-laptop}
       sh: |
@@ -30,7 +31,9 @@ spec:
           denied=$(curl -s -H "X-FTL-SID: $sid" "$api/domains/deny/exact" | jq -c '[.domains[].domain]')
           curl -s -H "X-FTL-SID: $sid" "$api/queries?client_name=$CLIENT&length=1000" |
             jq -c --argjson denied "$denied" '.queries | group_by(.domain)[]
-              | {domain: .[0].domain, count: length, blocked: (.[0].domain | IN($denied[]))}'
+              | {domain: .[0].domain, blocked: (.[0].domain | IN($denied[])),
+                 count: (map(select(.status | IN("FORWARDED", "CACHE", "CACHE_STALE"))) | length)}
+              | .seen = (if .blocked then "blocked" else "\(.count)×" end)'
           sleep 3
         done
     # Flips one domain; the next poll shows the new state.
@@ -48,7 +51,7 @@ spec:
         fi
   screens:
     main:
-      title: "Block · tommys-laptop"
+      title: Block for tommys-laptop
       run: lookups
       body:
         type: list
@@ -56,7 +59,7 @@ spec:
           bind: lookups.records
           latest_by: domain
           label: "{domain}"
-          detail: "{count}×"
+          detail: "{seen}"
           toggle: "{blocked}"
           action: {run: {command: toggle, set: {domain: "{domain}", blocked: "{blocked}"}}}
         empty: Waiting for lookups

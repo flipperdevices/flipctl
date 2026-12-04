@@ -27,7 +27,7 @@ spec:
                       | join(" "))}'
   screens:
     main:
-      title: "433 MHz · {listen.state}"
+      title: On 433.92 MHz
       run: listen
       softkeys:
         edit: {label: Stop, action: cancel}

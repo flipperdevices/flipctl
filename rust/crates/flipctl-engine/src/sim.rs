@@ -192,7 +192,14 @@ impl Sim {
                     "water_filter_pct" => "62".to_string(),
                     _ => "idle".to_string(),
                 };
-                json!({"stat": stat, "value": value})
+                // jq's readable name and unit, as the manifest adds them.
+                let (base, unit) = match stat.rsplit_once('_') {
+                    Some((b, "c")) => (b, "°C"),
+                    Some((b, "w")) => (b, " W"),
+                    Some((b, "pct")) => (b, "%"),
+                    _ => (stat, ""),
+                };
+                json!({"stat": stat, "value": value, "name": base.replace('_', " "), "text": format!("{value}{unit}")})
             }
             // What examples/apps/dns-block.yaml's poll prints: every domain
             // the client has looked up, with a running count, once per poll.
@@ -220,9 +227,15 @@ impl Sim {
                 let seen = (2 + self.t as usize * 2).min(DOMAINS.len());
                 let mut lines = vec![];
                 for (i, (domain, weight)) in DOMAINS.iter().enumerate().take(seen) {
-                    self.state[i] += (r.next() % (*weight as u64 + 1)) as f64;
+                    // Pi-hole answers blocked lookups with nothing, so they
+                    // are not counted as connections.
+                    let blocked = self.flags.contains(*domain);
+                    if !blocked {
+                        self.state[i] += (r.next() % (*weight as u64 + 1)) as f64;
+                    }
                     let count = self.state[i].max(1.0);
-                    lines.push(json!({"domain": domain, "count": count, "blocked": self.flags.contains(*domain)}).to_string());
+                    let seen = if blocked { "blocked".to_string() } else { format!("{count}×") };
+                    lines.push(json!({"domain": domain, "count": count, "blocked": blocked, "seen": seen}).to_string());
                 }
                 return Some(lines);
             }
