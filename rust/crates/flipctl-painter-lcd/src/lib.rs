@@ -367,7 +367,8 @@ fn draw_item(c: &mut Canvas, fonts: &Fonts, kind: &ItemKind, r: Rect, st: State,
                     let span = (bw - seg).max(1) as f64;
                     let t = (st.now / 1400.0).fract();
                     let pos = if t < 0.5 { t * 2.0 } else { 2.0 - t * 2.0 };
-                    let sx = bx + (span * ease(pos)) as i32;
+                    // Eased at both ends, so it turns around softly at each edge.
+                    let sx = bx + (span * ease_in_out(pos)) as i32;
                     c.round_fill(sx, by, seg, bh, 3, INK);
                     i32::MIN
                 }
@@ -539,4 +540,14 @@ fn switch(c: &mut Canvas, right: i32, y: i32, h: i32, on: bool, pressed: bool) -
 pub fn ease(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     1.0 - (1.0 - t).powi(3)
+}
+
+/// Cubic ease-in-out: slow at both ends, for motion that turns around.
+pub fn ease_in_out(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 {
+        4.0 * t * t * t
+    } else {
+        1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+    }
 }
