@@ -51,9 +51,10 @@ const centered = (...children) => ({ type: "stack", gap: 6, justify: "center", c
 
 const SCREENS = {
   listening: () => ({ title: "Assistant", icon: "spinner", body: centered(text("Listening…", "large"), text("say what you want to see", "small", "dim")) }),
-  writing: (n, total, file) => ({
+  // No total: a writer does not know how long the app will be until it is done.
+  writing: (n, file) => ({
     title: "Assistant", icon: "spinner",
-    body: centered(text("Writing an app", "large"), { type: "progress", value: n / total }, text(`${file} · ${n} of ${total} lines`, "small", "dim")),
+    body: centered(text("Writing an app", "large"), { type: "progress" }, text(`${file} · ${n} ${n === 1 ? "line" : "lines"}`, "small", "dim")),
   }),
   denied: () => ({
     title: "Assistant", icon: "spinner",
@@ -216,10 +217,11 @@ async function select(i, { replay = false } = {}) {
   const lines = yaml.split("\n");
   const hl = highlight(lines);
   const caps = capsOf(lines);
+  const meta = () => ($("#meta").innerHTML = `${lines.length} lines · asks for ${caps.map((c) => `<span class="cap">${esc(c)}</span>`).join(", ") || "nothing"}`);
   $("#file").textContent = req.file;
-  $("#meta").innerHTML = `${lines.length} lines · asks for ${caps.map((c) => `<span class="cap">${esc(c)}</span>`).join(", ") || "nothing"}`;
 
   if (room.has_app(req.app)) {
+    meta();
     showCode(hl, hl.length);
     scrollCodeTo(null, false);
     await showPrompt(req, my, false);
@@ -228,6 +230,7 @@ async function select(i, { replay = false } = {}) {
     return;
   }
 
+  $("#meta").textContent = "";
   room.pin("assistant");
   showAssistant(SCREENS.listening());
   stage("listening");
@@ -237,17 +240,19 @@ async function select(i, { replay = false } = {}) {
   if (my !== token) return;
 
   stage("writing");
+  $("#meta").textContent = "writing…";
   const step = calm ? hl.length : 1;
   for (let n = step; n <= hl.length; n += step) {
     showCode(hl, n);
     code().scrollTop = code().scrollHeight;
-    if (n % 2 === 0 || n === hl.length) showAssistant(SCREENS.writing(n, hl.length, req.file));
+    if (n % 2 === 0 || n === hl.length) showAssistant(SCREENS.writing(n, req.file));
     await sleep(calm ? 0 : 24);
     if (my !== token) return;
   }
   await sleep(calm ? 0 : 350);
   if (my !== token) return;
 
+  meta();
   room.register(yaml, "ephemeral", undefined);
   waiting = req.app;
   stage("asking");
