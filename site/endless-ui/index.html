@@ -4,25 +4,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>FlipCTL: ask for an app</title>
+<title>Endless UI · FlipCTL</title>
+<meta name="description" content="Ask about the gadgets, networks and airwaves around you, and get an app for them, written on the spot.">
 <link rel="stylesheet" href="../style.css">
 <link rel="stylesheet" href="endless.css">
 </head>
-<body>
-<main class="endless">
-  <section class="ask" aria-live="polite">
-    <div class="bubble">
-      <button class="nav prev" aria-label="Previous request">‹</button>
-      <p id="prompt"></p>
-      <button class="nav next" aria-label="Next request">›</button>
-    </div>
-    <div class="dots" id="dots"></div>
+<body class="endless">
+<header class="top">
+  <a class="brand" href="../">FlipCTL</a>
+  <a class="about" href="https://github.com/gsfraley/flipctl/blob/rust-proposal/docs/README.md">How it works ↗</a>
+</header>
+
+<main>
+  <section class="intro">
+    <h1>Endless UI</h1>
+    <p class="tagline">Ask about the gadgets, networks and airwaves around you, and get an app for them, written on the spot.</p>
+  </section>
+
+  <section class="ask" aria-roledescription="carousel" aria-label="Requests">
+    <svg class="wallpaper" viewBox="0 0 120 104" aria-hidden="true">
+      <path d="M24 0H96a24 24 0 0 1 24 24v38a24 24 0 0 1-24 24H50L26 104 30 86H24A24 24 0 0 1 0 62V24A24 24 0 0 1 24 0Z"/>
+    </svg>
+    <button class="nav prev" aria-label="Previous request">‹</button>
+    <p id="prompt" aria-live="polite"></p>
+    <button class="nav next" aria-label="Next request">›</button>
+    <div class="dots" id="dots" role="tablist"></div>
   </section>
 
   <section class="stand">
-    <div class="device" data-viewer="flipper-one">
+    <div class="device">
       <div class="device-face">
-        <div class="bezel"><canvas id="lcd" class="lcd"></canvas></div>
+        <div class="bezel"><canvas id="lcd" class="lcd" title="Click a row or a soft-key label to press it"></canvas></div>
         <div class="softkeys" id="keys"></div>
       </div>
       <div class="controls">
@@ -36,19 +48,30 @@
         <button data-k="back" class="back" aria-label="Back">↩</button>
       </div>
     </div>
-    <p class="status" id="status"></p>
+
+    <ol class="steps" id="steps">
+      <li data-step="write"><i></i><span>Written</span></li>
+      <li data-step="allow"><i></i><span>Allowed</span></li>
+      <li data-step="run"><i></i><span>Running</span></li>
+    </ol>
+    <p class="caption" id="caption" aria-live="polite"></p>
   </section>
 
-  <section class="made">
-    <div class="made-head">
-      <b>What the assistant wrote</b>
-      <span>an app manifest: the whole app, checked before it runs</span>
-    </div>
-    <pre id="yaml" class="doc"></pre>
-    <p class="note">In the browser, the commands are simulated: each prints what its real pipeline would. On a device, the commands as written run, in a sandbox that only gets what the device allowed.</p>
+  <section class="manifest" id="manifest">
+    <header>
+      <span class="file"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 1h6L13 4.5v10a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5v-13a.5.5 0 0 1 .5-.5Z M9.5 1v3.5H13" fill="none" stroke="currentColor"/></svg><b id="file"></b></span>
+      <span class="meta" id="meta"></span>
+      <button class="copy" id="copy">Copy</button>
+    </header>
+    <div class="code" id="code" tabindex="0" aria-label="The app's manifest"><pre><code id="yaml"></code></pre></div>
+    <footer>The whole app is this one document: screens, actions, and the commands that feed them. It can be read and checked before anything runs. Here the commands are simulated; on a device they run as written, sandboxed to what you allowed.</footer>
   </section>
 </main>
-<footer>A sketch for the <a href="../">FlipCTL architecture proposal</a>. Keys: arrows, Enter, Backspace, F1–F5.</footer>
+
+<footer class="foot">
+  <p>Keys: arrows, Enter, Backspace, F1–F5, or click the screen. <kbd>[</kbd> <kbd>]</kbd> switch requests.</p>
+  <p>Part of a <a href="../">FlipCTL architecture proposal</a>. Device art is an approximation.</p>
+</footer>
 <script type="module" src="endless.js"></script>
 </body>
 </html>

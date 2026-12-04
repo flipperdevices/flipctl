@@ -1,41 +1,114 @@
-/* The endless-ui page: one request, one device, one manifest. Device art
-   comes from ../style.css. */
-.endless { max-width: 920px; padding: 0 20px; }
-
-.ask { display: flex; flex-direction: column; align-items: center; padding: 48px 0 0; }
-.bubble { position: relative; display: flex; align-items: center; gap: 10px; width: min(720px, 100%); min-height: 96px; padding: 18px 12px;
-  border-radius: 22px; background: var(--fg); color: var(--ink); box-shadow: 0 14px 34px #0009; }
-.bubble::after { content: ""; position: absolute; left: 50%; bottom: -17px; transform: translateX(-50%);
-  border: 18px solid transparent; border-bottom: 0; border-top-color: var(--fg); }
-#prompt { flex: 1; margin: 0; text-align: center; font-size: clamp(17px, 2.3vw, 22px); line-height: 1.4; font-weight: 550; }
-#prompt code { padding: 1px 6px; border-radius: 6px; background: #1a0e0614; font-size: .9em; }
-#prompt .caret { display: inline-block; width: .5em; height: 1.05em; margin-left: 2px; vertical-align: -.15em; background: var(--orange); animation: blink 1s steps(1) infinite; }
-@keyframes blink { 50% { opacity: 0; } }
-.nav { flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--ink); font-size: 28px; line-height: 1; opacity: .55; }
-.nav:hover { opacity: 1; background: #1a0e0612; }
-.dots { display: flex; gap: 8px; margin-top: 30px; }
-.dots button { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: var(--line); }
-.dots button.on { background: var(--orange); }
-
-.stand { display: flex; flex-direction: column; align-items: center; padding: 18px 0 8px; }
-.stand .device { position: relative; }
-#lcd { width: min(640px, calc(100vw - 230px)); height: auto; aspect-ratio: 16 / 9; }
-.status { min-height: 1.5em; margin: 16px 0 0; color: var(--dim); font-size: 15px; text-align: center; }
-.status b { color: var(--orange-soft); font-weight: 600; }
-
-.made { margin: 26px 0 40px; }
-.made-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin: 0 0 10px; font-size: 14px; }
-.made-head b { font-size: 15px; }
-.made-head span { color: var(--dim); }
-#yaml { max-height: none; min-height: 12em; font-size: 13.5px; }
-#yaml .c { color: var(--dim); font-style: italic; }
-#yaml .k { color: var(--orange-soft); }
-#yaml .s { color: #c9d98f; }
-.note { color: var(--dim); font-size: 13.5px; }
-
-@media (max-width: 640px) {
-  .stand .device { flex-direction: column; padding: 16px; }
-  #lcd { width: calc(100vw - 72px); }
-  .controls { flex-direction: row; }
+/* Endless UI: a request, the device, the manifest. Device art and colors
+   come from ../style.css. */
+body.endless {
+  min-height: 100vh;
+  background: radial-gradient(ellipse 70% 55% at 50% 42%, #251b14 0%, var(--bg) 70%) fixed, var(--bg);
 }
-.status .again { margin-left: 8px; border: 0; border-radius: 999px; padding: 3px 12px; background: var(--orange); color: var(--ink); font-weight: 650; font-size: 14px; }
+.endless main { max-width: 880px; padding: 0 20px; }
+
+/* ---- top bar and title ---- */
+.top { display: flex; justify-content: space-between; align-items: center; max-width: 1080px; margin: 0 auto; padding: 18px 24px; font-size: 14px; }
+.top a { text-decoration: none; }
+.brand { color: var(--fg); font-weight: 700; letter-spacing: .02em; }
+.brand::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 2px; background: var(--orange); vertical-align: 1px; }
+.about { color: var(--dim); }
+.about:hover { color: var(--orange-soft); }
+
+.intro { text-align: center; padding-top: 4px; }
+.intro h1 { margin: 0; font-size: clamp(32px, 4.4vw, 42px); line-height: 1.05; font-weight: 750; letter-spacing: -.025em; }
+.tagline { max-width: 520px; margin: 12px auto 0; color: var(--dim); font-size: 17px; line-height: 1.5; text-wrap: balance; }
+
+/* ---- the request ---- */
+.ask { position: relative; display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; max-width: 760px; margin: 26px auto 0; }
+/* A faded chat-bubble icon behind the words: taller than the text and
+   narrower than it, so it reads as a backdrop, not a box. */
+.wallpaper { position: absolute; left: 50%; top: 50%; width: 320px; height: 262px; transform: translate(-50%, -47%); pointer-events: none;
+  fill: var(--fg); opacity: .045; -webkit-mask-image: linear-gradient(#000 55%, #0006); mask-image: linear-gradient(#000 55%, #0006); }
+#prompt { grid-column: 2; position: relative; display: flex; align-items: center; justify-content: center; min-height: calc(3 * 1.4em + 52px); margin: 0; padding: 16px 18px 36px;
+  font-size: clamp(20px, 2.5vw, 26px); line-height: 1.4; font-weight: 500; text-align: center; text-wrap: balance; transition: opacity .18s; }
+#prompt.out { opacity: 0; }
+#prompt span { max-width: 600px; }
+#prompt code { padding: 1px 7px; border-radius: 6px; background: #ffffff10; color: var(--orange-soft); font-size: .86em; }
+#prompt .caret { display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: -.18em; background: var(--orange); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.nav { width: 44px; height: 44px; margin-bottom: 26px; border: 0; border-radius: 50%; background: transparent; color: var(--dim); font-size: 30px; line-height: 1; }
+.nav.prev { grid-column: 1; } .nav.next { grid-column: 3; }
+.nav:hover { color: var(--fg); background: #ffffff0c; }
+.nav:focus-visible, .dots button:focus-visible, .copy:focus-visible, .link:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.dots { grid-column: 1 / -1; display: flex; justify-content: center; gap: 10px; margin-top: 6px; }
+.dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 4px; background: var(--line); transition: width .2s, background .2s; }
+.dots button.on { width: 22px; background: var(--orange); }
+
+/* ---- the device ---- */
+.stand { display: flex; flex-direction: column; align-items: center; margin-top: 18px; }
+.stand .device { padding: 18px 22px; gap: 20px; }
+/* 2x keeps the panel's pixels square and crisp. */
+#lcd { width: 512px; height: 288px; cursor: pointer; }
+.stand .dpad { width: 104px; height: 104px; }
+.stand .dpad button { width: 34px; height: 34px; }
+.stand .dpad .up, .stand .dpad .down { left: 35px; } .stand .dpad .left, .stand .dpad .right { top: 35px; }
+.stand .dpad .ok { left: 31px; top: 31px; width: 42px; height: 42px; }
+.stand .dpad button::after { inset: 11px; border-width: 6px; }
+.stand .back { width: 40px; height: 40px; font-size: 18px; }
+.softkeys button.beckon { color: var(--orange); animation: beckon 1.3s ease-out infinite; }
+@keyframes beckon { from { box-shadow: inset 0 -3px 0 #2a2420, 0 0 0 0 #ff8c1eb0; } to { box-shadow: inset 0 -3px 0 #2a2420, 0 0 0 12px #ff8c1e00; } }
+
+/* ---- progress ---- */
+.steps { display: flex; gap: 0; margin: 20px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--dim); }
+.steps li { display: flex; align-items: center; gap: 7px; }
+.steps li + li::before { content: ""; width: 34px; height: 1px; margin: 0 12px; background: var(--line); }
+.steps li.done + li::before, .steps li.done + li.active::before { background: #ff8c1e70; }
+.steps i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line); }
+.steps li.active { color: var(--fg); }
+.steps li.active i { border-color: var(--orange); background: var(--orange); animation: pulse 1.6s ease-out infinite; }
+.steps li.done { color: var(--orange-soft); }
+.steps li.done i { border-color: var(--orange-soft); background: var(--orange-soft); }
+.steps li.failed { color: #ff7a5c; }
+.steps li.failed i { border-color: #ff7a5c; background: transparent; }
+@keyframes pulse { from { box-shadow: 0 0 0 0 #ff8c1e90; } to { box-shadow: 0 0 0 7px #ff8c1e00; } }
+.caption { min-height: 1.6em; max-width: 620px; margin: 10px 0 0; color: var(--dim); font-size: 14.5px; text-align: center; text-wrap: balance; }
+.caption b { color: var(--fg); font-weight: 600; }
+kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--panel); color: var(--fg); font: 12px/1.55 var(--sans); text-align: center; }
+.link { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--orange-soft); font-size: inherit; }
+.link:hover { color: var(--orange); text-decoration: underline; }
+
+/* ---- the manifest ---- */
+.manifest { max-width: 760px; margin: 40px auto 0; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); overflow: hidden; box-shadow: 0 16px 40px #0006; }
+.manifest > header { display: flex; align-items: center; gap: 14px; padding: 9px 10px 9px 16px; background: var(--panel2); border-bottom: 1px solid var(--line); }
+.file { display: flex; align-items: center; gap: 8px; font: 13.5px var(--mono); }
+.file svg { width: 15px; height: 15px; color: var(--dim); }
+.file b { font-weight: 600; }
+.meta { flex: 1; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta .cap { color: var(--orange-soft); }
+.copy { border: 1px solid var(--line); border-radius: 7px; padding: 3px 12px; background: var(--panel); color: var(--fg); font-size: 13px; }
+.copy:hover { border-color: var(--orange); }
+.code { position: relative; height: 420px; overflow: auto; background: #110d0a; scrollbar-width: thin; scrollbar-color: #4a3e34 transparent; outline: none; }
+.code pre { margin: 0; padding: 14px 0 18px; }
+.code code { display: block; min-width: max-content; font: 13px/1.62 var(--mono); color: #e0d3c4; counter-reset: ln; }
+.ln { display: block; position: relative; padding: 0 22px 0 58px; white-space: pre; }
+.ln::before { counter-increment: ln; content: counter(ln); position: absolute; left: 0; width: 40px; text-align: right; color: #54473c; }
+.code.empty::after { content: "The manifest appears here as it is written."; position: absolute; inset: 0; display: grid; place-items: center; color: #6c5d50; font-size: 14px; }
+.writing .ln:last-child::after { content: ""; display: inline-block; width: 7px; height: 1.1em; margin-left: 1px; vertical-align: -.2em; background: var(--orange); }
+.asking .ln.cap { background: #ff8c1e14; box-shadow: inset 3px 0 0 var(--orange); }
+.asking .ln.cap::before { color: var(--orange); }
+.y-c { color: #7d6d5f; font-style: italic; }
+.y-k { color: #f0a868; }
+.y-s { color: #c3d48a; }
+.y-n { color: #8fc1d9; }
+.y-t { color: #ffcf8a; font-weight: 600; }
+.y-sh { color: #cbbcae; }
+.manifest > footer { text-align: left; padding: 11px 16px; border-top: 1px solid var(--line); color: var(--dim); font-size: 13px; line-height: 1.5; }
+
+.foot { margin-top: 56px; padding: 26px 20px 40px; border-top: 1px solid #2a221c; color: #7d6d5f; font-size: 13px; text-align: center; }
+.foot p { margin: 4px 0; }
+
+@media (max-width: 760px) {
+  .ask { grid-template-columns: 36px 1fr 36px; }
+  .stand .device { flex-direction: column; padding: 14px; }
+  #lcd { width: calc(100vw - 72px); height: auto; }
+  .controls { flex-direction: row; }
+  .code { height: 360px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .steps li.active i, .softkeys button.beckon, #prompt .caret { animation: none; }
+}

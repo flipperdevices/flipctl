@@ -11,7 +11,7 @@ use flipctl_contract::protocol::Reply;
 use flipctl_contract::{from_yaml, profiles, Action, AppManifest, FieldKind, Frame, Key, Profile, Screen, SoftkeyRole, Target};
 use flipctl_engine::sim::Sim;
 use flipctl_engine::{Effect, Engine, JobId, PluginRequest, Tier};
-use flipctl_layout::{layout, navigate, softkey_action, Nav, UiState};
+use flipctl_layout::{hit_test, layout, navigate, softkey_action, Hit, Nav, UiState};
 use flipctl_painter_lcd as lcd;
 use flipctl_painter_tui as tui;
 use flipctl_painter_web as web;
@@ -246,6 +246,41 @@ impl Showroom {
     /// and register.
     pub fn generated(&self, id: &str) -> Option<String> {
         GENERATED.iter().find(|(i, _)| *i == id).map(|(_, y)| y.to_string())
+    }
+
+    /// Shows only this app: its entry screen becomes the root, so Back stops
+    /// there. Its screen command starts unless it is already running.
+    pub fn pin(&mut self, id: &str) {
+        let fx = self.engine.pin(id);
+        self.run(fx);
+        for v in self.viewers.values_mut() {
+            v.ui = UiState::default();
+        }
+        self.engine.revision += 1;
+    }
+
+    /// Uninstalls a runtime app and stops its commands.
+    pub fn remove(&mut self, id: &str) -> Result<(), String> {
+        let fx = self.engine.remove(id)?;
+        self.run(fx);
+        Ok(())
+    }
+
+    /// A pointer press on an LCD at (x, y) in screen pixels: a soft key's
+    /// label presses that key; a row or field is focused, then activated.
+    pub fn tap(&mut self, viewer: &str, x: f32, y: f32) {
+        let Some((_, f)) = self.frame(viewer) else { return };
+        match hit_test(&f, x, y) {
+            Some(Hit::Softkey(role)) => self.softkey(viewer, role.name()),
+            Some(Hit::Focusable(i)) => {
+                let key = f.focus_order[i].key.clone();
+                if let Some(v) = self.viewers.get_mut(viewer) {
+                    v.ui.focus = Some(key);
+                }
+                self.key(viewer, "ok");
+            }
+            None => {}
+        }
     }
 
     /// Whether an app is installed and allowed (not waiting for approval).
