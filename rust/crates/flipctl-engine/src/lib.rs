@@ -146,16 +146,24 @@ impl Engine {
         }
     }
 
-    pub fn remove(&mut self, id: &str) -> Result<(), String> {
+    /// Removes an app and stops its commands (the effects kill them).
+    pub fn remove(&mut self, id: &str) -> Result<Vec<Effect>, String> {
         match self.apps.get(id) {
             None => return Err(format!("no app {id}")),
             Some(a) if a.tier == Tier::System => return Err(format!("{id} is a system app")),
             _ => {}
         }
+        let fx = self.cancel(id);
+        self.by_command.retain(|(a, _), _| a != id);
+        self.latest.remove(id);
+        self.jobs.retain(|_, j| j.app != id);
         self.apps.remove(id);
         self.stack.retain(|v| v.app != id);
+        if self.stack.is_empty() {
+            self.stack.push(View { app: HOME.into(), screen: "main".into(), dynamic: None });
+        }
         self.touch();
-        Ok(())
+        Ok(fx)
     }
 
     pub fn apps(&self) -> impl Iterator<Item = &App> {
@@ -306,6 +314,17 @@ impl Engine {
         }
     }
 
+    /// Makes an app the only thing on screen: its entry screen becomes the
+    /// root, so Back stops there and the launcher cannot be reached. For
+    /// kiosks and dashboards (and the endless-ui demo).
+    pub fn pin(&mut self, id: &str) -> Vec<Effect> {
+        let Some(a) = self.apps.get(id) else { return vec![] };
+        let entry = a.manifest.spec.entry.clone();
+        self.stack = vec![View { app: id.into(), screen: entry.clone(), dynamic: None }];
+        self.touch();
+        self.enter(id, &entry)
+    }
+
     // ---- input ----------------------------------------------------------
 
     /// Performs an action from the current screen.
@@ -369,12 +388,17 @@ impl Engine {
         }
     }
 
-    /// Effects of arriving on a screen: ask the plugin for it, or start its command.
+    /// Effects of arriving on a screen: ask the plugin for it, or start its
+    /// command (unless it is still running from a visit before, so a
+    /// stream and its history carry on).
     fn enter(&mut self, app: &str, screen: &str) -> Vec<Effect> {
         let mut fx = self.render_effect(app, screen);
         let run = self.apps.get(app).and_then(|a| a.manifest.spec.screens.get(screen)).and_then(|s| s.run.clone());
         if let Some(cmd) = run {
-            fx.extend(self.run(app, &cmd));
+            let running = self.by_command.get(&(app.to_string(), cmd.clone())).and_then(|j| self.jobs.get(j)).is_some_and(|j| j.state == JobState::Running);
+            if !running {
+                fx.extend(self.run(app, &cmd));
+            }
         }
         fx
     }

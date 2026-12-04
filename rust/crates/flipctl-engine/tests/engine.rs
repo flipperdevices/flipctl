@@ -108,3 +108,26 @@ fn rows_toggle_with_their_own_values() {
         other => panic!("{other:?}"),
     }
 }
+
+/// A pinned app is the root: Back stays in it, and coming back to it does
+/// not restart a stream that is still running.
+#[test]
+fn pinned_apps_keep_back_and_their_streams() {
+    let mut e = Engine::new();
+    e.register(manifest("fridge"), Tier::System).unwrap_or_default();
+    let mut e = Engine::new();
+    e.register(manifest("fridge"), Tier::Installed).unwrap();
+    e.act(&Action::Confirm("fridge".into()));
+    let fx = e.pin("fridge");
+    assert!(matches!(&fx[..], [Effect::Spawn { command, .. }] if command == "stats"));
+    e.act(&Action::Go("trend".into()));
+    e.act(&Action::Back);
+    e.act(&Action::Back);
+    e.act(&Action::Home);
+    assert_eq!(e.current_app(), "fridge");
+    assert_eq!(e.screen().title.as_deref(), Some("Fridge"));
+    assert!(e.pin("fridge").is_empty(), "the stream is still running");
+    let fx = e.remove("fridge").unwrap();
+    assert!(matches!(&fx[..], [Effect::Kill { .. }]));
+    assert_eq!(e.current_app(), "home");
+}

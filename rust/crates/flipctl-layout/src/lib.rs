@@ -247,7 +247,7 @@ pub fn navigate(frame: &Frame, ui: &mut UiState, key: Key) -> Nav {
             return Nav::Surface { id: id.clone(), key };
         }
     }
-    let line = 8.0_f32.min(frame.body.h / 4.0).max(1.0);
+    let line = scroll_step(frame, key == Key::Down);
     match key {
         Key::Back => Nav::Back,
         Key::Ok => cur.map(|f| Nav::Activate(f.target.clone())).unwrap_or(Nav::None),
@@ -288,6 +288,24 @@ pub fn navigate(frame: &Frame, ui: &mut UiState, key: Key) -> Nav {
             }
             Nav::None
         }
+    }
+}
+
+/// How far Up or Down scrolls when focus cannot move: to the next item edge
+/// out of view, so read-only lists move one row per press. Edges closer than
+/// half the smallest item are skipped (a row cut off by a pixel would
+/// otherwise take a whole press), and tall items move at most most of a page.
+fn scroll_step(frame: &Frame, down: bool) -> f32 {
+    let b = &frame.body;
+    let page = (b.h * 0.8).max(1.0);
+    let items: Vec<_> = frame.items.iter().filter(|i| i.in_body && !matches!(i.kind, ItemKind::Panel { .. } | ItemKind::Scrollbar { .. })).collect();
+    let min_h = items.iter().map(|i| i.rect.h).filter(|h| *h > 0.0).fold(f32::INFINITY, f32::min);
+    let near = if min_h.is_finite() { min_h * 0.5 } else { 0.5 };
+    let mut gaps: Vec<f32> = items.iter().map(|i| if down { i.rect.bottom() - b.bottom() } else { b.y - i.rect.y }).filter(|d| *d > 0.5).collect();
+    gaps.sort_by(f32::total_cmp);
+    match gaps.iter().find(|d| **d >= near).or(gaps.last()) {
+        Some(d) => d.min(page),
+        None => 8.0_f32.min(b.h / 4.0).max(1.0),
     }
 }
 

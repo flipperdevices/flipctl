@@ -113,3 +113,29 @@ fn every_profile_keeps_items_on_screen() {
         }
     }
 }
+
+/// A list with nothing to select scrolls one row per press, not a sliver.
+#[test]
+fn read_only_lists_scroll_a_row_at_a_time() {
+    let s: Screen = from_yaml(
+        r#"
+title: Stats
+body:
+  type: list
+  items: [{label: a}, {label: b}, {label: c}, {label: d}, {label: e}, {label: f}, {label: g}, {label: h}, {label: i}, {label: j}]
+"#,
+    )
+    .unwrap();
+    let p = profiles::get("flipper-one").unwrap();
+    let mut ui = UiState::default();
+    let f = layout(&s, &p, &mut ui);
+    assert!(f.focus_order.is_empty());
+    let row_h = f.items.iter().find(|i| matches!(i.kind, ItemKind::Row { .. })).unwrap().rect.h;
+    assert_eq!(navigate(&f, &mut ui, Key::Down), Nav::Moved);
+    let f = layout(&s, &p, &mut ui);
+    // The first row that was cut off at the bottom is now fully in view.
+    let rows: Vec<_> = f.items.iter().filter(|i| matches!(i.kind, ItemKind::Row { .. })).collect();
+    let last_visible = rows.iter().rfind(|r| r.rect.bottom() <= f.body.bottom() + 0.5).unwrap();
+    assert!(ui.scroll >= row_h - 1.0 && ui.scroll <= row_h * 1.5, "scrolled {} for rows of {row_h}", ui.scroll);
+    assert!((last_visible.rect.bottom() - f.body.bottom()).abs() < 0.5);
+}
