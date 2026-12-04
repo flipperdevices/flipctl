@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>FlipCTL: ask for an app</title>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="endless.css">
+</head>
+<body>
+<main class="endless">
+  <section class="ask" aria-live="polite">
+    <div class="bubble">
+      <button class="nav prev" aria-label="Previous request">‹</button>
+      <p id="prompt"></p>
+      <button class="nav next" aria-label="Next request">›</button>
+    </div>
+    <div class="dots" id="dots"></div>
+  </section>
+
+  <section class="stand">
+    <div class="device" data-viewer="flipper-one">
+      <div class="device-face">
+        <div class="bezel"><canvas id="lcd" class="lcd"></canvas></div>
+        <div class="softkeys" id="keys"></div>
+      </div>
+      <div class="controls">
+        <div class="dpad">
+          <button data-k="up" class="up" aria-label="Up"></button>
+          <button data-k="left" class="left" aria-label="Left"></button>
+          <button data-k="ok" class="ok" aria-label="OK"></button>
+          <button data-k="right" class="right" aria-label="Right"></button>
+          <button data-k="down" class="down" aria-label="Down"></button>
+        </div>
+        <button data-k="back" class="back" aria-label="Back">↩</button>
+      </div>
+    </div>
+    <p class="status" id="status"></p>
+  </section>
+
+  <section class="made">
+    <div class="made-head">
+      <b>What the assistant wrote</b>
+      <span>an app manifest: the whole app, checked before it runs</span>
+    </div>
+    <pre id="yaml" class="doc"></pre>
+    <p class="note">In the browser, the commands are simulated: each prints what its real pipeline would. On a device, the commands as written run, in a sandbox that only gets what the device allowed.</p>
+  </section>
+</main>
+<footer>A sketch for the <a href="../">FlipCTL architecture proposal</a>. Keys: arrows, Enter, Backspace, F1–F5.</footer>
+<script type="module" src="endless.js"></script>
+</body>
+</html>

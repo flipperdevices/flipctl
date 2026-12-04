@@ -1,12 +1,9 @@
 // Showroom glue: one engine session (wasm), six viewers, one plugin.
 import init, { Showroom } from "./pkg/flipctl_showroom.js";
 import * as dice from "./plugins/dice.js";
+import { ROLES, KEYS, keyButtons, drawLcd, setClock } from "./device.js";
 
 const LCDS = { "flipper-one": 2, "mono-128x64": 2, "portrait-144x256": 1, "color-320x240": 1 };
-const ROLES = ["escape", "view", "power", "edit", "run"];
-// What is printed on the Flipper One's soft keys.
-const KEY_GLYPHS = { escape: "✕", view: "≡", power: "⏻", edit: "⛶", run: "✓" };
-const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "ok", " ": "ok", Backspace: "back", Escape: "back" };
 const PLUGINS = { dice };
 
 const INSTALL_APP = `# An app installed at runtime. It wants the Sub-GHz radio,
@@ -47,39 +44,10 @@ spec:
 const $ = (s) => document.querySelector(s);
 let room, active = "flipper-one", lastRev = -1, tab = "source";
 
-function keyButtons(id, profile, scale) {
-  const host = $(`#keys-${id}`);
-  if (!host) return;
-  host.innerHTML = "";
-  const vertical = profile.frame.keys.some((k) => k.edge === "left" || k.edge === "right");
-  if (vertical) host.style.height = `${profile.screen.height * scale}px`;
-  for (const k of profile.frame.keys) {
-    const b = document.createElement("button");
-    b.dataset.role = k.role;
-    b.title = k.hint || k.role;
-    if (k.role === "power") b.className = "power";
-    if (id === "flipper-one") b.textContent = KEY_GLYPHS[k.role] || "";
-    const gap = 3;
-    if (vertical) {
-      Object.assign(b.style, { top: `${k.offset * scale + gap}px`, height: `${k.length * scale - 2 * gap}px`, width: "100%" });
-    } else {
-      // Percentages, so the keys follow the LCD when it is scaled down.
-      const pct = (v) => `${(v / profile.screen.width) * 100}%`;
-      Object.assign(b.style, { left: `calc(${pct(k.offset)} + ${gap}px)`, width: `calc(${pct(k.length)} - ${2 * gap}px)` });
-    }
-    host.append(b);
-  }
-}
-
 // The LCDs animate (selection glides, icons play), so they redraw every
 // frame; everything else only when the session changes.
 function drawLcds() {
-  for (const id of Object.keys(LCDS)) {
-    const c = $(`#lcd-${id}`);
-    const w = room.width(id), h = room.height(id);
-    if (c.width !== w) { c.width = w; c.height = h; }
-    c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(room.lcd(id)), w, h), 0, 0);
-  }
+  for (const id of Object.keys(LCDS)) drawLcd(room, id, $(`#lcd-${id}`));
 }
 
 function draw() {
@@ -107,8 +75,7 @@ function pumpPlugins() {
 // Advance simulations and redraw if anything changed. Runs on a timer and
 // right after every input, so presses show up immediately.
 function loop() {
-  const now = new Date();
-  room.set_clock(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
+  setClock(room);
   room.tick(performance.now());
   pumpPlugins();
   const rev = room.revision();
@@ -197,7 +164,7 @@ async function main() {
   room = new Showroom();
   const diceSrc = await fetch("plugins/dice.js").then((r) => r.text()).catch(() => dice.manifest);
   room.register(dice.manifest, "system", diceSrc);
-  for (const p of JSON.parse(room.profiles())) if (LCDS[p.id]) keyButtons(p.id, p, LCDS[p.id]);
+  for (const p of JSON.parse(room.profiles())) if (LCDS[p.id]) keyButtons($(`#keys-${p.id}`), p.id, p, LCDS[p.id]);
   wire();
   setActive("flipper-one");
   // Start on something alive.

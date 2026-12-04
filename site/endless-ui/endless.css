@@ -1,0 +1,41 @@
+/* The endless-ui page: one request, one device, one manifest. Device art
+   comes from ../style.css. */
+.endless { max-width: 920px; padding: 0 20px; }
+
+.ask { display: flex; flex-direction: column; align-items: center; padding: 48px 0 0; }
+.bubble { position: relative; display: flex; align-items: center; gap: 10px; width: min(720px, 100%); min-height: 96px; padding: 18px 12px;
+  border-radius: 22px; background: var(--fg); color: var(--ink); box-shadow: 0 14px 34px #0009; }
+.bubble::after { content: ""; position: absolute; left: 50%; bottom: -17px; transform: translateX(-50%);
+  border: 18px solid transparent; border-bottom: 0; border-top-color: var(--fg); }
+#prompt { flex: 1; margin: 0; text-align: center; font-size: clamp(17px, 2.3vw, 22px); line-height: 1.4; font-weight: 550; }
+#prompt code { padding: 1px 6px; border-radius: 6px; background: #1a0e0614; font-size: .9em; }
+#prompt .caret { display: inline-block; width: .5em; height: 1.05em; margin-left: 2px; vertical-align: -.15em; background: var(--orange); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.nav { flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--ink); font-size: 28px; line-height: 1; opacity: .55; }
+.nav:hover { opacity: 1; background: #1a0e0612; }
+.dots { display: flex; gap: 8px; margin-top: 30px; }
+.dots button { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: var(--line); }
+.dots button.on { background: var(--orange); }
+
+.stand { display: flex; flex-direction: column; align-items: center; padding: 18px 0 8px; }
+.stand .device { position: relative; }
+#lcd { width: min(640px, calc(100vw - 230px)); height: auto; aspect-ratio: 16 / 9; }
+.status { min-height: 1.5em; margin: 16px 0 0; color: var(--dim); font-size: 15px; text-align: center; }
+.status b { color: var(--orange-soft); font-weight: 600; }
+
+.made { margin: 26px 0 40px; }
+.made-head { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin: 0 0 10px; font-size: 14px; }
+.made-head b { font-size: 15px; }
+.made-head span { color: var(--dim); }
+#yaml { max-height: none; min-height: 12em; font-size: 13.5px; }
+#yaml .c { color: var(--dim); font-style: italic; }
+#yaml .k { color: var(--orange-soft); }
+#yaml .s { color: #c9d98f; }
+.note { color: var(--dim); font-size: 13.5px; }
+
+@media (max-width: 640px) {
+  .stand .device { flex-direction: column; padding: 16px; }
+  #lcd { width: calc(100vw - 72px); }
+  .controls { flex-direction: row; }
+}
+.status .again { margin-left: 8px; border: 0; border-radius: 999px; padding: 3px 12px; background: var(--orange); color: var(--ink); font-weight: 650; font-size: 14px; }
