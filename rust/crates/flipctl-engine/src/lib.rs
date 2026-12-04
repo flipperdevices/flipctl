@@ -294,6 +294,7 @@ impl Engine {
                 detail: Some(a.manifest.metadata.category.clone()).filter(|c| !c.is_empty()),
                 icon: Some(app_icon(&a.manifest.metadata)),
                 action: Some(Action::Open(a.manifest.metadata.id.to_string())),
+                toggle: None,
             })
             .collect();
         Screen {
@@ -338,7 +339,13 @@ impl Engine {
                 self.stack.push(View { app: id.clone(), screen: entry.clone(), dynamic: None });
                 self.enter(id, &entry)
             }
-            Action::Run(cmd) => self.run(&app, cmd),
+            Action::Run(r) => {
+                let set = r.set();
+                if !set.is_empty() {
+                    self.forms.entry(app.clone()).or_default().extend(set);
+                }
+                self.run(&app, r.command())
+            }
             Action::Cancel => self.cancel(&app),
             Action::Call(c) => {
                 if self.apps.get(&app).and_then(|a| a.manifest.spec.handler.as_ref()).is_none() {

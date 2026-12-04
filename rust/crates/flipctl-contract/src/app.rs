@@ -280,9 +280,10 @@ impl AppManifest {
                     crate::Action::Go(g) if !self.spec.screens.contains_key(g.screen()) && self.spec.handler.is_none() => {
                         err = Some(format!("screen {sid}: go to unknown screen {:?}", g.screen()))
                     }
-                    crate::Action::Run(c) if !self.spec.commands.contains_key(c) => {
+                    crate::Action::Run(r) if !self.spec.commands.contains_key(r.command()) => {
                         err = Some(format!(
-                            "screen {sid}: run unknown command {c:?} (commands: {})",
+                            "screen {sid}: run unknown command {:?} (commands: {})",
+                            r.command(),
                             self.spec.commands.keys().cloned().collect::<Vec<_>>().join(", ")
                         ))
                     }

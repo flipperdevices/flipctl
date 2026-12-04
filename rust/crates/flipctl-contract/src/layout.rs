@@ -102,7 +102,15 @@ pub enum ItemKind {
     Panel { border: bool },
     Text { lines: Vec<String>, size: TextSize, tone: Tone, align: TextAlign },
     Button { label: String, primary: bool, enabled: bool },
-    Row { label: String, detail: Option<String>, icon: Option<String>, actionable: bool },
+    Row {
+        label: String,
+        detail: Option<String>,
+        icon: Option<String>,
+        actionable: bool,
+        /// An on/off switch drawn at the end of the row.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toggle: Option<bool>,
+    },
     Field { label: String, value: String, field: FieldKind },
     TableRow { header: bool, cells: Vec<(Rect, String)> },
     Progress { label: Option<String>, value: Option<f64> },

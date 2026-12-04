@@ -20,8 +20,10 @@ pub enum Action {
     Go(Go),
     /// Another app, by id.
     Open(String),
-    /// Start one of the app's declared commands with the current form.
-    Run(String),
+    /// Start one of the app's declared commands with the current form:
+    /// `{run: scan}`, or `{run: {command: block, set: {domain: "{name}"}}}`
+    /// to set form values first (in list rows, from the row's record).
+    Run(Run),
     /// Cancel the app's running command.
     Cancel,
     /// Ask the app's process (level 1) for something; it answers with a
@@ -96,6 +98,38 @@ impl Go {
             Go::Screen(_) => BTreeMap::new(),
             Go::WithForm { set, .. } => set.clone(),
         }
+    }
+}
+
+/// Which command `run` starts, and form values to set first.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(untagged)]
+pub enum Run {
+    Command(String),
+    WithForm {
+        command: String,
+        #[serde(default)]
+        set: BTreeMap<String, String>,
+    },
+}
+
+impl Run {
+    pub fn command(&self) -> &str {
+        match self {
+            Run::Command(c) | Run::WithForm { command: c, .. } => c,
+        }
+    }
+    pub fn set(&self) -> BTreeMap<String, String> {
+        match self {
+            Run::Command(_) => BTreeMap::new(),
+            Run::WithForm { set, .. } => set.clone(),
+        }
+    }
+}
+
+impl From<&str> for Run {
+    fn from(s: &str) -> Self {
+        Run::Command(s.to_string())
     }
 }
 

@@ -157,11 +157,14 @@ impl Canvas<'_> {
                 let n = label.chars().count() as i32;
                 self.put(x + ((w - n) / 2).max(1), y, label, w - 2, st);
             }
-            ItemKind::Row { label, detail, actionable, icon } => {
+            ItemKind::Row { label, detail, actionable, icon, toggle } => {
                 let st = if focused { hi } else { norm };
                 self.fill(Rect::new(r.x, r.y, r.w, 1.0), st);
                 let mut right = w - 1;
-                if *actionable {
+                if let Some(on) = toggle {
+                    self.put(x + w - 4, y, if *on { "[x]" } else { "[ ]" }, 3, if focused { hi } else { Style::default().fg(ORANGE).bg(BG) });
+                    right -= 4;
+                } else if *actionable {
                     self.put(x + w - 2, y, "›", 1, if focused { hi } else { dim });
                     right -= 2;
                 }

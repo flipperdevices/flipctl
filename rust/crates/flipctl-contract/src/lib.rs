@@ -13,7 +13,7 @@ pub mod profile;
 pub mod protocol;
 pub mod screen;
 
-pub use action::{Action, Call, Key};
+pub use action::{Action, Call, Key, Run};
 pub use app::{from_value, from_yaml, AppId, AppManifest, AppSpec, Capabilities, Kind, Metadata, Command, Handler, ManifestError, Owner, Parse};
 pub use layout::{FieldKind, Focusable, Frame, Item, ItemKind, Rect, Target};
 pub use profile::Profile;

@@ -28,7 +28,7 @@ Escape defaults to **Back** when a screen does not bind it.
 | `stack` | Flexbox container: `direction` row/column, `gap`, `wrap`, `align`, `justify` | |
 | `text` | Wrapped text; `size` small/normal/large, `tone` normal/dim/accent/danger | |
 | `button` | Label plus action; `primary` | yes |
-| `list` | Rows of `label`, `detail`, optional `action`; static or bound | rows with actions |
+| `list` | Rows of `label`, `detail`, optional `action` and `toggle`; static or bound | rows with actions |
 | `input` | Text or number field (`min`, `max`, `step`) | yes |
 | `toggle`, `select` | On/off, one of `options` | yes |
 | `table` | `columns` (key, label, weight) over records | |
@@ -51,6 +51,7 @@ terminal. Prefer `grow` and percentages so screens fit every profile.
 | `{go: {screen, set: {id: value}}}` | Set form values (templates allowed), then push |
 | `{open: app}` | Open another app |
 | `{run: command}`, `cancel` | Start or stop one of the app's declared commands |
+| `{run: {command, set: {id: value}}}` | Set form values (templates allowed), then start the command |
 | `{call: method}` / `{call: {method, params}}` | Ask the app's plugin for the next screen (level 1) |
 | `{confirm: id}`, `{reject: id}` | Reserved for system dialogs |
 
@@ -78,6 +79,25 @@ per command (`hosts.state`, `ports.count`), and the record's own fields
 inside list bindings.
 
 A screen can start a command when it opens: `run: ports`.
+
+### Rows that act on themselves
+
+A list row can carry an on/off switch whose state comes from the data, and
+an action that hands the row's own values to a command:
+
+```yaml
+items:
+  bind: lookups.records
+  latest_by: domain
+  label: "{domain}"
+  toggle: "{blocked}"            # true, 1, yes or on shows the switch on
+  action: {run: {command: toggle, set: {domain: "{domain}", blocked: "{blocked}"}}}
+```
+
+Selecting the row sets `form.domain` and `form.blocked`, then runs `toggle`
+(which reads them through `env`). The switch does not flip by itself: it
+shows whatever the next record says, so the screen never claims a state
+the system is not in. Example: [`dns-block.yaml`](../examples/apps/dns-block.yaml).
 
 ## Icons and the status bar
 

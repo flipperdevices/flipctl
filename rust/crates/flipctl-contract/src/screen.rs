@@ -359,6 +359,10 @@ pub struct ListItem {
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<Action>,
+    /// Show an on/off switch for this row. Selecting the row runs its
+    /// action; the switch shows the data, so it flips when the data does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toggle: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -576,6 +580,10 @@ pub struct Binding {
     /// For lists: what selecting a row does (templates allowed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<Action>,
+    /// For lists: a template giving each row's switch state; `true`, `1`,
+    /// `yes` and `on` are on, anything else off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toggle: Option<String>,
 }
 
 pub(crate) fn is_false(b: &bool) -> bool {

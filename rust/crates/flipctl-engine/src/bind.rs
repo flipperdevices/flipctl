@@ -168,6 +168,7 @@ impl Ctx<'_> {
                 detail: b.detail.as_ref().map(|t| self.template(t, Some(r))),
                 icon: b.icon.as_ref().map(|t| self.template(t, Some(r))),
                 action: b.action.as_ref().map(|a| self.action(a, Some(r))),
+                toggle: b.toggle.as_ref().map(|t| truthy(&self.template(t, Some(r)))),
             })
             .collect()
     }
@@ -203,6 +204,7 @@ impl Ctx<'_> {
                             detail: i.detail.as_ref().map(|d| self.template(d, None)),
                             icon: i.icon.clone(),
                             action: i.action.as_ref().map(|a| self.action(a, None)),
+                            toggle: i.toggle,
                         })
                         .collect(),
                 };
@@ -263,6 +265,10 @@ pub fn cell(v: &Value) -> String {
         },
         other => other.to_string(),
     }
+}
+
+fn truthy(s: &str) -> bool {
+    matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")
 }
 
 fn num(v: &Value) -> Option<f64> {

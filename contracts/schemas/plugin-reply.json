@@ -63,11 +63,11 @@
           ]
         },
         {
-          "description": "Start one of the app's declared commands with the current form.",
+          "description": "Start one of the app's declared commands with the current form:\n`{run: scan}`, or `{run: {command: block, set: {domain: \"{name}\"}}}`\nto set form values first (in list rows, from the row's record).",
           "type": "object",
           "properties": {
             "run": {
-              "type": "string"
+              "$ref": "#/$defs/Run"
             }
           },
           "additionalProperties": false,
@@ -195,6 +195,13 @@
         },
         "sort": {
           "description": "Sort by this field (numbers numerically).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "toggle": {
+          "description": "For lists: a template giving each row's switch state; `true`, `1`,\n`yes` and `on` are on, anything else off.",
           "type": [
             "string",
             "null"
@@ -465,6 +472,13 @@
         },
         "label": {
           "type": "string"
+        },
+        "toggle": {
+          "description": "Show an on/off switch for this row. Selecting the row runs its\naction; the switch shows the data, so it flips when the data does.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,
@@ -977,6 +991,32 @@
             "id",
             "width",
             "height"
+          ]
+        }
+      ]
+    },
+    "Run": {
+      "description": "Which command `run` starts, and form values to set first.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "set": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {}
+            }
+          },
+          "required": [
+            "command"
           ]
         }
       ]

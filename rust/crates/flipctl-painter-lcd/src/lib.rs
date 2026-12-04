@@ -274,7 +274,7 @@ fn draw_item(c: &mut Canvas, fonts: &Fonts, kind: &ItemKind, r: Rect, st: State,
             let tw = f.width(&t);
             c.text(f, &t, x + (w - 2 - tw) / 2, mid_y(y, h - 2, f), fg);
         }
-        ItemKind::Row { label, detail, icon: ic, actionable } => {
+        ItemKind::Row { label, detail, icon: ic, actionable, toggle } => {
             if st.pressed {
                 c.round_fill(x, y, w, h, 3, INK);
             } else {
@@ -291,7 +291,9 @@ fn draw_item(c: &mut Canvas, fonts: &Fonts, kind: &ItemKind, r: Rect, st: State,
                 }
             }
             let mut right = x + w - pad - 1;
-            if *actionable && ic.is_none() {
+            if let Some(on) = toggle {
+                right = switch(c, right, y, h - 1, *on, st.pressed) - 5;
+            } else if *actionable && ic.is_none() {
                 let (ax, cy) = (right - 3, y + h / 2);
                 c.line(ax, cy - 3, ax + 3, cy, if st.pressed { PAPER } else { MID });
                 c.line(ax + 3, cy, ax, cy + 3, if st.pressed { PAPER } else { MID });
@@ -318,15 +320,7 @@ fn draw_item(c: &mut Canvas, fonts: &Fonts, kind: &ItemKind, r: Rect, st: State,
             let py = y + 1;
             match field {
                 FieldKind::Toggle => {
-                    let on = value == "On";
-                    let (tw, th) = (21, 11);
-                    let (tx, ty) = (x + w - 4 - tw, y + (h - 2 - th) / 2);
-                    c.round_fill(tx, ty, tw, th, 3, if on { INK } else { LIGHT });
-                    let kx = if on { tx + tw - 10 } else { tx + 1 };
-                    c.round_fill(kx, ty + 1, 9, th - 2, 2, PAPER);
-                    if !on {
-                        c.round_frame(kx, ty + 1, 9, th - 2, 2, MID);
-                    }
+                    switch(c, x + w - 4, y, h - 2, value == "On", st.pressed);
                 }
                 _ => {
                     c.round_fill(px, py, pw, ph, 3, if st.pressed { MID } else { LIGHT });
@@ -523,6 +517,25 @@ fn toast(c: &mut Canvas, fonts: &Fonts, text: &str) {
 }
 
 /// Ease-out cubic.
+/// An on/off switch ending at `right`, centered in a band of height `h`.
+/// Returns its left edge.
+fn switch(c: &mut Canvas, right: i32, y: i32, h: i32, on: bool, pressed: bool) -> i32 {
+    let (tw, th) = (21, 11);
+    let (tx, ty) = (right - tw, y + (h - th) / 2);
+    let track = match (on, pressed) {
+        (true, true) => MID,
+        (true, false) => INK,
+        (false, _) => LIGHT,
+    };
+    c.round_fill(tx, ty, tw, th, 3, track);
+    let kx = if on { tx + tw - 10 } else { tx + 1 };
+    c.round_fill(kx, ty + 1, 9, th - 2, 2, PAPER);
+    if !on {
+        c.round_frame(kx, ty + 1, 9, th - 2, 2, MID);
+    }
+    tx
+}
+
 pub fn ease(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     1.0 - (1.0 - t).powi(3)

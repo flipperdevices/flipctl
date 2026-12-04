@@ -96,13 +96,17 @@ fn item(kind: &ItemKind, r: &Rect, focused: bool, focus: Option<usize>) -> Strin
             if *enabled { "" } else { " disabled" },
             esc(label)
         ),
-        ItemKind::Row { label, detail, icon, actionable } => format!(
+        ItemKind::Row { label, detail, icon, actionable, toggle } => format!(
             "<div class=\"fc-row{}{f}\" style=\"{p}\"{data}>{}<span class=\"fc-row-label\">{}</span>{}{}</div>",
             if *actionable { " fc-actionable" } else { "" },
             icon.as_deref().map(svg_icon).unwrap_or_default(),
             esc(label),
             detail.as_ref().map(|d| format!("<span class=\"fc-row-detail\">{}</span>", esc(d))).unwrap_or_default(),
-            if *actionable { "<span class=\"fc-chevron\">›</span>" } else { "" }
+            match toggle {
+                Some(on) => format!("<span class=\"fc-switch{}\"></span>", if *on { " fc-on" } else { "" }),
+                None if *actionable => "<span class=\"fc-chevron\">›</span>".to_string(),
+                None => String::new(),
+            }
         ),
         ItemKind::Field { label, value, field } => {
             let (cls, shown) = match field {

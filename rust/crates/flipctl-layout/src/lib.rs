@@ -475,7 +475,7 @@ enum What {
     Panel { border: bool },
     Text { text: String, size: TextSize, tone: Tone, align: TextAlign },
     Button { label: String, primary: bool, enabled: bool, action: Action },
-    Row { label: String, detail: Option<String>, icon: Option<String>, action: Option<Action> },
+    Row { label: String, detail: Option<String>, icon: Option<String>, action: Option<Action>, toggle: Option<bool> },
     Field { label: String, value: String, id: String, field: FieldKind },
     TableRow { header: bool, cells: Vec<(f32, String)> },
     Progress { label: Option<String>, value: Option<f64> },
@@ -503,7 +503,7 @@ impl Emit {
             What::Panel { border } => ItemKind::Panel { border: *border },
             What::Text { text, size, tone, align } => ItemKind::Text { lines: wrap_text(p, *size, text, width), size: *size, tone: *tone, align: *align },
             What::Button { label, primary, enabled, .. } => ItemKind::Button { label: label.clone(), primary: *primary, enabled: *enabled },
-            What::Row { label, detail, icon, action } => ItemKind::Row { label: label.clone(), detail: detail.clone(), icon: icon.clone(), actionable: action.is_some() },
+            What::Row { label, detail, icon, action, toggle } => ItemKind::Row { label: label.clone(), detail: detail.clone(), icon: icon.clone(), actionable: action.is_some(), toggle: *toggle },
             What::Field { label, value, field, .. } => ItemKind::Field { label: label.clone(), value: value.clone(), field: field.clone() },
             What::TableRow { header, cells } => ItemKind::TableRow { header: *header, cells: table_cells(rect, cells) },
             What::Progress { label, value } => ItemKind::Progress { label: label.clone(), value: *value },
@@ -643,7 +643,7 @@ impl Builder<'_> {
                             Style { flex_shrink: 0.0, ..Default::default() },
                             Ctx::Line { min_chars: min, extra_w: 2.0 * pad + extra, h },
                             format!("{path}#{i}"),
-                            What::Row { label: it.label.clone(), detail: it.detail.clone(), icon, action: it.action.clone() },
+                            What::Row { label: it.label.clone(), detail: it.detail.clone(), icon, action: it.action.clone(), toggle: it.toggle },
                         )
                     })
                     .collect();
