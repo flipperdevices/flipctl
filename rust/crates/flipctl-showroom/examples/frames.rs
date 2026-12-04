@@ -2,7 +2,7 @@
 //! for checking the look and motion without a browser.
 //! usage: cargo run -p flipctl-showroom --example frames -- OUT_DIR "script"
 //! The script is comma-separated: `down`, `ok`, `sk:run`, `act:{json}`,
-//! `w:MS` (advance time), `snap` (save a frame), `film:MS` (save every 16 ms).
+//! `gen:ID` (register a generated app as a remote client), `w:MS` (advance time), `snap` (save a frame), `film:MS` (save every 16 ms).
 
 use flipctl_showroom::Showroom;
 
@@ -58,6 +58,10 @@ fn main() {
             }
             Some(("sk", role)) => room.softkey(viewer, role),
             Some(("act", json)) => room.act(json).unwrap(),
+            Some(("gen", id)) => {
+                let yaml = room.generated(id).expect("generated app");
+                room.register(&yaml, "ephemeral", None).unwrap();
+            }
             _ if step == "snap" => snap(&mut room, now),
             _ => room.key(viewer, step),
         }

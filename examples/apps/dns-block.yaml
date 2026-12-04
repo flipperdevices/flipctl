@@ -1,0 +1,62 @@
+# "List all the hosts that tommys-laptop is connecting to by DNS name,
+#  with a button to toggle blocking each one."
+#
+# Generated. Assumes Pi-hole v6 answers DNS for this network at pi.hole,
+# with an app password in /etc/flipctl/pihole.key. Blocking uses Pi-hole's
+# exact deny list, so it applies to the whole network, not just Tommy;
+# blocking per client would need a Pi-hole group for the laptop.
+apiVersion: flipctl.dev/v1
+kind: App
+metadata:
+  id: tommy-dns
+  title: Tommy's lookups
+  summary: Domains tommys-laptop looks up, each with a block switch
+  category: Network
+  icon: network
+  owner: {client: assistant}
+spec:
+  capabilities:
+    network: true
+  commands:
+    # Every 3 s: each domain the laptop asked for, how often, and whether
+    # it is on the deny list.
+    lookups:
+      env: {CLIENT: tommys-laptop}
+      sh: |
+        api=http://pi.hole/api
+        sid=$(jq -n --rawfile pw /etc/flipctl/pihole.key '{password: ($pw | rtrimstr("\n"))}' |
+          curl -s -d @- "$api/auth" | jq -r .session.sid)
+        while :; do
+          denied=$(curl -s -H "X-FTL-SID: $sid" "$api/domains/deny/exact" | jq -c '[.domains[].domain]')
+          curl -s -H "X-FTL-SID: $sid" "$api/queries?client_name=$CLIENT&length=1000" |
+            jq -c --argjson denied "$denied" '.queries | group_by(.domain)[]
+              | {domain: .[0].domain, count: length, blocked: (.[0].domain | IN($denied[]))}'
+          sleep 3
+        done
+    # Flips one domain; the next poll shows the new state.
+    toggle:
+      env: {DOMAIN: "{form.domain}", BLOCKED: "{form.blocked}"}
+      sh: |
+        api=http://pi.hole/api
+        sid=$(jq -n --rawfile pw /etc/flipctl/pihole.key '{password: ($pw | rtrimstr("\n"))}' |
+          curl -s -d @- "$api/auth" | jq -r .session.sid)
+        if [ "$BLOCKED" = true ]; then
+          curl -s -X DELETE -H "X-FTL-SID: $sid" "$api/domains/deny/exact/$DOMAIN"
+        else
+          jq -n --arg d "$DOMAIN" '{domain: $d, comment: "blocked for tommys-laptop"}' |
+            curl -s -d @- -H "X-FTL-SID: $sid" "$api/domains/deny/exact"
+        fi
+  screens:
+    main:
+      title: "Block · tommys-laptop"
+      run: lookups
+      body:
+        type: list
+        items:
+          bind: lookups.records
+          latest_by: domain
+          label: "{domain}"
+          detail: "{count}×"
+          toggle: "{blocked}"
+          action: {run: {command: toggle, set: {domain: "{domain}", blocked: "{blocked}"}}}
+        empty: Waiting for lookups

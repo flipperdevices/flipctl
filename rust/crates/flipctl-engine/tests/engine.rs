@@ -25,7 +25,7 @@ fn run_sim(e: &mut Engine, fx: Vec<Effect>, steps: usize) {
 
 #[test]
 fn example_apps_are_valid() {
-    for name in ["weather", "wifi", "ble", "ping", "nmap", "dice"] {
+    for name in ["weather", "wifi", "ble", "ping", "nmap", "dice", "fridge", "dns-block", "rf433"] {
         manifest(name).validate().unwrap();
     }
 }
@@ -73,4 +73,38 @@ fn jobs_feed_bound_widgets() {
         }
     });
     assert!(series > 0);
+}
+
+/// The dns-block example: each row shows a switch from the data, and
+/// selecting it runs `toggle` with that row's values in the form.
+#[test]
+fn rows_toggle_with_their_own_values() {
+    let mut e = Engine::new();
+    e.register(manifest("dns-block"), Tier::System).unwrap();
+    let fx = e.act(&Action::Open("tommy-dns".into()));
+    let mut sim = Sim::new(&["dns".to_string()], 1).unwrap();
+    sim.set_flag("i.ytimg.com", true);
+    let job = match &fx[0] {
+        Effect::Spawn { job, .. } => *job,
+        other => panic!("{other:?}"),
+    };
+    for l in sim.step().unwrap() {
+        e.job_line(job, &l);
+    }
+    let mut rows = vec![];
+    e.screen().body.walk(&mut |n| {
+        if let Node::List(l) = n {
+            rows = l.items.value().unwrap().clone();
+        }
+    });
+    assert_eq!(rows.iter().map(|r| (r.label.as_str(), r.toggle)).collect::<Vec<_>>(), [("www.youtube.com", Some(false)), ("i.ytimg.com", Some(true)), ("discord.com", Some(false)), ("gateway.discord.gg", Some(false))]);
+
+    let fx = e.act(rows[1].action.as_ref().unwrap());
+    match &fx[..] {
+        [Effect::Spawn { command, env, .. }] => {
+            assert_eq!(command, "toggle");
+            assert_eq!(env, &[("BLOCKED".to_string(), "true".to_string()), ("DOMAIN".to_string(), "i.ytimg.com".to_string())]);
+        }
+        other => panic!("{other:?}"),
+    }
 }

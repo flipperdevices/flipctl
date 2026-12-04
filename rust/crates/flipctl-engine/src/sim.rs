@@ -2,6 +2,8 @@
 //! so example apps run in the browser (and on a laptop) without hardware.
 //! `flipctl-sim <scenario>` runs one on stdout.
 
+use std::collections::BTreeSet;
+
 use serde_json::json;
 
 /// A small deterministic PRNG (xorshift).
@@ -28,7 +30,7 @@ impl Rng {
     }
 }
 
-pub const SCENARIOS: &[&str] = &["weather", "wifi", "ble", "ping", "nmap-hosts", "nmap-ports"];
+pub const SCENARIOS: &[&str] = &["weather", "wifi", "ble", "ping", "nmap-hosts", "nmap-ports", "fridge", "dns", "rf433"];
 
 /// A running scenario. Call [`Sim::step`] every [`Sim::interval_ms`].
 pub struct Sim {
@@ -37,6 +39,8 @@ pub struct Sim {
     rng: Rng,
     t: u32,
     state: Vec<f64>,
+    /// Names the scenario treats specially (`dns`: blocked domains).
+    flags: BTreeSet<String>,
 }
 
 impl Sim {
@@ -45,7 +49,20 @@ impl Sim {
         if !SCENARIOS.contains(&kind.as_str()) {
             return None;
         }
-        Some(Self { kind, args: args[1..].to_vec(), rng: Rng::new(seed), t: 0, state: vec![] })
+        Some(Self { kind, args: args[1..].to_vec(), rng: Rng::new(seed), t: 0, state: vec![], flags: BTreeSet::new() })
+    }
+
+    pub fn kind(&self) -> &str {
+        &self.kind
+    }
+
+    /// Turns a flag on or off (for `dns`, whether a domain is blocked).
+    pub fn set_flag(&mut self, name: &str, on: bool) {
+        if on {
+            self.flags.insert(name.to_string());
+        } else {
+            self.flags.remove(name);
+        }
     }
 
     pub fn interval_ms(&self) -> u32 {
@@ -55,6 +72,9 @@ impl Sim {
             "ping" => 500,
             "nmap-hosts" => 350,
             "nmap-ports" => 300,
+            "fridge" => 260,
+            "dns" => 1100,
+            "rf433" => 650,
             _ => 600,
         }
     }
@@ -136,6 +156,118 @@ impl Sim {
                 let open: Vec<_> = PORTS.iter().enumerate().filter(|(i, _)| (h >> i) & 1 == 1 || *i == 0).map(|(_, p)| *p).collect();
                 let (port, service) = *open.get(self.t as usize - 1)?;
                 json!({"port": port, "state": "open", "proto": "tcp", "service": service})
+            }
+            // What examples/apps/fridge.yaml's pipeline prints: one stat per
+            // MQTT message. The door opens now and then; the fridge warms
+            // while it is open and the compressor works it back down.
+            "fridge" => {
+                const STATS: [&str; 10] =
+                    ["fridge_c", "freezer_c", "door", "power_w", "compressor", "humidity_pct", "door_opens_today", "ice_maker", "water_filter_pct", "defrost"];
+                if self.state.is_empty() {
+                    // fridge, freezer, door open (steps left), compressor on, opens today
+                    self.state = vec![3.6, -18.4, 0.0, 1.0, 11.0];
+                }
+                let st = &mut self.state;
+                if st[2] > 0.0 {
+                    st[2] -= 1.0;
+                    st[0] += 0.12;
+                } else if r.next().is_multiple_of(90) {
+                    st[2] = 14.0;
+                    st[4] += 1.0;
+                }
+                st[3] = if st[0] > 4.0 || st[1] > -17.5 { 1.0 } else if st[0] < 3.2 && st[1] < -18.8 { 0.0 } else { st[3] };
+                let cool = if st[3] > 0.0 { -0.025 } else { 0.012 };
+                st[0] += cool + r.range(-0.01, 0.01);
+                st[1] += cool * 1.5 + r.range(-0.015, 0.015);
+                let stat = STATS[(self.t as usize - 1) % STATS.len()];
+                let value = match stat {
+                    "fridge_c" => format!("{:.1}", st[0]),
+                    "freezer_c" => format!("{:.1}", st[1]),
+                    "door" => (if st[2] > 0.0 { "open" } else { "closed" }).to_string(),
+                    "power_w" => format!("{:.0}", if st[3] > 0.0 { r.range(104.0, 118.0) } else { r.range(3.0, 5.0) }),
+                    "compressor" => (if st[3] > 0.0 { "on" } else { "off" }).to_string(),
+                    "humidity_pct" => format!("{:.0}", 38.0 + st[2].min(1.0) * 9.0 + r.range(0.0, 2.0)),
+                    "door_opens_today" => format!("{}", st[4]),
+                    "ice_maker" => "full".to_string(),
+                    "water_filter_pct" => "62".to_string(),
+                    _ => "idle".to_string(),
+                };
+                json!({"stat": stat, "value": value})
+            }
+            // What examples/apps/dns-block.yaml's poll prints: every domain
+            // the client has looked up, with a running count, once per poll.
+            "dns" => {
+                const DOMAINS: [(&str, u32); 14] = [
+                    ("www.youtube.com", 9),
+                    ("i.ytimg.com", 14),
+                    ("discord.com", 5),
+                    ("gateway.discord.gg", 3),
+                    ("www.roblox.com", 6),
+                    ("apis.roblox.com", 8),
+                    ("www.google.com", 4),
+                    ("fonts.gstatic.com", 3),
+                    ("store.steampowered.com", 2),
+                    ("www.tiktok.com", 7),
+                    ("docs.google.com", 2),
+                    ("clients4.google.com", 2),
+                    ("ads.doubleclick.net", 3),
+                    ("www.khanacademy.org", 1),
+                ];
+                if self.state.is_empty() {
+                    self.state = vec![0.0; DOMAINS.len()];
+                }
+                // Domains show up over the first polls, then keep counting.
+                let seen = (2 + self.t as usize * 2).min(DOMAINS.len());
+                let mut lines = vec![];
+                for (i, (domain, weight)) in DOMAINS.iter().enumerate().take(seen) {
+                    self.state[i] += (r.next() % (*weight as u64 + 1)) as f64;
+                    let count = self.state[i].max(1.0);
+                    lines.push(json!({"domain": domain, "count": count, "blocked": self.flags.contains(*domain)}).to_string());
+                }
+                return Some(lines);
+            }
+            // What examples/apps/rf433.yaml's pipeline prints: rtl_433's JSON
+            // plus a `key` per transmitter and a one-line `reading`.
+            "rf433" => {
+                // A car's tire sensors pass by for a while, then leave.
+                let car = (40..90).contains(&(self.t % 160));
+                let roll = r.next() % 100;
+                let (model, id, extra, reading) = match roll {
+                    0..=24 => {
+                        let t = 4.1 + r.range(-0.2, 0.2);
+                        ("Acurite-Tower", 11841, json!({"channel": "A", "temperature_C": (t * 10.0).round() / 10.0, "humidity": 71}), format!("{t:.1}°C 71%"))
+                    }
+                    25..=42 => {
+                        let t = 19.6 + r.range(-0.1, 0.1);
+                        ("LaCrosse-TX141THBv2", 52, json!({"temperature_C": (t * 10.0).round() / 10.0, "humidity": 44}), format!("{t:.1}°C 44%"))
+                    }
+                    43..=55 => {
+                        let w = r.range(380.0, 460.0).round();
+                        ("Efergy-e2CT", 30217, json!({"power_W": w}), format!("{w}W"))
+                    }
+                    56..=64 => ("Fineoffset-WH51", 3302, json!({"moisture": 37}), "37% soil".to_string()),
+                    65..=72 => {
+                        let open = r.next().is_multiple_of(2);
+                        let state = if open { "open" } else { "closed" };
+                        ("Honeywell-Security", 618003, json!({"state": state, "event": 128}), state.to_string())
+                    }
+                    73..=76 => ("Byron-BY", 41, json!({"event": "ring"}), "ring".to_string()),
+                    77..=99 if car => {
+                        let wheel = r.next() % 4;
+                        let kpa = 228.0 + wheel as f64 * 3.0 + r.range(-1.0, 1.0);
+                        ("Schrader", 0x1A2B30 + wheel as i64, json!({"type": "TPMS", "pressure_kPa": kpa.round(), "temperature_C": 14}), format!("{}kPa 14°C", kpa.round()))
+                    }
+                    _ => {
+                        let t = 2.7 + r.range(-0.1, 0.1);
+                        ("Oregon-THGR810", 159, json!({"channel": 2, "temperature_C": (t * 10.0).round() / 10.0, "humidity": 80}), format!("{t:.1}°C 80%"))
+                    }
+                };
+                let rssi = -(r.range(2.0, 22.0) * 10.0).round() / 10.0;
+                let mut rec = json!({"key": format!("{model} {id}"), "model": model, "id": id, "rssi": rssi, "reading": reading});
+                if let (Some(o), serde_json::Value::Object(x)) = (rec.as_object_mut(), extra) {
+                    o.extend(x);
+                }
+                rec
             }
             _ => return None,
         };

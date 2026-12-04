@@ -5,7 +5,7 @@
 //! JavaScript through [`Showroom::take_plugin_requests`] and
 //! [`Showroom::plugin_reply`], the same messages a plugin process gets.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use flipctl_contract::protocol::Reply;
 use flipctl_contract::{from_yaml, profiles, Action, AppManifest, FieldKind, Frame, Key, Profile, Screen, SoftkeyRole, Target};
@@ -24,6 +24,26 @@ const APPS: &[(&str, &str)] = &[
     ("ble-watch", include_str!("../../../../examples/apps/ble.yaml")),
     ("ping", include_str!("../../../../examples/apps/ping.yaml")),
     ("nmap", include_str!("../../../../examples/apps/nmap.yaml")),
+];
+
+/// Apps written as if by an assistant, for the endless-ui page. Not
+/// installed at start: the page registers them as a remote client would.
+const GENERATED: &[(&str, &str)] = &[
+    ("fridge", include_str!("../../../../examples/apps/fridge.yaml")),
+    ("tommy-dns", include_str!("../../../../examples/apps/dns-block.yaml")),
+    ("rf433", include_str!("../../../../examples/apps/rf433.yaml")),
+];
+
+/// There is no shell or network in the browser, so these commands get a
+/// simulator that prints what the real pipeline would: (app, command,
+/// scenario). Their env vars are passed as `--name value`.
+const STAND_INS: &[(&str, &str, &str)] = &[
+    ("nmap", "hosts", "nmap-hosts"),
+    ("nmap", "ports", "nmap-ports"),
+    ("fridge", "stats", "fridge"),
+    ("tommy-dns", "lookups", "dns"),
+    ("tommy-dns", "toggle", "dns-toggle"),
+    ("rf433", "listen", "rf433"),
 ];
 
 struct Viewer {
@@ -49,6 +69,8 @@ pub struct Showroom {
     toast: Option<(String, f64)>,
     /// Presses wait for their flash before they act: (due, viewer, what).
     pending: Vec<(f64, String, Nav)>,
+    /// The simulated Pi-hole's deny list.
+    blocked: BTreeSet<String>,
 }
 
 fn key_of(name: &str) -> Option<Key> {
@@ -80,7 +102,7 @@ impl Showroom {
         }
         engine.status = flipctl_contract::SystemStatus { time: "12:00".into(), battery: Some(82), wifi: true, busy: false };
         let viewers = profiles::all().into_iter().map(|p| (p.id.clone(), Viewer { profile: p, ui: UiState::default(), anim: lcd::Animator::new() })).collect();
-        Showroom { engine, viewers, sims: BTreeMap::new(), plugin_queue: vec![], sources, now: 0.0, seed: 7, toast: None, pending: vec![] }
+        Showroom { engine, viewers, sims: BTreeMap::new(), plugin_queue: vec![], sources, now: 0.0, seed: 7, toast: None, pending: vec![], blocked: BTreeSet::new() }
     }
 
     /// Registers an app from YAML at runtime, as a remote client would. Returns a message.
@@ -160,17 +182,27 @@ impl Showroom {
             match f {
                 Effect::Spawn { job, app, command, exec, args, env, .. } => {
                     self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                    // No shell in the browser: shell apps get a stand-in that
-                    // prints what their pipeline would.
-                    let (exec, args) = match (exec.as_str(), app.as_str()) {
-                        ("sh", "nmap") => {
-                            let host = env.iter().find(|(k, _)| k == "HOST").map(|(_, v)| v.clone()).unwrap_or_default();
-                            ("flipctl-sim".to_string(), vec![format!("nmap-{command}"), "--host".into(), host])
+                    let (exec, args) = match STAND_INS.iter().find(|(a, c, _)| *a == app && *c == command) {
+                        Some((.., scenario)) => {
+                            let mut a = vec![scenario.to_string()];
+                            for (k, v) in &env {
+                                a.push(format!("--{}", k.to_ascii_lowercase()));
+                                a.push(v.clone());
+                            }
+                            ("flipctl-sim".to_string(), a)
                         }
-                        _ => (exec, args),
+                        None => (exec, args),
                     };
+                    if args.first().map(String::as_str) == Some("dns-toggle") {
+                        self.toggle_block(&args);
+                        self.engine.job_exit(job, Ok(()));
+                        continue;
+                    }
                     match (exec.as_str(), Sim::new(&args, self.seed >> 11)) {
-                        ("flipctl-sim", Some(sim)) => {
+                        ("flipctl-sim", Some(mut sim)) => {
+                            for d in &self.blocked {
+                                sim.set_flag(d, true);
+                            }
                             self.sims.insert(job, Running { sim, due: self.now + 120.0 });
                         }
                         _ => self.engine.job_exit(job, Err(format!("{exec} is not available in the browser"))),
@@ -189,6 +221,41 @@ impl Showroom {
                 }
             }
         }
+    }
+
+    /// The stand-in for the Pi-hole toggle: flip the domain, then have any
+    /// running poll report right away, as the next real poll would.
+    fn toggle_block(&mut self, args: &[String]) {
+        let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
+        let (domain, was) = (arg("--domain"), arg("--blocked") == "true");
+        if domain.is_empty() {
+            return;
+        }
+        if was {
+            self.blocked.remove(&domain);
+        } else {
+            self.blocked.insert(domain.clone());
+        }
+        for r in self.sims.values_mut().filter(|r| r.sim.kind() == "dns") {
+            r.sim.set_flag(&domain, !was);
+            r.due = r.due.min(self.now + 60.0);
+        }
+    }
+
+    /// The YAML of a generated app (see `GENERATED`), for the page to show
+    /// and register.
+    pub fn generated(&self, id: &str) -> Option<String> {
+        GENERATED.iter().find(|(i, _)| *i == id).map(|(_, y)| y.to_string())
+    }
+
+    /// Whether an app is installed and allowed (not waiting for approval).
+    pub fn has_app(&self, id: &str) -> bool {
+        self.engine.app(id).is_some()
+    }
+
+    /// Whether a registration is waiting for the owner.
+    pub fn awaiting_approval(&self) -> bool {
+        !self.engine.pending().is_empty()
     }
 
     /// Pending level 1 requests as a JSON array of `{app, method, params}`.
