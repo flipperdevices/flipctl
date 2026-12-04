@@ -22,8 +22,10 @@ body.endless {
 .ask { position: relative; display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; max-width: 760px; margin: 26px auto 0; }
 /* A faded chat-bubble icon behind the words: taller than the text and
    narrower than it, so it reads as a backdrop, not a box. */
-.wallpaper { position: absolute; width: 210px; height: 172px; left: 64%; top: 44%; transform: translate(-50%, -50%); pointer-events: none;
-  fill: var(--fg); opacity: .045; -webkit-mask-image: linear-gradient(#000 55%, #0006); mask-image: linear-gradient(#000 55%, #0006); }
+/* Placed so the bubble's body (not counting its tail) is centered on the
+   text, which sits 16px + 1.5 lines down the request box. */
+.wallpaper { position: absolute; width: 176px; height: 144px; left: 64%; top: calc(16px + 1.5 * 1.4 * clamp(20px, 2.5vw, 26px) + 13px); transform: translate(-50%, -50%); pointer-events: none;
+  fill: var(--fg); opacity: .035; -webkit-mask-image: linear-gradient(#000 55%, #0006); mask-image: linear-gradient(#000 55%, #0006); }
 #prompt { grid-column: 2; position: relative; display: flex; align-items: center; justify-content: center; min-height: calc(3 * 1.4em + 52px); margin: 0; padding: 16px 18px 36px;
   font-size: clamp(20px, 2.5vw, 26px); line-height: 1.4; font-weight: 500; text-align: center; text-wrap: balance; transition: opacity .18s; }
 #prompt.out { opacity: 0; }
