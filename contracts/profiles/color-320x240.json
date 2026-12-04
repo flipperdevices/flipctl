@@ -1,0 +1,95 @@
+{
+  "id": "color-320x240",
+  "name": "320x240 color",
+  "summary": "A larger color LCD with five soft keys down its right edge, like an instrument's side buttons",
+  "screen": {
+    "width": 320,
+    "height": 240,
+    "unit": "px",
+    "depth": "color"
+  },
+  "font": {
+    "small": {
+      "w": 7,
+      "h": 9,
+      "face": "operator-8"
+    },
+    "normal": {
+      "w": 7,
+      "h": 13,
+      "face": "operator"
+    },
+    "large": {
+      "w": 8,
+      "h": 13,
+      "face": "operator-bold"
+    }
+  },
+  "spacing": {
+    "x": 3,
+    "y": 3
+  },
+  "frame": {
+    "inset": 3,
+    "keys": [
+      {
+        "role": "escape",
+        "edge": "right",
+        "offset": 16,
+        "length": 45,
+        "depth": 46
+      },
+      {
+        "role": "view",
+        "edge": "right",
+        "offset": 61,
+        "length": 45,
+        "depth": 46
+      },
+      {
+        "role": "power",
+        "edge": "right",
+        "offset": 106,
+        "length": 44,
+        "depth": 46
+      },
+      {
+        "role": "edit",
+        "edge": "right",
+        "offset": 150,
+        "length": 45,
+        "depth": 46
+      },
+      {
+        "role": "run",
+        "edge": "right",
+        "offset": 195,
+        "length": 45,
+        "depth": 46
+      }
+    ],
+    "title": {
+      "height": 18
+    },
+    "status": {
+      "height": 13
+    }
+  },
+  "metrics": {
+    "control_h": 18,
+    "pad_x": 4,
+    "gauge_h": 10,
+    "chart_h": 56,
+    "pixel": {
+      "x": 2,
+      "y": 2
+    },
+    "radius": 3,
+    "icon": 14
+  },
+  "input": {
+    "dpad": true,
+    "pointer": false,
+    "keyboard": false
+  }
+}

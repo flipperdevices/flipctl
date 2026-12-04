@@ -1,0 +1,9 @@
+[package]
+name = "flipctl-pixels"
+description = "Bitmap fonts and icons for FlipCTL's pixel displays, shared by layout (text widths) and painters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

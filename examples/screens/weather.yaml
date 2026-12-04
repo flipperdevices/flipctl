@@ -1,0 +1,21 @@
+title: Weather stations
+softkeys:
+  view: {label: Chart, action: {go: chart}}
+  run: {label: Listen, action: {run: listen}}
+body:
+  type: stack
+  gap: 2
+  children:
+    - type: stack
+      direction: row
+      wrap: true
+      gap: 2
+      children:
+        - {type: gauge, label: ws-07, value: 6.4, min: -10, max: 30, unit: "°C", style: {grow: 1, width: "40%"}}
+        - {type: gauge, label: Signal, value: -71, min: -100, max: -40, unit: dBm, style: {grow: 1, width: "40%"}}
+    - type: list
+      items:
+        - {label: ws-07 Garden, detail: "6.4°C 64%", action: {go: station}}
+        - {label: ws-12 Balcony, detail: "5.9°C 67%", action: {go: station}}
+        - {label: db-3a Doorbell, detail: "-58 dBm"}
+    - {type: input, id: freq, label: Frequency, kind: number, value: "433.92", step: 0.01}

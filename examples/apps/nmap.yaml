@@ -1,0 +1,66 @@
+# Network scan from nmap and jq alone: shell pipelines turn nmap's
+# greppable output into JSON lines, and the screens bind to them.
+# Pick a host to scan its ports.
+apiVersion: flipctl.dev/v1
+kind: App
+metadata:
+  id: nmap
+  title: Network scan
+  summary: nmap + jq, no code
+  category: Network
+  icon: network
+spec:
+  capabilities:
+    network: true
+  commands:
+    hosts:
+      env: {TARGET: "{form.target}"}
+      timeout_secs: 300
+      sh: |
+        nmap -sn -oG - "$TARGET" |
+          jq -Rc 'capture("^Host: (?<ip>\\S+) \\((?<name>[^)]*)\\)\\s+Status: Up")
+                  | .name |= (if . == "" then "-" else . end)'
+    ports:
+      env: {HOST: "{form.host}"}
+      timeout_secs: 300
+      sh: |
+        nmap -sT -F -oG - "$HOST" |
+          jq -Rc 'capture("Ports: (?<p>[^\\t]*)") | .p | split(", ")[] | split("/")
+                  | {port: (.[0] | tonumber), state: .[1], proto: .[2],
+                     service: (if .[4] == "" then "?" else .[4] end)}'
+  screens:
+    main:
+      title: "Hosts ({hosts.count})"
+      softkeys:
+        edit: {label: Stop, action: cancel}
+        run: {label: Scan, action: {run: hosts}}
+      body:
+        type: stack
+        gap: 2
+        children:
+          - {type: select, id: target, label: Range, options: [127.0.0.1/29, 192.168.1.0/24, 10.0.0.0/24]}
+          - {type: text, text: "{hosts.state}", size: small, tone: dim}
+          - type: list
+            empty: Press Scan
+            items:
+              bind: hosts.records
+              label: "{ip}"
+              detail: "{name}"
+              action: {go: {screen: host, set: {host: "{ip}"}}}
+    host:
+      title: "{form.host}"
+      run: ports
+      softkeys:
+        run: {label: Rescan, action: {run: ports}}
+      body:
+        type: stack
+        gap: 2
+        children:
+          - {type: text, text: "{ports.state} · {ports.count} open", size: small, tone: dim}
+          - type: table
+            columns:
+              - {key: port, label: Port}
+              - {key: proto, label: Proto}
+              - {key: service, label: Service, weight: 2}
+            rows: {bind: ports.records, sort: port}
+            empty: No open ports

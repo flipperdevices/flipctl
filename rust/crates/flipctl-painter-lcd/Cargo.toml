@@ -1,0 +1,13 @@
+[package]
+name = "flipctl-painter-lcd"
+description = "FlipCTL painter for small LCD panels: draws a laid-out frame into a grayscale framebuffer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flipctl-contract.workspace = true
+flipctl-pixels.workspace = true
+
+[lints]
+workspace = true

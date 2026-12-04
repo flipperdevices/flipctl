@@ -1,0 +1,29 @@
+# Scans for Wi-Fi networks, strongest first.
+apiVersion: flipctl.dev/v1
+kind: App
+metadata:
+  id: wifi-scan
+  title: Wi-Fi scan
+  summary: List nearby access points by signal
+  category: Wi-Fi
+  icon: wifi
+spec:
+  capabilities:
+    network: true
+  commands:
+    scan:
+      exec: flipctl-sim
+      args: [wifi]
+  screens:
+    main:
+      title: "Wi-Fi ({job.count})"
+      softkeys:
+        run: {label: Scan, action: {run: scan}}
+      body:
+        type: stack
+        children:
+          - {type: text, text: "{job.state}", size: small, tone: dim}
+          - type: table
+            columns: [{key: ssid, label: Network, weight: 3}, {key: channel, label: Ch}, {key: rssi, label: dBm}]
+            rows: {bind: records, latest_by: ssid, sort: rssi, desc: true}
+            empty: Press Scan

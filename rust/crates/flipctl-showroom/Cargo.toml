@@ -1,0 +1,27 @@
+[package]
+name = "flipctl-showroom"
+description = "The browser showroom: one engine session drawn by every painter, compiled to wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+flipctl-contract.workspace = true
+flipctl-layout.workspace = true
+flipctl-engine.workspace = true
+flipctl-painter-lcd.workspace = true
+flipctl-painter-tui.workspace = true
+flipctl-painter-web.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+console_error_panic_hook.workspace = true
+
+[dev-dependencies]
+png = "0.18"
+
+[lints]
+workspace = true

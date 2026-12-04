@@ -1,0 +1,53 @@
+# "What's broadcasting on 433 MHz around me right now?"
+#
+# Generated. Assumes an RTL-SDR dongle and rtl_433, which decodes a few
+# hundred kinds of sensors, remotes and meters and prints one JSON object
+# per packet. jq adds a `key` per transmitter and a one-line `reading`.
+apiVersion: flipctl.dev/v1
+kind: App
+metadata:
+  id: rf433
+  title: 433 MHz now
+  summary: Every transmitter rtl_433 can hear nearby
+  category: Sub-GHz
+  icon: radio
+  owner: {client: assistant}
+spec:
+  capabilities:
+    devices: [/dev/bus/usb]
+  commands:
+    listen:
+      sh: |
+        rtl_433 -f 433.92M -M level -F json |
+          jq -c --unbuffered '. + {
+            key: "\(.model) \(.id // .channel // "")",
+            reading: ([(.temperature_C // empty | "\(.)°C"), (.humidity // empty | "\(.)%"),
+                       (.pressure_kPa // empty | "\(.)kPa"), (.power_W // empty | "\(.)W"),
+                       (.moisture // empty | "\(.)% soil"), (.state // .event // empty | tostring)]
+                      | join(" "))}'
+  screens:
+    main:
+      title: On 433.92 MHz
+      run: listen
+      softkeys:
+        edit: {label: Stop, action: cancel}
+        run: {label: Listen, action: {run: listen}}
+      body:
+        type: list
+        items:
+          bind: listen.records
+          latest_by: key
+          label: "{model}"
+          detail: "{reading}"
+          action: {go: {screen: device, set: {key: "{key}", model: "{model}"}}}
+        empty: Listening on 433.92 MHz
+    device:
+      title: "{form.model}"
+      body:
+        type: stack
+        gap: 2
+        children:
+          - {type: chart, label: Signal dB, values: {bind: listen.records, where: {key: "{form.key}"}, field: rssi, limit: 40}, style: {grow: 1}}
+          - type: table
+            columns: [{key: reading, label: Reading, weight: 3}, {key: rssi, label: dB}]
+            rows: {bind: listen.records, where: {key: "{form.key}"}, limit: 6}

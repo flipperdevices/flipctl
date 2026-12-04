@@ -1,0 +1,56 @@
+# "Show me all the stats coming from the smart fridge on this network."
+#
+# Generated. Assumes the fridge (or a bridge for it) publishes one MQTT
+# topic per stat under fridge/ on fridge.local, as `avahi-browse -rt
+# _mqtt._tcp` would show. "All the stats" is every topic it sends, so
+# the list grows with whatever the fridge reports; jq turns topic names
+# like door_opens_today and fridge_c into "door opens today" and "3.4°C".
+apiVersion: flipctl.dev/v1
+kind: App
+metadata:
+  id: fridge
+  title: Fridge
+  summary: Every stat the kitchen fridge publishes
+  category: Home
+  icon: thermometer
+  owner: {client: assistant}
+spec:
+  capabilities:
+    network: true
+  commands:
+    stats:
+      env: {BROKER: fridge.local}
+      sh: |
+        mosquitto_sub -h "$BROKER" -t 'fridge/#' -v |
+          jq -Rc --unbuffered 'capture("^fridge/(?<stat>\\S+) (?<value>.*)$")
+            | ((.stat | capture("_(?<u>c|w|pct)$") | .u) // "") as $u
+            | .name = (.stat | sub("_(c|w|pct)$"; "") | gsub("_"; " "))
+            | .text = .value + ({c: "°C", w: " W", pct: "%"}[$u] // "")'
+  screens:
+    main:
+      title: Fridge
+      run: stats
+      softkeys:
+        view: {label: Trend, action: {go: trend}}
+      body:
+        type: stack
+        gap: 2
+        children:
+          - type: stack
+            direction: row
+            gap: 8
+            style: {padding: 1}
+            children:
+              - {type: gauge, label: Fridge, value: {bind: stats.records, where: {stat: fridge_c}, field: value}, min: 0, max: 8, unit: "°C", style: {grow: 1, width: "40%"}}
+              - {type: gauge, label: Freezer, value: {bind: stats.records, where: {stat: freezer_c}, field: value}, min: -24, max: -12, unit: "°C", style: {grow: 1, width: "40%"}}
+          - type: list
+            items: {bind: stats.records, latest_by: stat, sort: name, label: "{name}", detail: "{text}"}
+            empty: Listening on fridge.local
+    trend:
+      title: Fridge trend
+      body:
+        type: stack
+        gap: 2
+        children:
+          - {type: chart, label: "Fridge °C", values: {bind: stats.records, where: {stat: fridge_c}, field: value, limit: 60}, style: {grow: 1}}
+          - {type: chart, label: Power W, kind: bar, values: {bind: stats.records, where: {stat: power_w}, field: value, limit: 30}, min: 0, style: {grow: 1}}

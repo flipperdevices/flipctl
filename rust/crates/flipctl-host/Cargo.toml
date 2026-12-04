@@ -1,0 +1,14 @@
+[package]
+name = "flipctl-host"
+description = "Runs engine effects for real: command processes and level 1 plugin processes over stdio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flipctl-contract.workspace = true
+flipctl-engine.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

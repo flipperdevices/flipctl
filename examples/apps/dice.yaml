@@ -1,0 +1,13 @@
+# A level 1 app: no screens here; the Python plugin answers render and call.
+apiVersion: flipctl.dev/v1
+kind: App
+metadata:
+  id: dice-py
+  title: Dice (Python)
+  summary: A plugin process in Python with no SDK
+  category: Toys
+  icon: dice
+spec:
+  handler:
+    exec: python3
+    args: [examples/plugins/dice.py]
