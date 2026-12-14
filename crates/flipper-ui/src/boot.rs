@@ -2330,16 +2330,17 @@ pub fn rename_dest(p: &Profile, text: &str) -> String {
 /// The actions offered for a profile.
 ///
 /// Rename and Delete are only offered on a profile a user made. The booted one
-/// cannot be deleted either, because `delete-profile` refuses it and there is no
-/// point offering what will fail.
+/// cannot be renamed or deleted either, because `rename-profile` and
+/// `delete-profile` refuse it and there is no point offering what will fail.
 pub fn edit_actions(p: &Profile) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = if is_user_profile(&p.name) {
         vec!["Rename", "Clone", "Factory Reset", "Delete", "Auto Start"]
     } else {
         vec!["Clone", "Factory Reset", "Auto Start"]
     };
+    // The tools refuse both on the running profile.
     if p.booted {
-        out.retain(|a| *a != "Delete");
+        out.retain(|a| *a != "Delete" && *a != "Rename");
     }
     // Only the machine's own storage can be marked: what boots by itself is the first
     // entry there, and a card's own order says what that card would boot on its own

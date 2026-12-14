@@ -156,6 +156,10 @@ fn the_actions_offered_depend_on_the_profile() {
         !boot::edit_actions(&booted).contains(&"Delete"),
         "delete-profile refuses the running profile"
     );
+    assert!(
+        !boot::edit_actions(&booted).contains(&"Rename"),
+        "rename-profile refuses the running profile"
+    );
 }
 
 /// A clone gets a fresh name, and cloning twice does not collide.
