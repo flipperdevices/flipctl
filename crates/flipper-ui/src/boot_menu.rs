@@ -1852,6 +1852,28 @@ impl BootMenu {
             None => {}
         }
 
+        // Every message line is wrapped to the widest frame, and to as many lines as
+        // fit under the band: what a tool said is one line of any length, and a
+        // profile name can be as long as the frame.
+        if !message.is_empty() {
+            use crate::theme::metric::{
+                POPUP_BODY_PAD, POPUP_HDR_H, POPUP_LINE_H, POPUP_MAX_W, POPUP_PAD_H,
+            };
+            let budget = POPUP_MAX_W - 12 - 2 * POPUP_PAD_H;
+            let room = (i32::from(crate::theme::PANEL_H) - POPUP_HDR_H - 2 * POPUP_BODY_PAD)
+                / POPUP_LINE_H
+                - i32::from(!button.is_empty());
+            let mut wrapped: Vec<String> = Vec::new();
+            for line in &message {
+                let left = (room as usize).saturating_sub(wrapped.len());
+                if left == 0 {
+                    break;
+                }
+                wrapped.extend(crate::font::wrap(line, budget, left));
+            }
+            message = wrapped;
+        }
+
         // The exclusive size: what deleting this profile alone would free, which is
         // the number the popup labels "Size".
         let (size_num, size_unit) = match (self.space.as_ref(), self.space_done) {
@@ -2168,6 +2190,25 @@ mod tests {
             "nothing was said"
         );
         assert_eq!(menu.view().popup_message, ["Last boot failed", "Boot it once first"]);
+    }
+
+    /// A tool's error is one long line; the popup wraps it inside the widest frame.
+    #[test]
+    fn a_long_error_wraps_inside_the_popup() {
+        use crate::theme::metric::{POPUP_MAX_W, POPUP_PAD_H};
+        let mut menu = BootMenu::open(4, AutoStart::Off, Kernels::Modern);
+        menu.profiles = vec![failed("@Basic__Basic-clone__")];
+        menu.popup = Some(Popup::Said(
+            "Refusing to rename the currently booted profile (@Basic__Basic-clone__); \
+             boot into another profile first"
+                .into(),
+        ));
+        let view = menu.view();
+        assert!(view.popup_message.len() > 1, "{:?}", view.popup_message);
+        for line in &view.popup_message {
+            assert!(crate::font::tw(line) <= POPUP_MAX_W - 12 - 2 * POPUP_PAD_H, "{line}");
+        }
+        assert!(!view.popup_message.concat().contains(".."), "{:?}", view.popup_message);
     }
 
     /// A failed row says so, and keeps saying so on a name too long to sit beside it.
