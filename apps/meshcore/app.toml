@@ -1,0 +1,10 @@
+# MeshCore: a companion radio on the Flipper One's panel.
+#
+# A landscape page, 256x144, drawn with flipctl's own widgets: the menu, the
+# detail body and the on-screen keyboard. No `status`: the app composes the
+# framework's StatusBar itself, as every body but CanvasBody does, so the bar is
+# the real one and the app draws every pixel of its surface.
+name = "MeshCore"
+icon = "assets/meshcore.png"
+wayland = "./target/release/meshcore-app"
+folder = "Radio Module"

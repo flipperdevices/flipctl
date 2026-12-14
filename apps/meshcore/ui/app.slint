@@ -1,0 +1,706 @@
+// The MeshCore client's page: a 256x144 landscape screen drawn with flipctl's
+// own bodies.
+//
+// The device picker, the settings and the About page are the framework's
+// `MenuBody` and `DetailBody`, so their rows are the same rows every screen on
+// the panel has. The main list is this file's own, because its three sections
+// need headers and a note where a section is empty - things a `ListItem` does
+// not carry - and the chat is its own for the same reason: wrapped lines placed
+// by `view.rs`, not rows with a status.
+//
+// Nothing here is measured: `src/view.rs` places every string and every row, and
+// this draws what it returns. That is what lets a test read a layout as numbers.
+import { FlipperTheme } from "@theme";
+import { Shell, AppKeys, PanelStatus } from "@app/shell.slint";
+import { MenuBody, ListItem } from "@flipctl/list.slint";
+import { DetailBody, DetailRow } from "@flipctl/detail.slint";
+import { TextInputBody, KbCell } from "@flipctl/keyboard.slint";
+import { Modal } from "@flipctl/modal.slint";
+import { Scrollbar, SelectorFrame, SoftBar } from "@flipctl/frame.slint";
+import { StatusBar } from "@flipctl/statusbar.slint";
+
+// The generated types an app sends the page as properties come out of this
+// module, which is what `slint::include_modules!()` in Rust reads.
+export { AppKeys, ListItem, DetailRow, KbCell, PanelStatus }
+
+// One row of the main list: a section header, an entry, or the line saying the
+// section is empty. `y` is the row's top; the three text fields are already
+// fitted and placed by `view.rs`, so the row only decides its ink.
+export struct NavRow {
+    y: length,
+    label: string,
+    tag: string,
+    tag_x: length,
+    status: string,
+    status_x: length,
+    selected: bool,
+    header: bool,
+}
+
+// One wrapped line of a conversation, at its absolute place on the page.
+export struct ChatLine {
+    x: length,
+    y: length,
+    text: string,
+    dim: bool,
+}
+
+// One message as a bubble: the frame's box, the header inside it and its clock.
+export struct ChatBubble {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    header: string,
+    header_x: length,
+    header_y: length,
+    time: string,
+    time_x: length,
+}
+
+// One dark module of a QR symbol, in modules from its top-left corner.
+export struct QrCell {
+    x: int,
+    y: int,
+}
+
+// The main page: a breadcrumb, a scrolling list of sections, and the soft strip.
+component MainBody inherits Rectangle {
+    in property <string> header;
+    in property <[NavRow]> rows;
+    in property <[string]> buttons;
+    in property <int> pressed_slot: -1;
+    in property <int> scroll_total: 0;
+    in property <int> scroll_visible: 0;
+    in property <int> scroll_offset: 0;
+
+    width: 100%;
+    height: 100%;
+    background: FlipperTheme.white;
+
+    StatusBar {
+        x: 0;
+        y: 0;
+        battery: PanelStatus.battery;
+        charging: PanelStatus.charging;
+        wifi_connected: PanelStatus.wifi_connected;
+        wifi_quality: PanelStatus.wifi_quality;
+        ethernet: PanelStatus.ethernet;
+        recording: PanelStatus.recording;
+        modem_available: PanelStatus.modem_available;
+        access_tech: PanelStatus.access_tech;
+        modem_quality: PanelStatus.modem_quality;
+    }
+
+    // The line over the list, in the dim tone the menu's breadcrumb uses.
+    Text {
+        x: FlipperTheme.pad_left;
+        y: 15px;
+        text: root.header;
+        font-size: 16px;
+        color: FlipperTheme.divider;
+    }
+
+    for row in root.rows: Rectangle {
+        x: 5px;
+        y: row.y;
+        width: 224px;
+        height: 20px;
+        background: transparent;
+
+        // A section header is followed by a hairline that runs the row's width,
+        // which is what separates one group from the next without a gap.
+        if row.header: Rectangle {
+            x: 4px;
+            y: 16px;
+            width: 224px;
+            height: 1px;
+            background: FlipperTheme.divider;
+        }
+
+        // The selector is the menu's own frame, a pixel outside the row on each
+        // side and two taller, so it reads as the cursor everywhere else does.
+        if row.selected: SelectorFrame {
+            x: -1px;
+            y: -1px;
+            frame_w: 247px;
+            frame_h: 22px;
+            radius: FlipperTheme.menu;
+            filled: false;
+            stroke: true;
+            shadow: true;
+        }
+
+        Text {
+            x: 4px;
+            y: 3px;
+            text: row.label;
+            font-size: 16px;
+            font-family: "Busy9px";
+            color: row.header ? FlipperTheme.status_dim : FlipperTheme.black;
+        }
+
+        if row.tag != "": Text {
+            x: row.tag_x - 5px;
+            y: 3px;
+            text: row.tag;
+            font-size: 16px;
+            font-family: "Busy9px";
+            color: FlipperTheme.status_dim;
+        }
+
+        if row.status != "": Text {
+            x: row.status_x - 5px;
+            y: 3px;
+            text: row.status;
+            font-size: 16px;
+            font-family: "Busy9px";
+            color: FlipperTheme.status_dim;
+        }
+    }
+
+    // The menu's scrollbar down the list: the framework's own dotted track and
+    // 3px thumb, in its column, shown only when the rows overflow the window.
+    // It ends above the soft strip, as the framework's lists do.
+    if root.scroll_total > root.scroll_visible: Scrollbar {
+        x: FlipperTheme.scrollbar_x - 1px;
+        y: FlipperTheme.scrollbar_y;
+        height: parent.height - FlipperTheme.scrollbar_y - FlipperTheme.button_h - 2px;
+        total: root.scroll_total;
+        visible_extent: root.scroll_visible;
+        offset: root.scroll_offset;
+    }
+
+    SoftBar { buttons: root.buttons; pressed_slot: root.pressed_slot; }
+}
+
+// One conversation: who it is with and the messages as bubbles, the newest at
+// the floor of the page.
+component ChatBody inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <[ChatBubble]> bubbles;
+    in property <[ChatLine]> lines;
+    in property <string> empty;
+    in property <int> scroll_total: 0;
+    in property <int> scroll_visible: 0;
+    in property <int> scroll_offset: 0;
+    in property <[string]> buttons;
+    in property <int> pressed_slot: -1;
+
+    width: 100%;
+    height: 100%;
+    background: FlipperTheme.white;
+
+    StatusBar {
+        x: 0;
+        y: 0;
+        battery: PanelStatus.battery;
+        charging: PanelStatus.charging;
+        wifi_connected: PanelStatus.wifi_connected;
+        wifi_quality: PanelStatus.wifi_quality;
+        ethernet: PanelStatus.ethernet;
+        recording: PanelStatus.recording;
+        modem_available: PanelStatus.modem_available;
+        access_tech: PanelStatus.access_tech;
+        modem_quality: PanelStatus.modem_quality;
+    }
+
+    Text {
+        x: 6px;
+        y: 15px;
+        text: root.title;
+        font-size: 16px;
+        color: FlipperTheme.black;
+    }
+    Text {
+        x: 170px;
+        y: 15px;
+        width: 80px;
+        text: root.subtitle;
+        font-size: 16px;
+        horizontal-alignment: right;
+        color: FlipperTheme.status_dim;
+    }
+
+    // The rule between the heading and the conversation, the menu's own inset.
+    Rectangle {
+        x: 4px;
+        y: 27px;
+        width: 248px;
+        height: 1px;
+        background: FlipperTheme.divider;
+    }
+
+    // The conversation, clipped to the message area: a message half scrolled
+    // off the top keeps the part that is still on the page.
+    Rectangle {
+        x: 0;
+        y: 30px;
+        width: 100%;
+        height: 100px;
+        clip: true;
+        background: transparent;
+
+        for bubble in root.bubbles: SelectorFrame {
+            x: bubble.x;
+            y: bubble.y - 30px;
+            frame_w: bubble.w - 1px;
+            frame_h: bubble.h - 1px;
+            radius: FlipperTheme.menu;
+            shadow: false;
+            filled: true;
+            fill_color: FlipperTheme.header_bg;
+            stroke: false;
+        }
+        for bubble in root.bubbles: Text {
+            x: bubble.header_x;
+            y: bubble.header_y - 30px;
+            text: bubble.header;
+            font-size: 16px;
+            color: FlipperTheme.status_dim;
+        }
+        for bubble in root.bubbles: Text {
+            x: bubble.time_x;
+            y: bubble.header_y - 30px;
+            text: bubble.time;
+            font-size: 16px;
+            color: FlipperTheme.status_dim;
+        }
+        for line in root.lines: Text {
+            x: line.x;
+            y: line.y - 30px;
+            text: line.text;
+            font-size: 16px;
+            color: FlipperTheme.black;
+        }
+    }
+
+    if root.bubbles.length == 0 && root.empty != "": Text {
+        x: 6px;
+        y: 64px;
+        width: 244px;
+        text: root.empty;
+        font-size: 16px;
+        horizontal-alignment: center;
+        color: FlipperTheme.status_dim;
+    }
+
+    // The menu's scrollbar over the conversation: the track and thumb in
+    // pixels, shown only when the messages overflow the window.
+    if root.scroll_total > root.scroll_visible: Scrollbar {
+        x: FlipperTheme.scrollbar_x - 1px;
+        y: 30px;
+        height: 100px;
+        total: root.scroll_total;
+        visible_extent: root.scroll_visible;
+        offset: root.scroll_offset;
+    }
+
+    SoftBar { buttons: root.buttons; pressed_slot: root.pressed_slot; }
+}
+
+// The BLE bridge: what the phone sees, what the USB side is doing, and a hint
+// under it. Its lines arrive placed, like the chat's.
+component BridgeBody inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <[ChatLine]> lines;
+    in property <[string]> buttons;
+    in property <int> pressed_slot: -1;
+
+    width: 100%;
+    height: 100%;
+    background: FlipperTheme.white;
+
+    StatusBar {
+        x: 0;
+        y: 0;
+        battery: PanelStatus.battery;
+        charging: PanelStatus.charging;
+        wifi_connected: PanelStatus.wifi_connected;
+        wifi_quality: PanelStatus.wifi_quality;
+        ethernet: PanelStatus.ethernet;
+        recording: PanelStatus.recording;
+        modem_available: PanelStatus.modem_available;
+        access_tech: PanelStatus.access_tech;
+        modem_quality: PanelStatus.modem_quality;
+    }
+
+    Text {
+        x: 6px;
+        y: 15px;
+        text: root.title;
+        font-size: 16px;
+        color: FlipperTheme.black;
+    }
+    Text {
+        x: 170px;
+        y: 15px;
+        width: 80px;
+        text: root.subtitle;
+        font-size: 16px;
+        horizontal-alignment: right;
+        color: FlipperTheme.status_dim;
+    }
+
+    Rectangle {
+        x: 4px;
+        y: 27px;
+        width: 248px;
+        height: 1px;
+        background: FlipperTheme.divider;
+    }
+
+    for line in root.lines: Text {
+        x: line.x;
+        y: line.y;
+        text: line.text;
+        font-size: 16px;
+        color: line.dim ? FlipperTheme.status_dim : FlipperTheme.black;
+    }
+
+    SoftBar { buttons: root.buttons; pressed_slot: root.pressed_slot; }
+}
+
+// The Info page: the conversation's details, its meshcore:// card as a QR, and
+// the favourite toggle on Ok.
+component InfoBody inherits Rectangle {
+    in property <bool> favourite: false;
+    in property <[DetailRow]> rows;
+    in property <[QrCell]> qr;
+    in property <int> qr_x: 160;
+    in property <int> qr_y: 34;
+    in property <int> qr_cell: 3;
+    in property <[string]> buttons;
+    in property <int> pressed_slot: -1;
+
+    width: 100%;
+    height: 100%;
+    background: FlipperTheme.white;
+
+    StatusBar {
+        x: 0;
+        y: 0;
+        battery: PanelStatus.battery;
+        charging: PanelStatus.charging;
+        wifi_connected: PanelStatus.wifi_connected;
+        wifi_quality: PanelStatus.wifi_quality;
+        ethernet: PanelStatus.ethernet;
+        recording: PanelStatus.recording;
+        modem_available: PanelStatus.modem_available;
+        access_tech: PanelStatus.access_tech;
+        modem_quality: PanelStatus.modem_quality;
+    }
+
+    for row[i] in root.rows: Text {
+        x: 6px;
+        y: 20px + i * 16px;
+        text: row.label;
+        font-size: 16px;
+        color: FlipperTheme.status_dim;
+    }
+    for row[i] in root.rows: Text {
+        x: 56px;
+        y: 20px + i * 16px;
+        width: 66px;
+        text: row.value;
+        font-size: 16px;
+        horizontal-alignment: right;
+        color: FlipperTheme.black;
+    }
+
+    for cell in root.qr: Rectangle {
+        x: (root.qr_x + cell.x * root.qr_cell) * 1px;
+        y: (root.qr_y + cell.y * root.qr_cell) * 1px;
+        width: root.qr_cell * 1px;
+        height: root.qr_cell * 1px;
+        background: FlipperTheme.black;
+    }
+
+    SoftBar { buttons: root.buttons; pressed_slot: root.pressed_slot; }
+}
+
+export component AppWindow inherits Shell {
+    in property <int> pressed_slot: -1;
+    // Screen::index() in app/mod.rs: 0 devices, 1 main, 2 chat, 3 settings, 4
+    // about, 5 bridge, 6 advertise, 7 radio, 8 discover, 9 regions, 10 other,
+    // 11 info.
+    in property <int> screen: 1;
+    in property <bool> keyboard: false;
+
+    // The device picker.
+    in property <[ListItem]> device_items;
+    in property <int> device_row;
+    in property <int> device_scroll: 0;
+    in property <string> device_header;
+
+    // The main page.
+    in property <string> main_header;
+    in property <[NavRow]> nav_rows;
+    in property <int> main_scroll_total: 0;
+    in property <int> main_scroll_visible: 0;
+    in property <int> main_scroll_offset: 0;
+
+    // The conversation.
+    in property <string> chat_title;
+    in property <string> chat_subtitle;
+    in property <[ChatBubble]> chat_bubbles;
+    in property <[ChatLine]> chat_lines;
+    in property <string> chat_empty;
+    in property <int> chat_scroll_total: 0;
+    in property <int> chat_scroll_visible: 0;
+    in property <int> chat_scroll_offset: 0;
+
+    // The Info page.
+    in property <bool> info_favourite: false;
+    in property <[DetailRow]> info_rows;
+    in property <[QrCell]> info_qr;
+    in property <int> info_qr_x: 160;
+    in property <int> info_qr_y: 34;
+    in property <int> info_qr_cell: 3;
+
+    // Settings.
+    in property <[ListItem]> setting_items;
+    in property <int> setting_row;
+    in property <int> setting_scroll: 0;
+    in property <int> arrow_pressed;
+
+    // About.
+    in property <[DetailRow]> about_rows;
+    in property <int> about_offset;
+
+    // The BLE bridge page.
+    in property <string> bridge_title;
+    in property <string> bridge_subtitle;
+    in property <[ChatLine]> bridge_lines;
+    in property <[string]> bridge_buttons;
+
+    // The keyboard, while a message or a setting is being typed.
+    in property <string> kb_title;
+    in property <string> kb_text;
+    in property <length> kb_field_w;
+    in property <length> kb_cursor_dx;
+    in property <bool> kb_cursor_on;
+    in property <bool> kb_field_focused;
+    in property <string> kb_warning;
+    in property <[KbCell]> kb_cells;
+    in property <length> kb_chrome_x;
+    in property <length> kb_chrome_y;
+    in property <length> kb_chrome_w;
+    in property <length> kb_chrome_h;
+    in property <string> kb_lang_label;
+    in property <string> kb_tab_label;
+    in property <int> kb_tab_focus;
+    in property <int> kb_tab_pressed;
+    in property <int> kb_discard: -1;
+    in property <[string]> kb_buttons;
+
+    // A blocking dialog: a connection failure, a lost link, a send refused.
+    in property <[string]> dialog;
+    in property <string> dialog_right;
+
+    callback keyed(string, bool);
+    key(text, down) => { root.keyed(text, down); }
+
+    if root.screen == 0 && !root.keyboard: MenuBody {
+        items: root.device_items;
+        total: root.device_items.length;
+        selected: root.device_row;
+        scroll: root.device_scroll;
+        container_y: FlipperTheme.list_container_y;
+        breadcrumb: root.device_header;
+        buttons: ["Close", "Rescan", "", "", "Connect"];
+        pressed_slot: root.pressed_slot;
+        real_frame: true;
+    }
+
+    if root.screen == 1 && !root.keyboard: MainBody {
+        header: root.main_header;
+        rows: root.nav_rows;
+        scroll_total: root.main_scroll_total;
+        scroll_visible: root.main_scroll_visible;
+        scroll_offset: root.main_scroll_offset;
+        buttons: ["Close", "Sync", "", "Info", "Settings"];
+        pressed_slot: root.pressed_slot;
+    }
+
+    if root.screen == 2 && !root.keyboard: ChatBody {
+        title: root.chat_title;
+        subtitle: root.chat_subtitle;
+        bubbles: root.chat_bubbles;
+        lines: root.chat_lines;
+        empty: root.chat_empty;
+        scroll_total: root.chat_scroll_total;
+        scroll_visible: root.chat_scroll_visible;
+        scroll_offset: root.chat_scroll_offset;
+        buttons: ["Close", "", "", "", "Write"];
+        pressed_slot: root.pressed_slot;
+    }
+
+    if root.screen == 3 && !root.keyboard: MenuBody {
+        items: root.setting_items;
+        total: root.setting_items.length;
+        selected: root.setting_row;
+        scroll: root.setting_scroll;
+        // The default container sits 3px lower for the breadcrumb, but five
+        // rows then end under the soft strip; the app's lists end at the rule.
+        container_y: FlipperTheme.list_container_y;
+        breadcrumb: "Settings";
+        buttons: ["Close", "", "", "", "Open"];
+        pressed_slot: root.pressed_slot;
+        arrow_pressed: root.arrow_pressed;
+        real_frame: true;
+    }
+
+    if root.screen == 4 && !root.keyboard: DetailBody {
+        rows: root.about_rows;
+        breadcrumb: "About";
+        offset: root.about_offset;
+        buttons: ["Close", "", "", "", ""];
+        pressed_slot: root.pressed_slot;
+    }
+
+    if root.screen == 5 && !root.keyboard: BridgeBody {
+        title: root.bridge_title;
+        subtitle: root.bridge_subtitle;
+        lines: root.bridge_lines;
+        buttons: root.bridge_buttons;
+        pressed_slot: root.pressed_slot;
+    }
+
+    // The device's own settings, one menu each: advertise, radio, nearby nodes,
+    // the default region, the remaining toggles.
+    if root.screen == 6 && !root.keyboard: MenuBody {
+        items: root.setting_items;
+        total: root.setting_items.length;
+        selected: root.setting_row;
+        scroll: root.setting_scroll;
+        container_y: FlipperTheme.list_container_y;
+        breadcrumb: "Advertise";
+        buttons: ["Close", "", "", "", "Send"];
+        pressed_slot: root.pressed_slot;
+        real_frame: true;
+    }
+
+    if root.screen == 7 && !root.keyboard: MenuBody {
+        items: root.setting_items;
+        total: root.setting_items.length;
+        selected: root.setting_row;
+        scroll: root.setting_scroll;
+        container_y: FlipperTheme.list_container_y;
+        breadcrumb: "Radio";
+        buttons: ["Close", "", "", "", "Save"];
+        pressed_slot: root.pressed_slot;
+        arrow_pressed: root.arrow_pressed;
+        real_frame: true;
+    }
+
+    if root.screen == 8 && !root.keyboard: MenuBody {
+        items: root.setting_items;
+        total: root.setting_items.length;
+        selected: root.setting_row;
+        scroll: root.setting_scroll;
+        container_y: FlipperTheme.list_container_y;
+        breadcrumb: "Discover nodes";
+        buttons: ["Close", "", "", "", "Rescan"];
+        pressed_slot: root.pressed_slot;
+        real_frame: true;
+    }
+
+    if root.screen == 9 && !root.keyboard: MenuBody {
+        items: root.setting_items;
+        total: root.setting_items.length;
+        selected: root.setting_row;
+        scroll: root.setting_scroll;
+        container_y: FlipperTheme.list_container_y;
+        breadcrumb: "Regions";
+        buttons: ["Close", "", "", "", "Open"];
+        pressed_slot: root.pressed_slot;
+        real_frame: true;
+    }
+
+    if root.screen == 10 && !root.keyboard: MenuBody {
+        items: root.setting_items;
+        total: root.setting_items.length;
+        selected: root.setting_row;
+        scroll: root.setting_scroll;
+        container_y: FlipperTheme.list_container_y;
+        breadcrumb: "Other";
+        buttons: ["Close", "", "", "", ""];
+        pressed_slot: root.pressed_slot;
+        arrow_pressed: root.arrow_pressed;
+        real_frame: true;
+    }
+
+    if root.screen == 11 && !root.keyboard: InfoBody {
+        favourite: root.info_favourite;
+        rows: root.info_rows;
+        qr: root.info_qr;
+        qr_x: root.info_qr_x;
+        qr_y: root.info_qr_y;
+        qr_cell: root.info_qr_cell;
+        buttons: root.info_favourite ? ["Close", "Favourite", "", "", ""] : ["Close", "", "", ""];
+        pressed_slot: root.pressed_slot;
+    }
+
+    if root.keyboard: TextInputBody {
+        title: root.kb_title;
+        visible_text: root.kb_text;
+        field_w: root.kb_field_w;
+        cursor_dx: root.kb_cursor_dx;
+        cursor_on: root.kb_cursor_on;
+        field_focused: root.kb_field_focused;
+        warning: root.kb_warning;
+        cells: root.kb_cells;
+        chrome_x: root.kb_chrome_x;
+        chrome_y: root.kb_chrome_y;
+        chrome_w: root.kb_chrome_w;
+        chrome_h: root.kb_chrome_h;
+        lang_label: root.kb_lang_label;
+        tab_label: root.kb_tab_label;
+        tab_focus: root.kb_tab_focus;
+        tab_pressed: root.kb_tab_pressed;
+        buttons: root.kb_buttons;
+        pressed_slot: root.pressed_slot;
+        discard: root.kb_discard;
+    }
+
+    // The open menu's bar, over the framework's own: that one runs on under the
+    // soft strip, so its column is painted out and the app's bar - ending above
+    // the strip, as every bar here does - takes its place.
+    property <bool> menu_page: root.screen == 0 || root.screen == 3
+        || (root.screen >= 6 && root.screen <= 10);
+    property <int> menu_total: root.screen == 0
+        ? root.device_items.length
+        : root.setting_items.length;
+    property <int> menu_offset: root.screen == 0 ? root.device_scroll : root.setting_scroll;
+    if root.menu_page && !root.keyboard: Rectangle {
+        x: FlipperTheme.scrollbar_x - 1px;
+        y: FlipperTheme.scrollbar_y;
+        width: FlipperTheme.scrollbar_w;
+        height: parent.height - FlipperTheme.scrollbar_y - FlipperTheme.button_h;
+        background: FlipperTheme.white;
+    }
+    if root.menu_page && !root.keyboard: Rectangle {
+        x: FlipperTheme.scrollbar_x - 1px;
+        y: 131px;
+        width: FlipperTheme.scrollbar_w;
+        height: 13px;
+        background: FlipperTheme.white;
+    }
+    if root.menu_page && !root.keyboard && root.menu_total > FlipperTheme.list_visible_rows: Scrollbar {
+        x: FlipperTheme.scrollbar_x - 1px;
+        y: FlipperTheme.scrollbar_y;
+        height: parent.height - FlipperTheme.scrollbar_y - FlipperTheme.button_h;
+        total: root.menu_total;
+        visible_extent: FlipperTheme.list_visible_rows;
+        offset: root.menu_offset;
+    }
+
+    if root.dialog.length > 0: Modal {
+        lines: root.dialog;
+        right_label: root.dialog_right;
+        pressed_slot: root.pressed_slot;
+    }
+}

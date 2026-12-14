@@ -1,0 +1,43 @@
+[workspace]
+
+[package]
+name = "meshcore-app"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "MeshCore companion-radio client for the Flipper One"
+
+[dependencies]
+flipctl-app = { path = "../../crates/flipctl-app" }
+slint = { version = "1.17", default-features = false, features = [
+    "compat-1-2", "backend-winit-wayland", "renderer-software", "std" ] }
+# The BLE companion is a BlueZ GATT server, driven over D-Bus.
+zbus = { version = "5", default-features = false, features = ["async-io"] }
+# The USB side of the bridge: the radio's serial port, taken raw. No libudev:
+# the app enumerates ports through sysfs itself, and the cross image has no
+# libudev headers.
+serialport = { version = "4", default-features = false }
+# The protocol: a port of meshcore_py covering every command the companion
+# firmware answers, with serial, TCP and BLE transports. Taken from its own
+# repository at the release tag.
+meshcore = { git = "https://github.com/chrstnwhlrt/meshcore-rs", tag = "v0.12.2" }
+# The link lives on its own thread with a runtime of its own; the page never
+# blocks on a device.
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The Info page draws a contact card as a QR of its meshcore:// URI.
+qrcode = "0.14"
+
+[build-dependencies]
+flipctl-app = { path = "../../crates/flipctl-app", features = ["build"] }
+
+[dev-dependencies]
+# The headless renderer: tests draw the page and read the pixels back.
+flipctl-app = { path = "../../crates/flipctl-app", features = ["render"] }
+png = "0.17"
+
+[profile.release]
+opt-level = "z"
+strip = true
