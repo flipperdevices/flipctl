@@ -4438,13 +4438,17 @@ fn apply_app_list(
     // The folders walked into, for the trail above the list.
     path: &[String],
 ) {
+    let scrolls = rows.len() > flipper_ui::theme::count::LIST_VISIBLE_ROWS as usize;
     let items: Vec<flipper_ui::ui::ListItem> = rows
         .iter()
         .map(|row| {
             let (picture, frames) =
                 row.icon.as_deref().and_then(icon_cached).unwrap_or((Default::default(), 1));
+            let icon = row.folder || picture.size().width > 0;
+            let label =
+                flipper_ui::layout::menu_label(&row.label, &row.tag, &row.status, icon, scrolls);
             flipper_ui::ui::ListItem {
-                label: row.label.as_str().into(),
+                label: label.as_str().into(),
                 tag: row.tag.as_str().into(),
                 status: row.status.as_str().into(),
                 // The list's own folder icon, which an icon.png of the folder's replaces
