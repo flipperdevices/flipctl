@@ -57,42 +57,72 @@ pub fn soft_row_width() -> i32 {
     n * metric::BUTTON_W + (n - 1) * metric::BUTTON_GAP
 }
 
-/// How wide a menu row's status may be before it runs into the label, or into the
-/// tag after it. MenuLine draws the status right-aligned whatever its length, so a
-/// long Wi-Fi network name drew over the label.
-///
-/// The label is measured in the wider of its two faces, so the status is cut the
-/// same way whether the row is selected or not and does not jump when it is.
-pub fn menu_status_room(label: &str, tag: &str, icon: bool, scrolls: bool) -> i32 {
-    use crate::font::{ROW, ROW_ACTIVE};
-    let width = if scrolls { metric::SELECTOR_W_SCROLL } else { metric::SELECTOR_W_FULL };
-    let label_x = if icon {
+/// Where a menu row's label starts: past the icon, or where the icon would be.
+fn menu_label_x(icon: bool) -> i32 {
+    if icon {
         metric::ICON_PAD + metric::MENU_ICON_W + metric::ICON_TEXT_GAP
     } else {
         metric::ICON_PAD
-    };
-    let label_w = i32::from(ROW.text_width(label).max(ROW_ACTIVE.text_width(label)));
-    let mut used = label_x + label_w + metric::LABEL_TAG_GAP;
+    }
+}
+
+/// The right edge a menu row's status ends at.
+fn menu_status_end(scrolls: bool) -> i32 {
+    let width = if scrolls { metric::SELECTOR_W_SCROLL } else { metric::SELECTOR_W_FULL };
+    width - metric::STATUS_PAD_R
+}
+
+/// A label's width in the wider of its two faces, so a cut made to it holds whether
+/// the row is selected or not and does not jump when it is.
+fn label_width(label: &str) -> i32 {
+    use crate::font::{ROW, ROW_ACTIVE};
+    i32::from(ROW.text_width(label).max(ROW_ACTIVE.text_width(label)))
+}
+
+/// How wide a menu row's status may be before it runs into the label, or into the
+/// tag after it. MenuLine draws the status right-aligned whatever its length, so a
+/// long Wi-Fi network name drew over the label.
+pub fn menu_status_room(label: &str, tag: &str, icon: bool, scrolls: bool) -> i32 {
+    use crate::font::ROW;
+    let mut used = menu_label_x(icon) + label_width(label) + metric::LABEL_TAG_GAP;
     if !tag.is_empty() {
         used += i32::from(ROW.text_width(tag)) + metric::LABEL_TAG_GAP;
     }
-    width - metric::STATUS_PAD_R - used
+    menu_status_end(scrolls) - used
 }
 
 /// A menu row's status cut to the room it has, ending in ".." when it had to.
 pub fn menu_status(status: &str, room: i32) -> String {
     use crate::font::ROW;
+    cut(status, room, |s| i32::from(ROW.text_width(s)))
+}
+
+/// A menu row's label cut short of its tag and status, ending in ".." when it had
+/// to, for a list whose status is the part that must stay whole: an app's size.
+pub fn menu_label(label: &str, tag: &str, status: &str, icon: bool, scrolls: bool) -> String {
+    use crate::font::ROW;
+    let mut room = menu_status_end(scrolls) - menu_label_x(icon);
+    if !status.is_empty() {
+        room -= i32::from(ROW.text_width(status)) + metric::LABEL_TAG_GAP;
+    }
+    if !tag.is_empty() {
+        room -= i32::from(ROW.text_width(tag)) + metric::LABEL_TAG_GAP;
+    }
+    cut(label, room, label_width)
+}
+
+/// `text` as it fits in `room` by `width`, ending in ".." when it had to be cut.
+fn cut(text: &str, room: i32, width: impl Fn(&str) -> i32) -> String {
     if room <= 0 {
         return String::new();
     }
-    if i32::from(ROW.text_width(status)) <= room {
-        return status.to_string();
+    if width(text) <= room {
+        return text.to_string();
     }
-    let tail = i32::from(ROW.text_width(".."));
     let mut out = String::new();
-    for c in status.chars() {
+    for c in text.chars() {
         out.push(c);
-        if i32::from(ROW.text_width(&out)) + tail > room {
+        if width(&format!("{out}..")) > room {
             out.pop();
             break;
         }
@@ -124,5 +154,17 @@ mod menu_tests {
         assert!(
             menu_status_room("Wi-Fi", "", true, true) < menu_status_room("Wi-Fi", "", true, false)
         );
+    }
+
+    /// The report: a long app name ran over the size after it.
+    #[test]
+    fn a_long_app_name_stops_short_of_its_size() {
+        let name = "Bluetooth Signal History and Channel Statistics";
+        let cut = menu_label(name, "", "64 MB", false, false);
+        assert!(cut.ends_with(".."), "{cut}");
+        assert!(menu_status_room(&cut, "", false, false) >= i32::from(ROW.text_width("64 MB")));
+        assert_eq!(menu_label("Bluetooth History", "", "64 MB", false, false), "Bluetooth History");
+        let tagged = menu_label(name, "python", "64 MB", true, true);
+        assert!(menu_status_room(&tagged, "python", true, true) >= i32::from(ROW.text_width("64 MB")));
     }
 }

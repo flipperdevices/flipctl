@@ -247,13 +247,14 @@ impl Recorder {
     }
 
     fn stop(&mut self) {
-        if let Some(capture) = self.capture.as_ref() {
-            let _ = capture.stop();
-        }
+        let saved = self.capture.as_ref().is_none_or(|c| c.stop().is_ok());
         self.take = None;
         self.paused = false;
         self.next = files::next_name(&self.dir);
         self.listen();
+        if !saved {
+            self.fail("Recording error", "Could not save the file");
+        }
     }
 
     fn set_paused(&mut self, paused: bool) {
@@ -524,7 +525,13 @@ impl Recorder {
                 match key {
                     Key::Up | Key::Down => self.overlay = Overlay::Delete { name, selected: 1 - selected },
                     Key::Ok | Key::Run if selected == 1 => {
-                        let _ = std::fs::remove_file(self.dir.join(&name));
+                        if let Err(e) = std::fs::remove_file(self.dir.join(&name)) {
+                            let mut lines = vec!["Could not delete".to_string()];
+                            if e.kind() == std::io::ErrorKind::ReadOnlyFilesystem {
+                                lines.push("The storage is read-only".into());
+                            }
+                            self.error = Some(lines);
+                        }
                         self.refresh_files(None);
                         self.next = files::next_name(&self.dir);
                     }

@@ -566,8 +566,20 @@ fn image_carries(part: Part, build: &Build, running: &(String, String)) -> bool 
     });
     let image = if ok { std::fs::read(&to).unwrap_or_default() } else { Vec::new() };
     let _ = std::fs::remove_file(&to);
-    let needle = format!("{}\0{}\0", running.0, running.1).into_bytes();
-    !running.0.is_empty() && uf2_payload(&image).windows(needle.len()).any(|w| w == needle)
+    carries(&uf2_payload(&image), &running.0, &running.1)
+}
+
+/// Whether `image` holds `commit` and then `branch`, each a C string. The strings are
+/// 4-byte aligned, so up to three more NULs may pad the commit before the branch.
+fn carries(image: &[u8], commit: &str, branch: &str) -> bool {
+    let head = format!("{commit}\0").into_bytes();
+    let tail = format!("{branch}\0").into_bytes();
+    !commit.is_empty()
+        && (0..image.len()).filter(|&i| image[i..].starts_with(&head)).any(|i| {
+            let rest = &image[i + head.len()..];
+            let pad = rest.iter().take(3).take_while(|&&b| b == 0).count();
+            rest[pad..].starts_with(&tail)
+        })
 }
 
 /// The bytes a UF2 container carries, its 512-byte blocks' payloads in order.
@@ -945,7 +957,19 @@ mod tests {
         let uf2 = [block(b"61fa6"), block(b"12\0dev\0")].concat();
         let image = uf2_payload(&uf2);
         assert_eq!(image, b"61fa612\0dev\0");
-        assert!(image.windows(12).any(|w| w == b"61fa612\0dev\0"));
+        assert!(carries(&image, "61fa612", "dev"));
+    }
+
+    /// As the images lay them out: an eight-character commit is padded to the next
+    /// four bytes, a seven-character one is not.
+    #[test]
+    fn the_image_carries_the_build_past_its_padding() {
+        let rc = b"complete\0\0\0\0ed8ef07c\0\0\0\x000.2.0-rc3\0\0\x002026-12-11\0";
+        assert!(carries(rc, "ed8ef07c", "0.2.0-rc3"));
+        assert!(!carries(rc, "ed8ef07c", "dev"));
+        assert!(!carries(rc, "51570a6c", "0.2.0-rc3"));
+        assert!(carries(b"61fa612\0dev\x002026-12-04\0", "61fa612", "dev"));
+        assert!(!carries(b"ed8ef07c\0\0\0\0", "", ""));
     }
 
     #[test]

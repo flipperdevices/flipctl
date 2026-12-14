@@ -218,6 +218,30 @@ fn deleting_asks_first_and_cancel_is_the_default() {
     assert_eq!(state.next, "F1-REC-002", "the highest number is free again");
 }
 
+/// A recording that cannot be removed stays listed and says so.
+#[test]
+fn a_failed_delete_keeps_the_recording_and_says_so() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut state = recorder("undeletable", &["F1-REC-001.wav"]);
+    let dir = state.dir.clone();
+    let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    state.open_files();
+    state.key(Key::Edit);
+    state.key(Key::Ok);
+    state.key(Key::Down);
+    state.key(Key::Ok);
+    let refused = std::fs::metadata(dir.join("F1-REC-001.wav")).is_ok();
+    mode(0o755);
+    if !refused {
+        return; // root ignores the mode
+    }
+    assert_eq!(state.files.len(), 1);
+    assert_eq!(state.error, Some(vec!["Could not delete".to_string()]));
+    state.key(Key::Ok);
+    assert_eq!(state.error, None);
+}
+
 #[test]
 fn sort_orders_the_list_and_keeps_the_selection() {
     let mut state = recorder("sort", &["F1-REC-001.wav", "F1-REC-002.wav", "F1-REC-003.wav"]);

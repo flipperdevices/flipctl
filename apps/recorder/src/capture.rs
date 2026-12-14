@@ -602,6 +602,17 @@ mod tests {
         }
     }
 
+    /// A WAV whose last buffered writes cannot reach the disk is not finished.
+    #[test]
+    fn a_full_disk_fails_the_finish() {
+        let s = shared(0);
+        let mut sink = Some(Sink::open(Path::new("/dev/full"), Format::Wav).unwrap());
+        process(&tone(4000.0, 0.0, 100), &mut Chain::new(), &s, &mut sink);
+        assert!(!s.failed.load(Ordering::Relaxed), "still in the buffer");
+        let e = sink.unwrap().finish().unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(28), "ENOSPC: {e}");
+    }
+
     #[test]
     fn the_highpass_removes_dc() {
         let mut f = Highpass::new(HIGHPASS_HZ, RATE as f32);

@@ -924,7 +924,7 @@ impl TextInput {
                         } else if self.row == 0 {
                             // Nothing above the top row but the field.
                             self.focus = Focus::Field;
-                            self.cursor = self.text.chars().count();
+                            self.blink = std::time::Instant::now();
                             self.wave.drive(false, self.col);
                         } else {
                             let x = self.grid.cell_center_2x(self.row, self.col);
