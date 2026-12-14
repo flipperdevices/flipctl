@@ -132,6 +132,24 @@ fn the_caret_moves_inside_the_field() {
     assert_eq!(input.text, "a1bc");
 }
 
+/// Going down to the keys and back up leaves the caret where it was.
+#[test]
+fn the_caret_stays_put_across_a_trip_to_the_keys() {
+    let mut input = TextInput::new("t", "Test profile");
+    press(&mut input, Up);
+    press(&mut input, Up);
+    for _ in 0.."profile".len() + 1 {
+        press(&mut input, Left);
+    }
+    assert_eq!(input.cursor, 4);
+    press(&mut input, Down);
+    press(&mut input, Up);
+    assert_eq!(input.focus, Focus::Field);
+    assert_eq!(input.cursor, 4);
+    press(&mut input, Edit);
+    assert_eq!(input.text, "Tes profile");
+}
+
 /// The V key deletes and the X key swaps the layout, which is where the two tabs
 /// under the keyboard sit.
 #[test]
