@@ -25,6 +25,7 @@ use crate::pixel::Rect;
 use crate::platform::{Frame, FrameSink, InputSource};
 use crate::{FlipperKey, KeyEvent};
 
+mod files;
 mod sysupdate;
 
 /// Frames per second the stream is allowed to push.
@@ -325,6 +326,9 @@ fn serve(
     let target = parts.next().unwrap_or_default().to_string();
 
     let mut content_length = 0usize;
+    let mut files_write = false;
+    let mut file_length = None;
+    let mut invalid_file_body = false;
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 {
@@ -334,11 +338,46 @@ fn serve(
         if line.is_empty() {
             break;
         }
+        if let Some((key, value)) = line.split_once(':') {
+            if key.eq_ignore_ascii_case("x-flipctl-files") && value.trim() == "1" {
+                files_write = true;
+            }
+            if key.eq_ignore_ascii_case("transfer-encoding") {
+                invalid_file_body = true;
+            }
+        }
         if let Some(v) =
             line.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("content-length"))
         {
-            content_length = v.1.trim().parse().unwrap_or(0);
+            let parsed = v.1.trim().parse::<usize>().ok();
+            if file_length.is_some() || parsed.is_none() {
+                invalid_file_body = true;
+            }
+            file_length = parsed;
+            content_length = parsed.unwrap_or(0);
         }
+    }
+
+    if target
+        .split('?')
+        .next()
+        .is_some_and(|p| p == "/files" || p == "/files.html" || p.starts_with("/files/"))
+    {
+        if invalid_file_body
+            || (method == "POST"
+                && target.split('?').next() == Some("/files/upload")
+                && file_length.is_none())
+        {
+            return write_response(&mut stream, "400 Bad Request", "application/json", br#"{"error":"A single valid Content-Length is required; chunked bodies are not supported"}"#);
+        }
+        return files::serve(
+            &mut stream,
+            &mut reader,
+            &method,
+            &target,
+            content_length,
+            files_write,
+        );
     }
 
     let path = target.split('?').next().unwrap_or("/");
