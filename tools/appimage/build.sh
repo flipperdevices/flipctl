@@ -263,7 +263,7 @@ check_bundle() {
     listing=$(in_bundle unsquashfs -o "$offset" -d "" -ll "$OUTDIR/$(realpath --relative-to="$OUT" "$file")")
     printf '%s\n' "$listing"
     for want in AppRun app.toml; do
-        printf '%s\n' "$listing" | grep -qE "[ /]$want\$" || { echo "no $want at the root" >&2; exit 1; }
+        grep -qE "[ /]$want\$" <<<"$listing" || { echo "no $want at the root" >&2; exit 1; }
     done
 }
 
