@@ -8,7 +8,7 @@ pub const SOCKET: &str = "flipctl.sock";
 
 /// The user's runtime directory, or where systemd puts it when the environment does
 /// not say.
-pub(crate) fn runtime_dir() -> PathBuf {
+pub fn runtime_dir() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })))

@@ -4,6 +4,7 @@ members = [
     "crates/flipper-tokens",
     "crates/flipper-gfx",
     "crates/flipper-log",
+    "crates/flipper-sys",
     "crates/flipper-ui",
     "crates/flipctl-app",
     "bin/flipctl",

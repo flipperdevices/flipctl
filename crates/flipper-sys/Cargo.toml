@@ -1,0 +1,32 @@
+[package]
+name = "flipper-sys"
+# Literal rather than inherited, like flipper-ui: an app's build takes these crates
+# by path from outside the workspace.
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The Flipper One's system: network, power, modems, boot profiles and updates"
+
+[features]
+default = []
+# The vibration motor, over force feedback on its evdev node.
+device = []
+# ModemManager over D-Bus, for the 5G Modem pages and the status bar's badge. Off
+# by default: the boot menu and the installer draw no modem, and recovery has no
+# ModemManager to ask.
+modem = ["dep:zbus", "dep:serde_json"]
+# logind over D-Bus, for the charging policy to hand the USB-C port back before
+# the system sleeps.
+logind = ["dep:zbus"]
+# The sample modems the tests read, for flipper-ui's tests to read too. Tests only.
+test-support = []
+
+[dependencies]
+flipper-log = { path = "../flipper-log" }
+# getifaddrs, for the idle screen's IPv4 addresses. procfs exposes IPv6 as text
+# but has no IPv4 equivalent, and a UI process should not be shelling out to `ip`.
+libc = "0.2"
+serde_json = { version = "1", optional = true }
+# The system bus, for ModemManager. Pure Rust; the blocking API on zbus's own
+# executor thread, since nothing else here is async. See modem_manager.rs.
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"], optional = true }

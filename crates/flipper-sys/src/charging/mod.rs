@@ -69,7 +69,7 @@ impl Charging {
         let thread = thread::Builder::new()
             .name("charging".into())
             .spawn(move || run(&s))
-            .map_err(|e| crate::logline!("charging       no thread: {e}"))
+            .map_err(|e| flipper_log::logline!("charging       no thread: {e}"))
             .ok();
         let handle = Handle { shared };
         #[cfg(feature = "logind")]
@@ -144,7 +144,7 @@ fn run(shared: &Shared) {
             engine.tick()
         };
         if now != mode {
-            crate::logline!("charging       {now:?}");
+            flipper_log::logline!("charging       {now:?}");
             mode = now;
         }
     }
@@ -200,7 +200,7 @@ impl Engine {
 
     fn report(&mut self, what: &str, e: impl std::fmt::Display) {
         if !self.reported.iter().any(|r| r == what) {
-            crate::logline!("charging       {what}: {e}");
+            flipper_log::logline!("charging       {what}: {e}");
             self.reported.push(what.to_string());
         }
     }
@@ -255,9 +255,9 @@ impl Engine {
                 // A source that shares its power among ports re-advertises when
                 // the share changes, which ends PPS but is no reason to wait.
                 if self.pps_offer.take().is_some_and(|o| o != port.offer) {
-                    crate::logline!("charging       PPS lost to a new offer, retrying");
+                    flipper_log::logline!("charging       PPS lost to a new offer, retrying");
                 } else {
-                    crate::logline!(
+                    flipper_log::logline!(
                         "charging       PPS lost, retrying in {}s",
                         PPS_RETRY_MS / 1000
                     );
@@ -334,7 +334,7 @@ impl Engine {
         if let Some(pdo) = self.fixed.step(&port.offer.fixed, &sample, now) {
             if let Some(set) = set_for(port, pdo.mv, self.base.as_deref()) {
                 if port.sets.get(port.selected).map(|s| &s.name) != Some(&set) {
-                    crate::logline!("charging       {}V via {set}", pdo.mv as f32 / 1000.0);
+                    flipper_log::logline!("charging       {}V via {set}", pdo.mv as f32 / 1000.0);
                     let paths = self.paths.clone().unwrap();
                     let _ = self.write(paths.select(), &set);
                 }

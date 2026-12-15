@@ -1464,6 +1464,16 @@ name = "flipper-log"
 version = "0.1.0"
 
 [[package]]
+name = "flipper-sys"
+version = "0.1.0"
+dependencies = [
+ "flipper-log",
+ "libc",
+ "serde_json",
+ "zbus",
+]
+
+[[package]]
 name = "flipper-tokens"
 version = "0.1.0"
 dependencies = [
@@ -1479,6 +1489,7 @@ dependencies = [
  "cursive",
  "flipper-gfx",
  "flipper-log",
+ "flipper-sys",
  "flipper-tokens",
  "khronos-egl",
  "libc",
@@ -1492,7 +1503,6 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
- "zbus",
 ]
 
 [[package]]

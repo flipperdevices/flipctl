@@ -466,7 +466,7 @@ pub fn listing(kernels: Kernels) -> Listing {
     for drive in &drives {
         for conf in &drive.confs {
             if !drive.profiles.iter().any(|p| p.name == conf.subvol) {
-                crate::logline!(
+                flipper_log::logline!(
                     "boot           entry {} mounts {}, which is no profile here",
                     conf.id,
                     conf.subvol
@@ -503,13 +503,13 @@ pub fn listing(kernels: Kernels) -> Listing {
     let first = best.map(|(at, _)| at);
     if let Some(at) = first {
         profiles[at].auto_boot = true;
-        crate::logline!(
+        flipper_log::logline!(
             "boot           {} boots by itself, kernel {}",
             profiles[at].name,
             profiles[at].entries.first().map_or("none", |e| e.version.as_str())
         );
     } else {
-        crate::logline!("boot           nothing on the machine's own storage is bootable");
+        flipper_log::logline!("boot           nothing on the machine's own storage is bootable");
     }
     Listing { profiles, first, hidden }
 }
@@ -580,7 +580,7 @@ fn read_drives() -> Vec<Drive> {
                 )
             })
             .collect();
-        crate::logline!("boot           drives: {}", seen.join("; "));
+        flipper_log::logline!("boot           drives: {}", seen.join("; "));
     }
     // No lsblk, or nothing recognisable: ask about the booted filesystem alone, which
     // is what every tool takes as its default and where our own /boot is. Named as a
@@ -610,7 +610,7 @@ fn read_drives() -> Vec<Drive> {
                         sudo(&["list-profiles", "-d", &store.dev])
                     };
                     let (confs, swaps) = drive_confs(store);
-                    crate::logline!(
+                    flipper_log::logline!(
                         "boot           read {} in {:.3}s, {} rows and {} entries",
                         dev_label(store),
                         at.elapsed().as_secs_f64(),
@@ -632,7 +632,7 @@ fn read_drives() -> Vec<Drive> {
         let Some(listing) = listing else {
             // A drive that answers nothing is not the same as a drive with no profiles,
             // and only the log can tell the two apart afterwards.
-            crate::logline!(
+            flipper_log::logline!(
                 "boot           list-profiles answered nothing for {}",
                 dev_label(&store)
             );
@@ -1729,7 +1729,7 @@ fn run(args: &[&str]) -> Result<(), String> {
         // several hangs, each looking exactly like the bug it was meant to fix.
         for line in String::from_utf8_lossy(&out.stderr).lines() {
             if !line.trim().is_empty() {
-                crate::logline!("tool           {}", line.trim());
+                flipper_log::logline!("tool           {}", line.trim());
             }
         }
         return Ok(());
@@ -1749,10 +1749,12 @@ fn run(args: &[&str]) -> Result<(), String> {
     use std::os::unix::process::ExitStatusExt;
     match (out.status.code(), out.status.signal()) {
         (Some(code), _) => {
-            crate::logline!("tool           {} exited {code}, saying nothing", args[0])
+            flipper_log::logline!("tool           {} exited {code}, saying nothing", args[0])
         }
-        (_, Some(sig)) => crate::logline!("tool           {} killed by signal {sig}", args[0]),
-        _ => crate::logline!("tool           {} died without a status", args[0]),
+        (_, Some(sig)) => {
+            flipper_log::logline!("tool           {} killed by signal {sig}", args[0])
+        }
+        _ => flipper_log::logline!("tool           {} died without a status", args[0]),
     }
     Err("the tool gave no answer".into())
 }
@@ -1907,7 +1909,7 @@ pub fn kexec_loaded() -> bool {
 pub fn disarm() {
     let mut cmd = tool(&["boot-profile", "--disarm"]);
     if let Err(e) = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
-        crate::logline!("boot menu      cannot disarm: {e}");
+        flipper_log::logline!("boot menu      cannot disarm: {e}");
     }
 }
 
@@ -2026,8 +2028,8 @@ pub fn reap_old_backups() {
         }
         let del = on_dev(&["delete-profile", "-y", name]);
         match run(&del.iter().map(String::as_str).collect::<Vec<_>>()) {
-            Ok(()) => crate::logline!("boot           reaped leftover backup {name}"),
-            Err(e) => crate::logline!("boot           could not reap {name}: {e}"),
+            Ok(()) => flipper_log::logline!("boot           reaped leftover backup {name}"),
+            Err(e) => flipper_log::logline!("boot           could not reap {name}: {e}"),
         }
     }
 }

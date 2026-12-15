@@ -58,7 +58,7 @@ pub fn spawn_transient(script: &str) -> Receiver<String> {
     let mut child = match child {
         Ok(child) => child,
         Err(e) => {
-            crate::logline!("transient      cannot run {}: {e}", args[0]);
+            flipper_log::logline!("transient      cannot run {}: {e}", args[0]);
             let _ = tx.send(format!("cannot run {}", args[0]));
             return rx;
         }
@@ -75,11 +75,11 @@ pub fn spawn_transient(script: &str) -> Receiver<String> {
             Ok(status) if status.success() => return,
             Ok(status) => {
                 let said = said.lines().next().unwrap_or("no reason given").to_string();
-                crate::logline!("transient      refused ({status}): {said}");
+                flipper_log::logline!("transient      refused ({status}): {said}");
                 said
             }
             Err(e) => {
-                crate::logline!("transient      {e}");
+                flipper_log::logline!("transient      {e}");
                 e.to_string()
             }
         };

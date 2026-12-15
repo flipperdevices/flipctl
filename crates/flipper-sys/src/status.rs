@@ -76,13 +76,20 @@ static SERVING: AtomicBool = AtomicBool::new(false);
 static SERVED: Mutex<Option<Status>> = Mutex::new(None);
 
 /// This process answers `GET /status`: its readings are kept for it.
-pub(crate) fn serve() {
+pub fn serve() {
     SERVING.store(true, Ordering::Relaxed);
 }
 
 /// What `GET /status` answers with, or `None` before the first reading.
-pub(crate) fn served() -> Option<Status> {
+pub fn served() -> Option<Status> {
     SERVED.lock().ok().and_then(|held| *held)
+}
+
+/// Keep `reading` as what `GET /status` answers with.
+pub fn keep(reading: Status) {
+    if let Ok(mut held) = SERVED.lock() {
+        *held = Some(reading);
+    }
 }
 
 impl StatusSource {
@@ -125,9 +132,7 @@ impl StatusSource {
 fn take() -> Status {
     if SERVING.load(Ordering::Relaxed) {
         let fresh = read_status();
-        if let Ok(mut held) = SERVED.lock() {
-            *held = Some(fresh);
-        }
+        keep(fresh);
         fresh
     } else {
         from_flipctl().unwrap_or_else(read_status)
@@ -145,7 +150,7 @@ fn from_flipctl() -> Option<Status> {
 }
 
 /// `GET /status` on the socket at `path`.
-fn ask(path: &Path) -> Option<Status> {
+pub fn ask(path: &Path) -> Option<Status> {
     use std::io::{Read, Write};
     let mut stream = std::os::unix::net::UnixStream::connect(path).ok()?;
     let wait = Some(Duration::from_millis(300));
@@ -161,7 +166,7 @@ fn ask(path: &Path) -> Option<Status> {
 
 impl Status {
     /// The reading as `GET /status` answers it: one flat JSON object.
-    pub(crate) fn to_json(self) -> String {
+    pub fn to_json(self) -> String {
         let ethernet = match self.ethernet {
             Ethernet::Down => "down",
             Ethernet::Real => "real",
@@ -671,15 +676,5 @@ mod served_tests {
         let odd = sample().to_json().replace("\"4G\"", "\"6G\"").replace('}', ",\"x\":1}");
         assert_eq!(Status::from_json(&odd).map(|s| s.access_tech), Some("--"));
         assert_eq!(Status::from_json("not json"), None);
-    }
-
-    /// An app's `StatusSource` gets flipctl's reading over the socket.
-    #[test]
-    fn an_app_asks_flipctl_for_the_bar() {
-        let path = std::env::temp_dir().join(format!("flipctl-status-{}.sock", std::process::id()));
-        let _listener = crate::ipc::Listener::bind_at(path.clone()).expect("bind");
-        *SERVED.lock().unwrap() = Some(sample());
-        assert_eq!(ask(&path), Some(sample()));
-        assert_eq!(ask(&path.with_extension("none")), None);
     }
 }

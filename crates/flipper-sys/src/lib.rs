@@ -1,0 +1,34 @@
+//! The Flipper One's system, read and changed: network, power, modems, boot profiles
+//! and updates, and the status bar's reading of them.
+//!
+//! Nothing is drawn here and nothing is hosted: the screens are flipper-ui's and the
+//! apps flipper-host's, both built on this.
+
+pub mod battery;
+pub mod boot;
+pub mod charging;
+pub mod cmd;
+pub mod component;
+pub mod fetch;
+#[cfg(feature = "device")]
+pub mod haptic;
+pub mod json;
+pub mod leds;
+pub mod modem_manager;
+pub mod net;
+pub mod net_leds;
+pub mod netlink;
+pub mod nl80211;
+pub mod profile_update;
+pub mod route_watch;
+pub mod rundir;
+pub mod settings;
+pub mod simsel;
+pub mod status;
+pub mod sysinfo;
+pub mod system;
+pub mod update;
+pub mod usb_pd;
+pub mod watch;
+
+pub use status::{Ethernet, Status, StatusSource};

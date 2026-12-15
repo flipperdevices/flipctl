@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 ///
 /// Shared with the modules that ask the system the same way: the radios and the boot
 /// menu's store discovery. It lived in three files before, identically.
-pub(crate) fn output(args: &[&str]) -> Option<String> {
+pub fn output(args: &[&str]) -> Option<String> {
     let out = Command::new(args[0]).args(&args[1..]).stderr(Stdio::null()).output().ok()?;
     if !out.status.success() {
         return None;
@@ -133,7 +133,7 @@ fn pump<R: std::io::Read + Send + 'static>(
 }
 
 /// Run a command, passing each output line to `log`, and fail on a non-zero exit.
-pub(crate) fn run_logged(cmd: &mut Command, log: &mut impl FnMut(String)) -> Result<(), String> {
+pub fn run_logged(cmd: &mut Command, log: &mut impl FnMut(String)) -> Result<(), String> {
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

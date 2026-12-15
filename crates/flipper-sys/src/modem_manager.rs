@@ -927,12 +927,12 @@ mod watch {
                 Err(e) => Err(e),
             };
             match asked {
-                Ok(how) => crate::logline!("modem          {how}"),
-                Err(e) => crate::logline!("modem          reset refused: {e}"),
+                Ok(how) => flipper_log::logline!("modem          {how}"),
+                Err(e) => flipper_log::logline!("modem          reset refused: {e}"),
             }
         });
         if let Err(e) = started {
-            crate::logline!("modem          cannot start a reset: {e}");
+            flipper_log::logline!("modem          cannot start a reset: {e}");
         }
     }
 
@@ -1002,14 +1002,14 @@ mod watch {
             let conn = match Connection::system() {
                 Ok(conn) => conn,
                 Err(e) => {
-                    crate::logline!("modem          no system bus: {e}");
+                    flipper_log::logline!("modem          no system bus: {e}");
                     publish(Vec::new());
                     thread::sleep(RETRY);
                     continue;
                 }
             };
             if let Err(e) = listen(&conn, told.clone()) {
-                crate::logline!("modem          cannot follow ModemManager: {e}");
+                flipper_log::logline!("modem          cannot follow ModemManager: {e}");
             }
             publish(read(&conn, &mut memory));
             loop {
@@ -1142,7 +1142,7 @@ mod watch {
                     }
                     Err(e) => {
                         memory.cells_refused = true;
-                        crate::logline!("modem          no cell info: {e}");
+                        flipper_log::logline!("modem          no cell info: {e}");
                     }
                 }
             }
@@ -1233,7 +1233,7 @@ mod watch {
             return;
         }
         if let Err(e) = as_root(path, SIGNAL, "Setup", &["u", &rate.to_string()]) {
-            crate::logline!("modem          signal setup {rate}s refused: {e}");
+            flipper_log::logline!("modem          signal setup {rate}s refused: {e}");
             memory.setup_refused.insert((path.to_string(), rate));
         }
     }
@@ -1476,9 +1476,10 @@ mod watch {
     }
 }
 
-/// The modems the tests read, as ModemManager reported them.
-#[cfg(test)]
-pub(crate) mod fixtures {
+/// The modems the tests read, as ModemManager reported them: this crate's and
+/// the pages' in flipper-ui.
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
     use super::*;
 
     pub const M2: &str = "/sys/devices/platform/soc/23400000.usb/xhci-hcd.0.auto/usb2/2-1/2-1.4";

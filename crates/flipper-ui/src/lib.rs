@@ -5,57 +5,31 @@
 
 pub mod anim;
 pub mod app;
-pub mod battery;
-pub mod boot;
 pub mod boot_menu;
 pub mod bundle;
 pub mod catalogue;
-pub mod charging;
 pub mod claim;
-pub mod cmd;
-pub mod component;
 pub mod dropdown;
-pub mod fetch;
 #[cfg(feature = "gpu")]
 pub mod gpu;
-#[cfg(feature = "device")]
-pub mod haptic;
 pub mod idle;
 pub mod ipc;
-pub(crate) mod json;
 pub mod keyboard;
 pub mod layout;
-pub mod leds;
 pub mod mascot;
 pub mod modem;
-pub mod modem_manager;
-pub mod net;
-pub mod net_leds;
-pub mod netlink;
-pub mod nl80211;
 pub mod old_flipctl_loader;
 pub mod popup;
-pub mod profile_update;
 #[cfg(feature = "remote")]
 pub mod remote;
-pub mod route_watch;
-pub mod rundir;
 pub mod screen_rec;
 pub mod script;
-pub mod settings;
-pub mod simsel;
-pub mod status;
 #[cfg(feature = "wayland")]
 pub mod sway;
 pub mod switcher;
-pub mod sysinfo;
-pub mod system;
 #[cfg(feature = "tui")]
 pub mod tui;
-pub mod update;
-pub mod usb_pd;
 pub mod usb_power;
-pub mod watch;
 pub mod wifi;
 #[cfg(feature = "wayland")]
 pub mod wl;
@@ -74,6 +48,15 @@ pub mod ui {
 }
 
 pub use flipper_log::{self as log, logline};
+
+// The system lives in flipper-sys, and is here under its old names too.
+#[cfg(feature = "device")]
+pub use flipper_sys::haptic;
+pub use flipper_sys::{
+    battery, boot, charging, cmd, component, fetch, json, leds, modem_manager, net, net_leds,
+    netlink, nl80211, profile_update, route_watch, rundir, settings, simsel, status, sysinfo,
+    system, update, usb_pd, watch,
+};
 
 // The pixels, fonts, keys, theme and panel live in flipper-gfx, and are here
 // under their old names for everything that reaches them through this crate.

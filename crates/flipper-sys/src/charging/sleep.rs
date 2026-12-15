@@ -21,11 +21,11 @@ const PAUSE: Duration = Duration::from_secs(4);
 pub fn follow(handle: Handle) {
     let spawned = thread::Builder::new().name("charging-sleep".into()).spawn(move || {
         if let Err(e) = run(&handle) {
-            crate::logline!("charging       not following sleep: {e}");
+            flipper_log::logline!("charging       not following sleep: {e}");
         }
     });
     if let Err(e) = spawned {
-        crate::logline!("charging       not following sleep: {e}");
+        flipper_log::logline!("charging       not following sleep: {e}");
     }
 }
 
@@ -43,7 +43,7 @@ fn run(handle: &Handle) -> zbus::Result<()> {
     for message in signals {
         if message.body().deserialize::<bool>()? {
             if !handle.pause(PAUSE) {
-                crate::logline!("charging       still busy with the source at sleep");
+                flipper_log::logline!("charging       still busy with the source at sleep");
             }
             lock.take();
         } else {

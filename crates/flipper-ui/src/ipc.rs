@@ -545,4 +545,25 @@ mod tests {
         assert!(!path.exists(), "the socket is unlinked with the listener");
         assert_eq!(send_to(&path, &Request::Ping), Reply::NotRunning);
     }
+
+    /// An app's `StatusSource` gets flipctl's reading over the socket.
+    #[test]
+    fn an_app_asks_flipctl_for_the_bar() {
+        use flipper_sys::status::{self, Ethernet, Status};
+        let sample = Status {
+            battery: 83,
+            charging: true,
+            wifi_connected: true,
+            wifi_quality: 61,
+            ethernet: Ethernet::Usb,
+            modem_available: true,
+            access_tech: "4G",
+            modem_quality: 42,
+        };
+        let path = std::env::temp_dir().join(format!("flipctl-status-{}.sock", std::process::id()));
+        let _listener = Listener::bind_at(path.clone()).expect("bind");
+        status::keep(sample);
+        assert_eq!(status::ask(&path), Some(sample));
+        assert_eq!(status::ask(&path.with_extension("none")), None);
+    }
 }

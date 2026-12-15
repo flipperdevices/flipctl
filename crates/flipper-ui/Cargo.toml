@@ -12,7 +12,7 @@ description = "Shared UI component library for the Flipper One 256x144 panel"
 default = []
 # DRM/KMS panel sink and raw evdev input, from flipper-gfx. Off by default so
 # host-side tests and the golden-image harness build without touching /dev.
-device = ["flipper-gfx/device"]
+device = ["flipper-gfx/device", "flipper-sys/device"]
 # Built-in browser remote view. Default off so flipperos-installer and
 # flipper-boot-menu never pay for it.
 remote = []
@@ -58,10 +58,10 @@ tui = ["dep:cursive"]
 # ModemManager over D-Bus, for the 5G Modem pages and the status bar's badge. Off
 # by default: the boot menu and the installer draw no modem, and recovery has no
 # ModemManager to ask.
-modem = ["dep:zbus", "dep:serde_json"]
+modem = ["flipper-sys/modem"]
 # logind over D-Bus, for the charging policy to hand the USB-C port back before
 # the system sleeps.
-logind = ["dep:zbus"]
+logind = ["flipper-sys/logind"]
 
 [dependencies]
 # getifaddrs, for the idle screen's IPv4 addresses. procfs exposes IPv6 as text
@@ -71,6 +71,7 @@ libc = "0.2"
 base64 = "0.22"
 flipper-gfx = { path = "../flipper-gfx" }
 flipper-log = { path = "../flipper-log" }
+flipper-sys = { path = "../flipper-sys" }
 khronos-egl = { version = "6", features = ["dynamic"], optional = true }
 libloading = { version = "0.8", optional = true }
 # For sway's IPC replies. Hand-parsing them cost three bugs: a `num` field on every
@@ -82,9 +83,6 @@ wayland-client = { version = "0.31", optional = true }
 wayland-protocols = { version = "0.32", features = ["client"], optional = true }
 wayland-protocols-wlr = { version = "0.3", features = ["client"], optional = true }
 wayland-protocols-misc = { version = "0.3", features = ["client"], optional = true }
-# The system bus, for ModemManager. Pure Rust; the blocking API on zbus's own
-# executor thread, since nothing else here is async. See modem_manager.rs.
-zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"], optional = true }
 
 # The terminal front end. `crossterm-backend` alone: cursive's other backends are
 # ncurses and termion, and a C terminfo library is exactly what an initramfs does
@@ -114,6 +112,7 @@ flipper-tokens = { path = "../flipper-tokens" }
 slint-build = { version = "1.17", optional = true }
 
 [dev-dependencies]
+flipper-sys = { path = "../flipper-sys", features = ["test-support"] }
 png = "0.17"
 
 # Declared so `cargo test` does not try to build them without the feature: examples

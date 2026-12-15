@@ -36,7 +36,7 @@ libc.so.6  libgcc_s.so.1  libm.so.6
 
 `i-slint-common` has a `fontconfig-dlopen` feature that switches fontique's
 binding from link-time to `dlopen`. The `slint` facade does not re-export it, so
-`flipper-ui` takes a direct dependency on `i-slint-common` for that feature alone
+`flipper-gfx` takes a direct dependency on `i-slint-common` for that feature alone
 and lets Cargo's feature unification apply it to the fontique already in the
 graph. Nothing looks for the library at runtime either, because glyphs are
 pre-rasterised at compile time and we never enumerate system fonts.
