@@ -360,7 +360,7 @@ impl KmsSink {
             let err = match card.acquire_master_lock() {
                 Ok(()) => {
                     if waited {
-                        crate::logline!(
+                        flipper_log::logline!(
                             "panel          DRM master granted after {}ms",
                             began.elapsed().as_millis()
                         );
@@ -382,7 +382,7 @@ impl KmsSink {
                 ));
             }
             if !waited {
-                crate::logline!(
+                flipper_log::logline!(
                     "panel          waiting for DRM master on {} ({err})",
                     path.display()
                 );

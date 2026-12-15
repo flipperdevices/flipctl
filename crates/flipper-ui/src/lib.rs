@@ -15,10 +15,7 @@ pub mod claim;
 pub mod cmd;
 pub mod component;
 pub mod dropdown;
-#[cfg(feature = "device")]
-pub mod evdev;
 pub mod fetch;
-pub mod font;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 #[cfg(feature = "device")]
@@ -26,10 +23,7 @@ pub mod haptic;
 pub mod idle;
 pub mod ipc;
 pub(crate) mod json;
-pub mod key;
 pub mod keyboard;
-#[cfg(feature = "device")]
-pub mod kms;
 pub mod layout;
 pub mod leds;
 pub mod mascot;
@@ -40,22 +34,16 @@ pub mod net_leds;
 pub mod netlink;
 pub mod nl80211;
 pub mod old_flipctl_loader;
-pub mod paint;
-pub mod pixel;
-pub mod platform;
 pub mod popup;
 pub mod profile_update;
 #[cfg(feature = "remote")]
 pub mod remote;
 pub mod route_watch;
 pub mod rundir;
-pub mod scale;
 pub mod screen_rec;
 pub mod script;
 pub mod settings;
 pub mod simsel;
-#[cfg(feature = "slint")]
-pub mod slint_render;
 pub mod status;
 #[cfg(feature = "wayland")]
 pub mod sway;
@@ -87,11 +75,13 @@ pub mod ui {
 
 pub use flipper_log::{self as log, logline};
 
-/// Design tokens, generated from tokens.toml at build time.
-#[allow(dead_code)]
-pub mod theme {
-    include!(concat!(env!("OUT_DIR"), "/theme.rs"));
-}
+// The pixels, fonts, keys, theme and panel live in flipper-gfx, and are here
+// under their old names for everything that reaches them through this crate.
+#[cfg(feature = "slint")]
+pub use flipper_gfx::slint_render;
+#[cfg(feature = "device")]
+pub use flipper_gfx::{evdev, kms};
+pub use flipper_gfx::{font, key, paint, pixel, platform, scale, theme};
 
 pub use app::{AppEntry, Rotate};
 pub use font::BitmapFont;

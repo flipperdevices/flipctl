@@ -1,0 +1,47 @@
+[package]
+name = "flipper-gfx"
+# Literal rather than inherited, like flipper-ui: an app's build takes these crates
+# by path from outside the workspace.
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Pixels, fonts, keys and the panel for the Flipper One 256x144 panel"
+
+[features]
+default = []
+# DRM/KMS panel sink and raw evdev input. Off by default so host-side tests and
+# the golden-image harness build without touching /dev.
+device = ["drm", "drm-ffi", "libc", "flipper-log"]
+# Slint software renderer targeting Gray8. No backend: we own KMS and input, so
+# `renderer-software` is taken on its own and the LinuxKMS backend (with its
+# libinput/libxkbcommon/fontconfig tree) is never pulled in.
+slint = ["dep:slint", "dep:i-slint-common"]
+
+[dependencies]
+flipper-log = { path = "../flipper-log", optional = true }
+libc = { version = "0.2", optional = true }
+drm = { version = "0.14", optional = true }
+# For one ioctl the safe crate cannot express: ADDFB2 with a fourcc its enum has no
+# name for. drm-fourcc 2.2.0 predates DRM_FORMAT_Y8, and the drm crate funnels every
+# framebuffer through that enum, so the Y8 framebuffer is added a layer down.
+drm-ffi = { version = "0.9", optional = true }
+
+# Not used directly. Present only to switch fontique's fontconfig binding to
+# dlopen, which the `slint` facade does not re-export. Cargo unifies features
+# across the graph, so this reaches the fontique that i-slint-core pulls in via
+# parley and removes libfontconfig (plus freetype, expat, png, brotli, bz2) from
+# the link line. We embed glyphs at compile time and never enumerate system
+# fonts, so nothing looks for the library at runtime either.
+[dependencies.i-slint-common]
+version = "=1.17.1"
+features = ["fontconfig-dlopen"]
+optional = true
+
+[dependencies.slint]
+version = "1.17"
+default-features = false
+features = ["compat-1-2", "renderer-software", "std", "unsafe-single-threaded"]
+optional = true
+
+[build-dependencies]
+flipper-tokens = { path = "../flipper-tokens" }

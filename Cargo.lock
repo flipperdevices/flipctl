@@ -1447,6 +1447,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "flipper-gfx"
+version = "0.1.0"
+dependencies = [
+ "drm",
+ "drm-ffi",
+ "flipper-log",
+ "flipper-tokens",
+ "i-slint-common",
+ "libc",
+ "slint",
+]
+
+[[package]]
 name = "flipper-log"
 version = "0.1.0"
 
@@ -1464,11 +1477,9 @@ dependencies = [
  "backhand",
  "base64",
  "cursive",
- "drm",
- "drm-ffi",
+ "flipper-gfx",
  "flipper-log",
  "flipper-tokens",
- "i-slint-common",
  "khronos-egl",
  "libc",
  "libloading",

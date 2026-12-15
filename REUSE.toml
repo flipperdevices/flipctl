@@ -67,7 +67,7 @@ SPDX-License-Identifier = "MIT"
 [[annotations]]
 path = [
     "third_party/flipctl-fonts/HaxrCorp4090-FlipCTL/**",
-    "crates/flipper-ui/src/font/title.rs",
+    "crates/flipper-gfx/src/font/title.rs",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "2009 sahwar; 2026 Flipper Devices Inc. (FlipCTL adaptation)"
@@ -77,7 +77,7 @@ SPDX-License-Identifier = "CC-BY-SA-3.0"
 [[annotations]]
 path = [
     "third_party/flipctl-fonts/Busy9px-FlipCTL/**",
-    "crates/flipper-ui/src/font/row.rs",
+    "crates/flipper-gfx/src/font/row.rs",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Flipper Devices Inc.; Busy9px by Yana Odobesku and Lunev Mikhail"
@@ -88,7 +88,7 @@ SPDX-License-Identifier = "MIT"
 [[annotations]]
 path = [
     "third_party/flipctl-fonts/Born2bSportyV2-FlipCTL/**",
-    "crates/flipper-ui/src/font/row_active.rs",
+    "crates/flipper-gfx/src/font/row_active.rs",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "JapanYoshi; 2026 Flipper Devices Inc. (FlipCTL glyphs)"
@@ -100,7 +100,7 @@ SPDX-License-Identifier = "Unlicense"
 [[annotations]]
 path = [
     "third_party/flipctl-fonts/helvb08-FlipCTL/**",
-    "crates/flipper-ui/src/font/helvb08.rs",
+    "crates/flipper-gfx/src/font/helvb08.rs",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "1984, 1987 Adobe Systems Incorporated; 1988, 1991 Digital Equipment Corporation; 2026 Flipper Devices Inc. (FlipCTL glyphs)"

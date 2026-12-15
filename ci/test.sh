@@ -13,6 +13,7 @@ echo "== token and font tests (no renderer) =="
 cargo test --quiet
 
 echo "== rendering tests (needs the compiled components) =="
+cargo test --quiet -p flipper-gfx --features slint
 cargo test --quiet -p flipper-ui --features screens
 
 echo "== the browser view (needs the remote feature) =="
