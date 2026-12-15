@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use flipper_ui::ui::Screen;
 use flipper_ui::{FlipperKey, KeyEvent};
+use flipper_vmodel::keyboard::TextInput;
 
 use crate::menu;
 use crate::panel::Shell;
@@ -226,6 +227,29 @@ fn airplane_mode_flips_in_place_without_a_flash() {
     assert!(!run.shell.press.showing(), "a toggle does not flash");
     assert_ne!(run.shell.net_now.airplane, before);
     assert_eq!(run.depth(), 2, "and stays on its menu");
+}
+
+/// A password, a run of narrow letters whose mask is wider than they are, and a key
+/// long enough to be windowed.
+#[test]
+fn a_secret_draws_as_a_field_of_stars() {
+    let mut run = Run::new();
+    let mut frame = |input: TextInput| {
+        let s = &mut run.shell;
+        s.keyboard.input = Some(input);
+        s.keyboard.dirty = true;
+        s.router.show(&s.screen, Screen::TextInput);
+        run.turn();
+        run.shell.frame.clone()
+    };
+    let narrow = "i".repeat(40);
+    for secret in ["hunter2", narrow.as_str(), "0123456789abcdef0123456789abcdef0123456789abcdef"] {
+        let stars = frame(TextInput::new("QRZ password", &"*".repeat(secret.len())));
+        let in_clear = frame(TextInput::new("QRZ password", secret));
+        let masked = frame(TextInput::secret("QRZ password", secret));
+        assert!(in_clear != stars, "{secret}: the field draws its text");
+        assert!(masked == stars, "{secret}: a secret draws as stars");
+    }
 }
 
 #[test]

@@ -981,7 +981,7 @@ impl crate::panel::Shell {
                     continue;
                 }
                 flipper_host::ipc::Request::Open(path) => path,
-                flipper_host::ipc::Request::Keyboard { title, text, pid } => {
+                flipper_host::ipc::Request::Keyboard { title, text, secret, pid } => {
                     // Over the app that asked, and only while it is the one in front:
                     // the keys are going to it, so it is the only one that can expect
                     // them to come back as text.
@@ -1000,8 +1000,11 @@ impl crate::panel::Shell {
                             .filter(|a| a.owns(pid));
                         if let Some(app) = asker {
                             eprintln!("app            {} asks for text", app.name);
-                            self.keyboard.input =
-                                Some(flipper_vmodel::keyboard::TextInput::new(&title, &text));
+                            self.keyboard.input = Some(if secret {
+                                flipper_vmodel::keyboard::TextInput::secret(&title, &text)
+                            } else {
+                                flipper_vmodel::keyboard::TextInput::new(&title, &text)
+                            });
                             self.keyboard.purpose =
                                 KbFor::App { name: app.name.clone(), asked: req };
                             self.keyboard.dirty = true;
@@ -1014,7 +1017,7 @@ impl crate::panel::Shell {
                     }
                     #[cfg(not(feature = "wayland"))]
                     {
-                        let _ = (title, text, pid);
+                        let _ = (title, text, secret, pid);
                         req.refused("no app is in front");
                     }
                     continue;

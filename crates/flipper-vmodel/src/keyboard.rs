@@ -475,6 +475,8 @@ pub struct TextInput {
     /// that types into something else. The title line is the app's to use.
     keys_only: bool,
     typed: Vec<Typed>,
+    /// The field is masked.
+    secret: bool,
 }
 
 /// canvas.js drawKeyboard, the press flash on a cell.
@@ -567,6 +569,23 @@ impl TextInput {
             tp: None,
             keys_only: false,
             typed: Vec::new(),
+            secret: false,
+        }
+    }
+
+    /// [`TextInput::new`] for a password: the field is masked, and Done hands back the
+    /// text as typed.
+    pub fn secret(title: &str, text: &str) -> Self {
+        Self { secret: true, ..Self::new(title, text) }
+    }
+
+    /// What the field draws and is measured on. The mask is one `*` a character, so the
+    /// cursor index holds.
+    fn shown(&self) -> String {
+        if self.secret {
+            "*".repeat(self.text.chars().count())
+        } else {
+            self.text.clone()
         }
     }
 
@@ -1208,7 +1227,8 @@ pub fn fit_input(text: &str, cursor: usize, inner_w: i32) -> Fitted {
 /// menu -- and they have different compiled components, so what they share is this.
 pub struct View {
     pub title: String,
-    /// The text as much of it as fits, with the cursor's offset inside it.
+    /// The text as much of it as fits, with the cursor's offset inside it. A secret
+    /// is already masked here.
     pub text: String,
     pub field_w: f32,
     pub cursor_dx: f32,
@@ -1232,8 +1252,9 @@ impl TextInput {
     /// name invalid depends on what it is naming.
     pub fn view(&self, warning: &str, cursor_on: bool) -> View {
         use flipper_gfx::theme::metric::KB_INPUT_PAD;
-        let field_w = field_w(i32::from(flipper_gfx::font::TITLE.text_width(&self.text)));
-        let fitted = fit_input(&self.text, self.cursor, field_w - 2 * KB_INPUT_PAD);
+        let shown = self.shown();
+        let field_w = field_w(i32::from(flipper_gfx::font::TITLE.text_width(&shown)));
+        let fitted = fit_input(&shown, self.cursor, field_w - 2 * KB_INPUT_PAD);
         let (cx, cy, cw, ch) = self.chrome();
         View {
             title: self.title.clone(),
