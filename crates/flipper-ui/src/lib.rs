@@ -4,16 +4,9 @@
 //! flipper-boot-menu (Falcon initramfs) and flipctl, the system launcher.
 
 pub mod anim;
-pub mod app;
 pub mod boot_menu;
-pub mod bundle;
-pub mod catalogue;
-pub mod claim;
 pub mod dropdown;
-#[cfg(feature = "gpu")]
-pub mod gpu;
 pub mod idle;
-pub mod ipc;
 pub mod keyboard;
 pub mod layout;
 pub mod mascot;
@@ -22,19 +15,11 @@ pub mod old_flipctl_loader;
 pub mod popup;
 #[cfg(feature = "remote")]
 pub mod remote;
-pub mod screen_rec;
-pub mod script;
-#[cfg(feature = "wayland")]
-pub mod sway;
 pub mod switcher;
 #[cfg(feature = "tui")]
 pub mod tui;
 pub mod usb_power;
 pub mod wifi;
-#[cfg(feature = "wayland")]
-pub mod wl;
-#[cfg(feature = "wayland")]
-pub mod wl_sink;
 
 /// The compiled .slint components.
 ///
@@ -48,6 +33,13 @@ pub mod ui {
 }
 
 pub use flipper_log::{self as log, logline};
+
+// Apps and their hosting live in flipper-host, and are here under their old names.
+#[cfg(feature = "gpu")]
+pub use flipper_host::gpu;
+pub use flipper_host::{app, bundle, catalogue, claim, ipc, screen_rec, script};
+#[cfg(feature = "wayland")]
+pub use flipper_host::{sway, wl, wl_sink};
 
 // The system lives in flipper-sys, and is here under its old names too.
 #[cfg(feature = "device")]

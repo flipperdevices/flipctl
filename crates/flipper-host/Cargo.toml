@@ -1,0 +1,76 @@
+[package]
+name = "flipper-host"
+# Literal rather than inherited, like flipper-ui: an app's build takes these crates
+# by path from outside the workspace.
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Apps on the Flipper One: finding them, starting them, and hosting their windows"
+
+[features]
+default = []
+# Hosting other programs: they are clients of a compositor, read with
+# wlr-screencopy and driven with a virtual keyboard. Off by default, and
+# deliberately so: the installer, the boot menu and recovery draw their own UI and
+# never host anything, so they must not pull wlroots in.
+wayland = [
+    "dep:serde",
+    "dep:serde_json",
+    "dep:wayland-client",
+    "dep:wayland-protocols",
+    "dep:wayland-protocols-wlr",
+    "dep:wayland-protocols-misc",
+]
+# Convert and scale a hosted app's frames on the GPU rather than the CPU. Hosting
+# only: nothing in the boot menu, the installer or recovery goes near EGL.
+gpu = [
+    "wayland",
+    "dep:khronos-egl",
+    "dep:libloading",
+]
+# Reading an AppImage's manifest and icon out of its squashfs without running it:
+# ~/Apps is where a person drops any bundle, and the scan must not execute one to
+# find out what it is. Off by default; flipctl's `wayland` feature takes it, and the
+# boot menu and the installer never do.
+bundle = ["dep:backhand"]
+
+[dependencies]
+flipper-gfx = { path = "../flipper-gfx" }
+flipper-log = { path = "../flipper-log" }
+flipper-sys = { path = "../flipper-sys" }
+libc = "0.2"
+# A script app's icon may sit in its manifest as a data URI, so the app stays one file.
+base64 = "0.22"
+khronos-egl = { version = "6", features = ["dynamic"], optional = true }
+libloading = { version = "0.8", optional = true }
+# For sway's IPC replies. Hand-parsing them cost three bugs: a `num` field on every
+# node in the tree, a workspace bounded by "the next num", and finally pretty-printed
+# JSON that no substring search matched. A parser is smaller than those mistakes.
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+wayland-client = { version = "0.31", optional = true }
+wayland-protocols = { version = "0.32", features = ["client"], optional = true }
+wayland-protocols-wlr = { version = "0.3", features = ["client"], optional = true }
+wayland-protocols-misc = { version = "0.3", features = ["client"], optional = true }
+
+# zstd alone: the bundles are packed with it, and the default set brings xz, lz4,
+# rayon and tracing, none of them wanted in the panel binary.
+[dependencies.backhand]
+version = "0.25"
+default-features = false
+features = ["zstd"]
+optional = true
+
+# Declared so `cargo test` does not try to build them without the feature: examples
+# are built by the test profile, and these use a module that is gated out.
+[[example]]
+name = "gpu_probe"
+required-features = ["gpu"]
+
+[[example]]
+name = "wl_probe"
+required-features = ["wayland"]
+
+[[example]]
+name = "wl_sink_probe"
+required-features = ["wayland"]

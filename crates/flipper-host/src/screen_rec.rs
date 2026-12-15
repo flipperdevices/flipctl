@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::Arc;
 
-use crate::pixel::{self, Gray8};
+use flipper_gfx::pixel::{self, Gray8};
 
 /// Bytes before each frame's pixels.
 pub const HEADER: usize = 12;

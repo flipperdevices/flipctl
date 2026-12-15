@@ -19,8 +19,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::cmd::run_logged;
-use crate::key::FlipperKey;
+use flipper_gfx::key::FlipperKey;
+use flipper_sys::cmd::run_logged;
 
 /// The manifest, at the root of a bundle.
 pub const MANIFEST: &str = "app.toml";

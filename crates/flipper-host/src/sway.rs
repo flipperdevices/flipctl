@@ -108,7 +108,7 @@ impl Host {
         // No decorations, no bar, no cursor, no Xwayland: a hosted app is one window on
         // an output nobody clicks. The ground is the panel's own ink, so an app that
         // does not cover its surface leaves black rather than sway's grey.
-        let ground = crate::theme::color::BLACK.0;
+        let ground = flipper_gfx::theme::color::BLACK.0;
         std::fs::write(
             &config,
             format!(

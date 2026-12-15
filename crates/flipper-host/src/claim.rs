@@ -758,9 +758,9 @@ pub fn recover() {
     std::thread::spawn(move || {
         for resource in left {
             let name = resource.name();
-            crate::logline!("claim          {name} left held, giving it back");
+            flipper_log::logline!("claim          {name} left held, giving it back");
             if let Err(e) = resource.release() {
-                crate::logline!("claim          {name} release: {e}");
+                flipper_log::logline!("claim          {name} release: {e}");
             }
         }
         OUT.lock().unwrap().retain(|lock| !locks.contains(lock));
@@ -777,7 +777,7 @@ pub fn is_http(line: &str) -> bool {
 pub fn serve(first: String, rest: Vec<u8>, stream: UnixStream) {
     std::thread::spawn(move || {
         if let Err(e) = handle(&first, &rest, stream) {
-            crate::logline!("claim          {e}");
+            flipper_log::logline!("claim          {e}");
         }
     });
 }
@@ -812,9 +812,9 @@ fn handle(first: &str, rest: &[u8], mut stream: UnixStream) -> std::io::Result<(
     if !OUT.lock().unwrap().insert(lock.clone()) {
         return reply(&mut stream, 409, "Conflict", &error(resource.busy()));
     }
-    crate::logline!("claim          {name} taking");
+    flipper_log::logline!("claim          {name} taking");
     if let Err(e) = resource.hold() {
-        crate::logline!("claim          {name} hold: {e}");
+        flipper_log::logline!("claim          {name} hold: {e}");
         let _ = resource.release();
         OUT.lock().unwrap().remove(&lock);
         return reply(&mut stream, 500, "Internal Server Error", &error(&e));
@@ -834,9 +834,9 @@ fn handle(first: &str, rest: &[u8], mut stream: UnixStream) -> std::io::Result<(
     // Closed before the release: the asker's end of it pins the network namespace it
     // was made in, which a wifi-monitor release waits on
     drop((reader, stream));
-    crate::logline!("claim          {name} giving back");
+    flipper_log::logline!("claim          {name} giving back");
     if let Err(e) = resource.release() {
-        crate::logline!("claim          {name} release: {e}");
+        flipper_log::logline!("claim          {name} release: {e}");
     }
     OUT.lock().unwrap().remove(&lock);
     held

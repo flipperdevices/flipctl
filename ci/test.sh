@@ -25,8 +25,7 @@ echo "== the terminal front end (needs the tui feature) =="
 cargo test --quiet -p flipper-ui --features tui --examples
 
 echo "== app bundles and scripts (needs the bundle feature) =="
-cargo test --quiet -p flipper-ui --features bundle --test app
-cargo test --quiet -p flipper-ui --features bundle --lib script::
+cargo test --quiet -p flipper-host --features bundle
 
 echo "== shell scripts =="
 if command -v shellcheck >/dev/null 2>&1; then

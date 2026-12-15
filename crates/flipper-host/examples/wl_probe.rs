@@ -14,7 +14,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use flipper_ui::key::FlipperKey;
+use flipper_gfx::key::FlipperKey;
 
 /// A key by the name the panel's silkscreen uses.
 fn named(name: &str) -> Option<FlipperKey> {
@@ -42,15 +42,15 @@ fn main() -> std::io::Result<()> {
     let keys: Vec<FlipperKey> =
         args.next().unwrap_or_default().split(',').filter_map(named).collect();
 
-    let (w, h) = (u32::from(flipper_ui::PANEL_W), u32::from(flipper_ui::PANEL_H));
+    let (w, h) = (u32::from(flipper_gfx::PANEL_W), u32::from(flipper_gfx::PANEL_H));
     println!("hosting {command:?} in {dir} on a {w}x{h} output");
 
     let began = Instant::now();
-    let mut host = flipper_ui::sway::Host::start()?;
+    let mut host = flipper_host::sway::Host::start()?;
     let place = host.place(w, h)?;
     let (runtime, display) = host.display();
     let (runtime, display) = (runtime.to_path_buf(), display.to_string());
-    let mut app = flipper_ui::wl::Session::attach(
+    let mut app = flipper_host::wl::Session::attach(
         &runtime,
         &display,
         &place.output,
@@ -64,7 +64,7 @@ fn main() -> std::io::Result<()> {
             .map(|v| vec![format!("WAYLAND_DEBUG={v}")])
             .unwrap_or_default(),
         false,
-        flipper_ui::Rotate::None,
+        flipper_host::Rotate::None,
     )?;
     // The keyboard goes to the focused surface, so the app has to have the focus
     // its workspace would give it on the panel.

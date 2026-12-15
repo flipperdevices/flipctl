@@ -120,9 +120,9 @@ fn main() {
     // The formats GBM will allocate for the compositor to copy into. An import that
     // is refused here is refused the same way in flipctl, with the same message, so
     // this is the question worth asking of a machine before hosting anything on it.
-    match flipper_ui::gpu::Converter::new(
-        u32::from(flipper_ui::PANEL_W),
-        u32::from(flipper_ui::PANEL_H),
+    match flipper_host::gpu::Converter::new(
+        u32::from(flipper_gfx::PANEL_W),
+        u32::from(flipper_gfx::PANEL_H),
     ) {
         Ok(mut converter) => {
             for name in [b"XR24", b"AR24", b"AB24", b"XB24"] {
@@ -131,8 +131,8 @@ fn main() {
                 match converter.allocate(
                     0,
                     fourcc,
-                    u32::from(flipper_ui::PANEL_W),
-                    u32::from(flipper_ui::PANEL_H),
+                    u32::from(flipper_gfx::PANEL_W),
+                    u32::from(flipper_gfx::PANEL_H),
                 ) {
                     Ok(target) => println!(
                         "import {label}: {}x{}, modifier {:#018x}, {} plane(s)",

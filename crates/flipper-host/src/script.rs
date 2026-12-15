@@ -94,7 +94,7 @@ pub fn read(
         app::parse_manifest(&src, fallback, group, dir, path.to_path_buf(), key.to_string())
             .ok_or(Skip::NotOurs)?;
     unpack_icon(&mut app);
-    crate::logline!("scripts        {key}: {}", app.name);
+    flipper_log::logline!("scripts        {key}: {}", app.name);
     Ok(app)
 }
 
@@ -105,7 +105,7 @@ fn unpack_icon(app: &mut AppEntry) {
         return;
     }
     let Some(bytes) = app::embedded_png(&std::mem::take(&mut app.icon)) else {
-        crate::logline!("scripts        {}: the embedded icon is not a PNG", app.key);
+        flipper_log::logline!("scripts        {}: the embedded icon is not a PNG", app.key);
         return;
     };
     let file = app::cache_dir(&app.key).join("icon.png");
@@ -160,7 +160,7 @@ fn said_once(path: &Path, key: &str) {
     static SAID: Mutex<Option<HashSet<std::path::PathBuf>>> = Mutex::new(None);
     let Ok(mut said) = SAID.lock() else { return };
     if said.get_or_insert_with(HashSet::new).insert(path.to_path_buf()) {
-        crate::logline!("scripts        {key}: not a flipctl app, skipped");
+        flipper_log::logline!("scripts        {key}: not a flipctl app, skipped");
     }
 }
 

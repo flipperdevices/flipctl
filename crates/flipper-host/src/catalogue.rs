@@ -173,7 +173,7 @@ impl From<Unavailable> for String {
 /// The catalogue, as the server has it.
 pub fn fetch_index() -> Result<Vec<Listing>, Unavailable> {
     let url = std::env::var("FLIPCTL_APPS_URL").unwrap_or_else(|_| INDEX.to_string());
-    let src = crate::fetch::get(&url).map_err(|_| unreachable_why())?;
+    let src = flipper_sys::fetch::get(&url).map_err(|_| unreachable_why())?;
     let mut apps = parse(&src);
     if apps.is_empty() {
         return Err(Unavailable::Failed("the app catalogue is empty".into()));
@@ -198,8 +198,8 @@ fn unpack_icon(app: &Listing) -> Option<PathBuf> {
 /// sees it, or else the server. A device on nothing but the USB link to a PC is
 /// `limited`, which is the case that read as a server fault.
 fn unreachable_why() -> Unavailable {
-    use crate::net::Connectivity;
-    match crate::net::connectivity() {
+    use flipper_sys::net::Connectivity;
+    match flipper_sys::net::connectivity() {
         Connectivity::None | Connectivity::Limited | Connectivity::Portal => Unavailable::Offline,
         Connectivity::Full | Connectivity::Unknown => {
             Unavailable::Failed("the app catalogue did not answer".into())
@@ -292,13 +292,13 @@ pub fn needs<'a>(app: &Listing, installed: &[AppEntry], offered: &'a [Listing]) 
 /// A bundle is made executable and a script is not, which is the same distinction
 /// staging makes: a script is started by its runtime and never by the kernel, so an
 /// execute bit on it would only be a way to run it with the wrong interpreter.
-pub fn install(app: &Listing, root: &Path, mut say: impl FnMut(crate::fetch::Progress)) {
+pub fn install(app: &Listing, root: &Path, mut say: impl FnMut(flipper_sys::fetch::Progress)) {
     let Some(to) = app.dest(root) else {
-        return say(crate::fetch::Progress::Failed(format!("{} is not a path", app.path)));
+        return say(flipper_sys::fetch::Progress::Failed(format!("{} is not a path", app.path)));
     };
     let bundle = app.is_bundle();
-    crate::fetch::download(&app.url, app.size, &app.sha256, &to, |p| {
-        if let crate::fetch::Progress::Ready(path) = &p {
+    flipper_sys::fetch::download(&app.url, app.size, &app.sha256, &to, |p| {
+        if let flipper_sys::fetch::Progress::Ready(path) = &p {
             if bundle {
                 set_executable(path);
             }
@@ -327,8 +327,8 @@ mod tests {
     /// The panel shows the reason on one list row, label face, beside no icon.
     #[test]
     fn the_offline_reason_fits_a_panel_row() {
-        use crate::font::{ROW, ROW_ACTIVE};
-        use crate::theme::metric;
+        use flipper_gfx::font::{ROW, ROW_ACTIVE};
+        use flipper_gfx::theme::metric;
         let short = Unavailable::Offline.short();
         let room = metric::SELECTOR_W_SCROLL - metric::ICON_PAD - metric::STATUS_PAD_R;
         let w = ROW.text_width(&short).max(ROW_ACTIVE.text_width(&short));
@@ -510,10 +510,10 @@ sha256 = "cccc"
         }
     }
 
-    fn outcome(app: &Listing, root: &Path) -> crate::fetch::Progress {
-        let mut last = crate::fetch::Progress::Failed("nothing happened".into());
+    fn outcome(app: &Listing, root: &Path) -> flipper_sys::fetch::Progress {
+        let mut last = flipper_sys::fetch::Progress::Failed("nothing happened".into());
         install(app, root, |p| {
-            if !matches!(p, crate::fetch::Progress::Fetching(..)) {
+            if !matches!(p, flipper_sys::fetch::Progress::Fetching(..)) {
                 last = p;
             }
         });
@@ -527,7 +527,7 @@ sha256 = "cccc"
         let at = scratch("script");
         let root = at.join("Apps");
         let app = served(&at, "thing.py", b"print('hi')\n");
-        assert!(matches!(outcome(&app, &root), crate::fetch::Progress::Ready(_)));
+        assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Ready(_)));
         let landed = root.join("Test Tools/thing.py");
         assert_eq!(std::fs::read(&landed).unwrap(), b"print('hi')\n");
         assert!(app.present(&[root.clone()]));
@@ -544,7 +544,7 @@ sha256 = "cccc"
         let at = scratch("bundle");
         let root = at.join("Apps");
         let app = served(&at, "thing-aarch64.fap.AppImage", b"ELF and a squashfs\n");
-        assert!(matches!(outcome(&app, &root), crate::fetch::Progress::Ready(_)));
+        assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Ready(_)));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -562,7 +562,7 @@ sha256 = "cccc"
         let root = at.join("Apps");
         let mut app = served(&at, "thing.py", b"print('hi')\n");
         app.sha256 = "0".repeat(64);
-        assert!(matches!(outcome(&app, &root), crate::fetch::Progress::Failed(_)));
+        assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Failed(_)));
         assert!(!root.join("Test Tools/thing.py").exists());
         assert!(!root.join("Test Tools/thing.part").exists());
         assert!(!app.present(&[root]));
@@ -581,7 +581,7 @@ sha256 = "cccc"
         assert!(!app.present(&[root.clone()]), "empty");
         std::fs::write(&landed, b"ELF and").unwrap();
         assert!(!app.present(&[root.clone()]), "cut off");
-        assert!(matches!(outcome(&app, &root), crate::fetch::Progress::Ready(_)));
+        assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Ready(_)));
         assert!(app.present(&[root]), "replaced by the real one");
     }
 
@@ -592,7 +592,7 @@ sha256 = "cccc"
         let root = at.join("Apps");
         let mut app = served(&at, "thing.py", b"print('hi')\n");
         app.path = "../escaped.py".into();
-        assert!(matches!(outcome(&app, &root), crate::fetch::Progress::Failed(_)));
+        assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Failed(_)));
         assert!(!at.join("escaped.py").exists());
     }
 

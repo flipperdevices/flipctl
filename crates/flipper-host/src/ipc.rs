@@ -148,13 +148,13 @@ pub struct Listener {
 impl Listener {
     /// Bind in the runtime directory, replacing whatever a previous run left there.
     pub fn bind() -> io::Result<Self> {
-        Self::bind_at(crate::rundir::socket_path())
+        Self::bind_at(flipper_sys::rundir::socket_path())
     }
 
     pub fn bind_at(path: PathBuf) -> io::Result<Self> {
         let _ = fs::remove_file(&path);
         let listener = UnixListener::bind(&path)?;
-        crate::status::serve();
+        flipper_sys::status::serve();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
         let (tx, pending) = mpsc::channel();
         std::thread::Builder::new()
@@ -192,7 +192,7 @@ fn accept_loop(listener: UnixListener, tx: Sender<Pending>) {
             let rest = reader.buffer().to_vec();
             let path = line.split(' ').nth(1).unwrap_or("");
             if line.starts_with("GET ") && path == "/status" {
-                let _ = match crate::status::served() {
+                let _ = match flipper_sys::status::served() {
                     Some(now) => crate::claim::reply(&mut stream, 200, "OK", &now.to_json()),
                     None => crate::claim::reply(
                         &mut stream,
@@ -280,7 +280,7 @@ fn from_app(
 }
 
 /// `%XX` and `+` back into what they stand for.
-pub(crate) fn percent_decode(s: &str) -> Option<String> {
+pub fn percent_decode(s: &str) -> Option<String> {
     let mut out = Vec::with_capacity(s.len());
     let mut bytes = s.bytes();
     while let Some(b) = bytes.next() {
@@ -328,7 +328,7 @@ pub enum Reply {
 
 /// Ask the running flipctl.
 pub fn send(request: &Request) -> Reply {
-    send_to(&crate::rundir::socket_path(), request)
+    send_to(&flipper_sys::rundir::socket_path(), request)
 }
 
 pub fn send_to(path: &Path, request: &Request) -> Reply {

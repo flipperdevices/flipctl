@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/flipper-tokens",
     "crates/flipper-gfx",
+    "crates/flipper-host",
     "crates/flipper-log",
     "crates/flipper-sys",
     "crates/flipper-ui",

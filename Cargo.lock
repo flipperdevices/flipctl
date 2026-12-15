@@ -1460,6 +1460,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "flipper-host"
+version = "0.1.0"
+dependencies = [
+ "backhand",
+ "base64",
+ "flipper-gfx",
+ "flipper-log",
+ "flipper-sys",
+ "khronos-egl",
+ "libc",
+ "libloading",
+ "serde",
+ "serde_json",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
+]
+
+[[package]]
 name = "flipper-log"
 version = "0.1.0"
 
@@ -1484,25 +1504,16 @@ dependencies = [
 name = "flipper-ui"
 version = "0.1.0"
 dependencies = [
- "backhand",
- "base64",
  "cursive",
  "flipper-gfx",
+ "flipper-host",
  "flipper-log",
  "flipper-sys",
  "flipper-tokens",
- "khronos-egl",
  "libc",
- "libloading",
  "png 0.17.16",
- "serde",
- "serde_json",
  "slint",
  "slint-build",
- "wayland-client",
- "wayland-protocols",
- "wayland-protocols-misc",
- "wayland-protocols-wlr",
 ]
 
 [[package]]

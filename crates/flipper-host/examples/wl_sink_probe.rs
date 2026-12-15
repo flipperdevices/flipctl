@@ -6,10 +6,10 @@
 
 use std::time::{Duration, Instant};
 
-use flipper_ui::pixel::{Gray8, Rect};
-use flipper_ui::platform::{Frame, FrameSink, InputSource};
-use flipper_ui::wl_sink::WlSink;
-use flipper_ui::{PANEL_H, PANEL_W};
+use flipper_gfx::pixel::{Gray8, Rect};
+use flipper_gfx::platform::{Frame, FrameSink, InputSource};
+use flipper_gfx::{PANEL_H, PANEL_W};
+use flipper_host::wl_sink::WlSink;
 
 fn main() -> std::io::Result<()> {
     let seconds: u64 = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(20);

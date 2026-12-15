@@ -247,18 +247,18 @@ mod imp {
         match &opened {
             Ok(app) => {
                 Stamp::of(&meta, Kind::App).write(&dir);
-                crate::logline!("bundles        {key}: {}", app.name);
+                flipper_log::logline!("bundles        {key}: {}", app.name);
             }
             Err(Skip::NotOurs) => {
                 Stamp::of(&meta, Kind::Stock).write(&dir);
-                crate::logline!("bundles        {key}: not a flipctl app, skipped");
+                flipper_log::logline!("bundles        {key}: not a flipctl app, skipped");
             }
             Err(Skip::NotAppImage) => {
                 Stamp::of(&meta, Kind::Bogus).write(&dir);
-                crate::logline!("bundles        {key}: not an AppImage, skipped");
+                flipper_log::logline!("bundles        {key}: not an AppImage, skipped");
             }
             Err(Skip::Unreadable(why)) => {
-                crate::logline!("bundles        {key}: {why}");
+                flipper_log::logline!("bundles        {key}: {why}");
             }
         }
         opened
@@ -382,7 +382,7 @@ mod imp {
                 })
             });
             if !on_path {
-                crate::logline!("bundles        no fusermount3, extracting instead");
+                flipper_log::logline!("bundles        no fusermount3, extracting instead");
             }
             on_path
         })

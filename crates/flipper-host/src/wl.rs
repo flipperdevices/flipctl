@@ -559,13 +559,13 @@ impl Grab {
         // panel and scale the text down with it, so a frame that is exactly the panel
         // transposed is rotated instead and nothing is resampled.
         if self.turn != Rotate::None && self.w == self.dh && self.h == self.dw {
-            crate::scale::turn_from_xrgb(
+            flipper_gfx::scale::turn_from_xrgb(
                 src,
                 shm.stride,
                 bgr,
                 self.w,
                 self.h,
-                crate::pixel::from_bytes_mut(out),
+                flipper_gfx::pixel::from_bytes_mut(out),
                 self.turn == Rotate::Left,
             );
             return;
@@ -576,13 +576,13 @@ impl Grab {
         // comes through the fit - and the fit has to turn it, or the picture stands
         // upright inside a frame whose keys and status strip are already turned.
         let turn = fit_turn(self.turn);
-        crate::scale::fit_from_xrgb(
+        flipper_gfx::scale::fit_from_xrgb(
             src,
             shm.stride,
             bgr,
             self.w,
             self.h,
-            crate::pixel::from_bytes_mut(out),
+            flipper_gfx::pixel::from_bytes_mut(out),
             self.dw,
             self.dh,
             turn,
@@ -712,7 +712,7 @@ impl Session {
             // its program when this is set and hands the file to flipctl when not.
             .env("FLIPCTL_HOSTED", "1")
             // The runtime dir above is the app's own, so flipctl's socket is named here
-            .env("FLIPCTL_SOCKET", crate::rundir::socket_path())
+            .env("FLIPCTL_SOCKET", flipper_sys::rundir::socket_path())
             .env_remove("SWAYSOCK")
             .env_remove("WAYLAND_SOCKET")
             .stdin(Stdio::null());
@@ -748,8 +748,8 @@ impl Session {
             shm: None,
             w,
             h,
-            dw: u32::from(crate::PANEL_W),
-            dh: u32::from(crate::PANEL_H),
+            dw: u32::from(flipper_gfx::PANEL_W),
+            dh: u32::from(flipper_gfx::PANEL_H),
             turn,
             #[cfg(feature = "gpu")]
             buffers: [None, None],
@@ -983,7 +983,10 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
         eprintln!("wl: portrait app, reading on the CPU to turn its frames");
         None
     } else {
-        match crate::gpu::Converter::new(u32::from(crate::PANEL_W), u32::from(crate::PANEL_H)) {
+        match crate::gpu::Converter::new(
+            u32::from(flipper_gfx::PANEL_W),
+            u32::from(flipper_gfx::PANEL_H),
+        ) {
             Ok(c) => {
                 eprintln!("wl: frames converted on the GPU");
                 Some(c)
@@ -1053,7 +1056,8 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
         // that arrived a moment later was collected by nobody.
         let deadline =
             if streaming { Duration::from_millis(120) } else { Duration::from_millis(1200) };
-        let mut next = vec![0u8; usize::from(crate::PANEL_W) * usize::from(crate::PANEL_H)];
+        let mut next =
+            vec![0u8; usize::from(flipper_gfx::PANEL_W) * usize::from(flipper_gfx::PANEL_H)];
         #[cfg(feature = "gpu")]
         let taken = match gpu.as_mut() {
             Some(converter) => {
@@ -1233,7 +1237,7 @@ pub(crate) fn memfd(name: &str, bytes: &[u8]) -> io::Result<OwnedFd> {
     Ok(fd)
 }
 
-use crate::rundir::runtime_dir;
+use flipper_sys::rundir::runtime_dir;
 
 /// An empty 0700 directory under the user's runtime dir, for one app's socket.
 pub(crate) fn private_runtime_dir() -> io::Result<PathBuf> {

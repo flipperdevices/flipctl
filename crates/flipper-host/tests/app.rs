@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 
 use backhand::compression::Compressor;
 use backhand::{FilesystemCompressor, FilesystemWriter, NodeHeader};
-use flipper_ui::{app, bundle};
+use flipper_host::{app, bundle};
 
 /// A scratch tree of this process's own, and the cache and data homes pointed into
 /// it, so nothing here touches the real ~/.cache.

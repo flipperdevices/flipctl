@@ -47,10 +47,11 @@ So, in the terms the rest of the org states this in:
 | `crates/flipper-ui/tokens.toml` | Every colour, offset, radius, timing and count. The single source of truth. |
 | `crates/flipper-ui/build.rs` | Generates the Slint theme from it, and compiles the components. |
 | `crates/flipper-ui/ui/` | `root.slint` (the one window), `idle.slint`, `list.slint`, `statusbar.slint`, `frame.slint`. |
-| `crates/flipper-ui/src/app.rs` | An app's manifest, what it needs installed, and how it is launched. |
-| `crates/flipper-ui/src/bundle.rs` | The `~/Apps` walk, and the AppImages in it: read without being run, remembered by stamp. |
-| `crates/flipper-ui/src/script.rs` | A script as an app: the manifest in its head, and the runtime it is run through. |
-| `crates/flipper-ui/src/ipc.rs` | The socket a desktop hands a bundle to, behind `flipctl open`. |
+| `crates/flipper-host/` | Apps: finding them without running them, starting them, the socket they ask flipctl on, and hosting their windows. flipper-ui re-exports it. |
+| `crates/flipper-host/src/app.rs` | An app's manifest, what it needs installed, and how it is launched. |
+| `crates/flipper-host/src/bundle.rs` | The `~/Apps` walk, and the AppImages in it: read without being run, remembered by stamp. |
+| `crates/flipper-host/src/script.rs` | A script as an app: the manifest in its head, and the runtime it is run through. |
+| `crates/flipper-host/src/ipc.rs` | The socket a desktop hands a bundle to, behind `flipctl open`. |
 | `crates/flipper-ui/src/remote/` | Browser view: frame stream, input endpoint, comparison page. |
 | `crates/flipper-ui/src/tui/` | The same view models in a character grid, for a serial console. Cursive over crossterm, behind the `tui` feature. |
 | `tools/` | Converters for the prototype's packed fonts and 6-bit greyscale sprites. |

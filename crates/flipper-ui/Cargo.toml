@@ -16,25 +16,12 @@ device = ["flipper-gfx/device", "flipper-sys/device"]
 # Built-in browser remote view. Default off so flipperos-installer and
 # flipper-boot-menu never pay for it.
 remote = []
-# Hosting other programs: they are clients of a compositor, read with
-# wlr-screencopy and driven with a virtual keyboard. Off by default, and
-# deliberately so: the installer, the boot menu and recovery draw their own UI and
-# never host anything, so they must not pull wlroots in.
-wayland = [
-    "dep:serde",
-    "dep:serde_json",
-    "dep:wayland-client",
-    "dep:wayland-protocols",
-    "dep:wayland-protocols-wlr",
-    "dep:wayland-protocols-misc",
-]
-# Convert and scale a hosted app's frames on the GPU rather than the CPU. Hosting
-# only: nothing in the boot menu, the installer or recovery goes near EGL.
-gpu = [
-    "wayland",
-    "dep:khronos-egl",
-    "dep:libloading",
-]
+# Hosting other programs, from flipper-host. Off by default, and deliberately so:
+# the installer, the boot menu and recovery draw their own UI and never host
+# anything, so they must not pull wlroots in.
+wayland = ["flipper-host/wayland"]
+# Convert and scale a hosted app's frames on the GPU rather than the CPU.
+gpu = ["wayland", "flipper-host/gpu"]
 # Slint software renderer targeting Gray8, and the glue in flipper-gfx that paints
 # a Slint window into a panel frame, and nothing else. A consumer that composes
 # its own screens from ui/ takes this and compiles its own entry file, the way an
@@ -45,11 +32,10 @@ slint = ["flipper-gfx/slint", "dep:slint"]
 # the installer draw one screen each and would otherwise pay for a second component
 # set and a second glyph atlas beside their own.
 screens = ["slint", "dep:slint-build"]
-# Reading an AppImage's manifest and icon out of its squashfs without running it:
-# ~/Apps is where a person drops any bundle, and the scan must not execute one to
-# find out what it is. Off by default; flipctl's `wayland` feature takes it, and the
-# boot menu and the installer never do.
-bundle = ["dep:backhand"]
+# Reading an AppImage's manifest and icon out of its squashfs without running it,
+# in flipper-host. flipctl's `wayland` feature takes it; the boot menu and the
+# installer never do.
+bundle = ["flipper-host/bundle"]
 # The terminal drawing side, for a serial console. The parallel of `slint`: the
 # view models are shared, this is a second way to put one on a screen. Pure Rust,
 # so an image needs no ncurses and no terminfo, and nothing here is linked unless
@@ -64,25 +50,12 @@ modem = ["flipper-sys/modem"]
 logind = ["flipper-sys/logind"]
 
 [dependencies]
-# getifaddrs, for the idle screen's IPv4 addresses. procfs exposes IPv6 as text
-# but has no IPv4 equivalent, and a UI process should not be shelling out to `ip`.
+# The terminal front end's raw mode and window size.
 libc = "0.2"
-# A script app's icon may sit in its manifest as a data URI, so the app stays one file.
-base64 = "0.22"
 flipper-gfx = { path = "../flipper-gfx" }
+flipper-host = { path = "../flipper-host" }
 flipper-log = { path = "../flipper-log" }
 flipper-sys = { path = "../flipper-sys" }
-khronos-egl = { version = "6", features = ["dynamic"], optional = true }
-libloading = { version = "0.8", optional = true }
-# For sway's IPC replies. Hand-parsing them cost three bugs: a `num` field on every
-# node in the tree, a workspace bounded by "the next num", and finally pretty-printed
-# JSON that no substring search matched. A parser is smaller than those mistakes.
-serde = { version = "1", features = ["derive"], optional = true }
-serde_json = { version = "1", optional = true }
-wayland-client = { version = "0.31", optional = true }
-wayland-protocols = { version = "0.32", features = ["client"], optional = true }
-wayland-protocols-wlr = { version = "0.3", features = ["client"], optional = true }
-wayland-protocols-misc = { version = "0.3", features = ["client"], optional = true }
 
 # The terminal front end. `crossterm-backend` alone: cursive's other backends are
 # ncurses and termion, and a C terminfo library is exactly what an initramfs does
@@ -99,14 +72,6 @@ default-features = false
 features = ["compat-1-2", "renderer-software", "std", "unsafe-single-threaded"]
 optional = true
 
-# zstd alone: the bundles are packed with it, and the default set brings xz, lz4,
-# rayon and tracing, none of them wanted in the panel binary.
-[dependencies.backhand]
-version = "0.25"
-default-features = false
-features = ["zstd"]
-optional = true
-
 [build-dependencies]
 flipper-tokens = { path = "../flipper-tokens" }
 slint-build = { version = "1.17", optional = true }
@@ -117,18 +82,6 @@ png = "0.17"
 
 # Declared so `cargo test` does not try to build them without the feature: examples
 # are built by the test profile, and these use a module that is gated out.
-[[example]]
-name = "gpu_probe"
-required-features = ["gpu"]
-
-[[example]]
-name = "wl_probe"
-required-features = ["wayland"]
-
-[[example]]
-name = "wl_sink_probe"
-required-features = ["wayland"]
-
 [[example]]
 name = "tui_probe"
 required-features = ["tui"]

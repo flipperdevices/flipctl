@@ -22,9 +22,9 @@ use wayland_client::protocol::{
 use wayland_client::{delegate_noop, Connection, Dispatch, EventQueue, QueueHandle, WEnum};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
-use crate::pixel::{Gray8, Rect};
-use crate::platform::{Frame, FrameSink, InputSource};
-use crate::{FlipperKey, KeyEvent};
+use flipper_gfx::pixel::{Gray8, Rect};
+use flipper_gfx::platform::{Frame, FrameSink, InputSource};
+use flipper_gfx::{FlipperKey, KeyEvent};
 
 /// Two buffers, so a frame can be written while the compositor still holds the
 /// other. One would mean waiting for release on every frame.
