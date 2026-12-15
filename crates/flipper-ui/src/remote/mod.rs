@@ -608,13 +608,14 @@ fn apps_json() -> String {
                 out.push(',');
             }
             out.push_str(&format!(
-                "{{\"name\":\"{}\",\"path\":\"{}\",\"folder\":\"{}\",\"size\":\"{}\",\"runtime\":\"{}\",\"installed\":{}}}",
+                "{{\"name\":\"{}\",\"path\":\"{}\",\"folder\":\"{}\",\"size\":\"{}\",\"runtime\":\"{}\",\"installed\":{},\"icon\":\"{}\"}}",
                 escape(&offer.name),
                 escape(&offer.path),
                 escape(offer.folder()),
                 escape(&human_size(offer.size)),
                 escape(&offer.runtime),
-                offer.present(&roots)
+                offer.present(&roots),
+                escape(&offer.icon)
             ));
         }
     }

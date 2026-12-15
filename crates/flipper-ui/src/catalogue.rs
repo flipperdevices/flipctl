@@ -58,6 +58,11 @@ pub struct Listing {
     pub runtime: String,
     /// The runtime it is, for a launcher bundle.
     pub provides: String,
+    /// Its icon, inline as a script's block carries one: a `data:image/png;base64,`
+    /// URI, or empty. An icon is a hundred-odd bytes, less than a request for it.
+    pub icon: String,
+    /// The icon decoded into the cache, for the panel's list, which draws files.
+    pub icon_file: Option<PathBuf>,
 }
 
 impl Listing {
@@ -169,11 +174,24 @@ impl From<Unavailable> for String {
 pub fn fetch_index() -> Result<Vec<Listing>, Unavailable> {
     let url = std::env::var("FLIPCTL_APPS_URL").unwrap_or_else(|_| INDEX.to_string());
     let src = crate::fetch::get(&url).map_err(|_| unreachable_why())?;
-    let apps = parse(&src);
+    let mut apps = parse(&src);
     if apps.is_empty() {
         return Err(Unavailable::Failed("the app catalogue is empty".into()));
     }
+    for app in &mut apps {
+        app.icon_file = unpack_icon(app);
+    }
     Ok(apps)
+}
+
+/// An entry's icon as a file in the cache, named after the file it installs as,
+/// which `safe` has already held to a plain name.
+fn unpack_icon(app: &Listing) -> Option<PathBuf> {
+    let png = crate::app::embedded_png(&app.icon)?;
+    let file = crate::app::xdg_home("XDG_CACHE_HOME", ".cache")
+        .join("flipctl/catalogue")
+        .join(format!("{}.png", app.file_name()));
+    crate::app::keep_icon(&file, &png).then_some(file)
 }
 
 /// Why the catalogue did not answer: the Flipper being offline, as NetworkManager
@@ -205,6 +223,12 @@ pub fn parse(src: &str) -> Vec<Listing> {
             sha256: py_string(record, "sha256").unwrap_or_default(),
             runtime: py_string(record, "runtime").unwrap_or_default(),
             provides: py_string(record, "provides").unwrap_or_default(),
+            // From the network, and handed to a browser as an image source, so it is a
+            // PNG in a data URI or nothing: never a URL the page would go and fetch.
+            icon: py_string(record, "icon")
+                .filter(|icon| crate::app::embedded_png(icon).is_some())
+                .unwrap_or_default(),
+            icon_file: None,
         })
         .filter(|a| !a.name.is_empty() && !a.url.is_empty() && safe(&a.path))
         .collect()
@@ -577,5 +601,39 @@ sha256 = "cccc"
         let apps = parse(INDEX);
         let orphan = Listing { runtime: "lua".into(), ..apps[1].clone() };
         assert_eq!(needs(&orphan, &[], &apps), Needs::Unavailable("lua".into()));
+    }
+
+    const PNG_ICON: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAOCAYAAAAfSC3RAAAALUlEQVR42mNgoCX4////f6ppZiTVREZGRkbaO5ciPw68kxjJ0oQeslSN6MEDAD/LJ+MGFZ+HAAAAAElFTkSuQmCC";
+
+    fn with_icon(icon: &str) -> Listing {
+        let src = format!("[[app]]\nname = \"Ping\"\npath = \"ping.fap.py\"\nurl = \"https://example/ping.fap.py\"\nicon = \"{icon}\"\n");
+        parse(&src).remove(0)
+    }
+
+    /// An entry from before icons were published still parses, with no icon.
+    #[test]
+    fn an_entry_without_an_icon_has_none() {
+        assert!(parse(INDEX).iter().all(|app| app.icon.is_empty()));
+    }
+
+    #[test]
+    fn an_inline_png_icon_is_kept() {
+        assert_eq!(with_icon(PNG_ICON).icon, PNG_ICON);
+    }
+
+    /// The icon goes to a browser as an image source, so anything but an inline PNG
+    /// is dropped, the entry itself still offered.
+    #[test]
+    fn an_icon_that_is_not_an_inline_png_is_dropped() {
+        for icon in [
+            "https://example/icon.png",
+            "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+            "data:image/png;base64,bm90IGEgcG5n",
+            "data:image/png;base64,***",
+        ] {
+            let app = with_icon(icon);
+            assert_eq!(app.name, "Ping", "{icon}");
+            assert!(app.icon.is_empty(), "{icon}");
+        }
     }
 }

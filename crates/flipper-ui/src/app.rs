@@ -312,6 +312,28 @@ pub(crate) fn xdg_home(var: &str, fallback: &str) -> PathBuf {
         .unwrap_or_else(|| home().join(fallback))
 }
 
+/// How an icon carried inline starts: in a script's block, or in a catalogue entry.
+pub const EMBEDDED_PNG: &str = "data:image/png;base64,";
+
+/// The PNG inside an inline icon, or None for one that is not a base64 PNG.
+pub fn embedded_png(icon: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+
+    let data = icon.strip_prefix(EMBEDDED_PNG)?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).ok()?;
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n").then_some(bytes)
+}
+
+/// Put an icon at `file`, so the rest of flipctl sees a file like any other. Written
+/// only when it changed, since the list's icon cache goes by the file's mtime.
+pub(crate) fn keep_icon(file: &Path, png: &[u8]) -> bool {
+    if std::fs::read(file).ok().as_deref() == Some(png) {
+        return true;
+    }
+    let dir = file.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir).and_then(|_| std::fs::write(file, png)).is_ok()
+}
+
 /// The launcher `entry` runs through, if it asks for one.
 ///
 /// `Ok(None)` for a program of its own, the first bundle providing the runtime

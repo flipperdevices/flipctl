@@ -96,10 +96,26 @@ inside_a_bundle() {
     return 1
 }
 
+# The icon an entry carries inline, so the installer can show it before anything is
+# downloaded: the data URI a script's block already holds as it is, or the file a
+# bundle's manifest names, relative to `dir`, encoded the same way. Empty for none.
+icon_of() {
+    local icon=$1 dir=$2
+    case "$icon" in
+        "data:image/png;base64,"*) printf '%s' "$icon" ;;
+        "") ;;
+        *)
+            if [ -f "$dir/$icon" ]; then
+                printf 'data:image/png;base64,%s' "$(base64 -w0 "$dir/$icon")"
+            fi
+            ;;
+    esac
+}
+
 # One `[[app]]` table. The checksum comes from the sidecar the build already wrote
 # where there is one, and is computed where there is not, which is every script.
 offer() {
-    local path=$1 file=$2 name=$3 runtime=$4 provides=$5 size sha
+    local path=$1 file=$2 name=$3 runtime=$4 provides=$5 icon=$6 size sha
     size=$(stat -c %s "$file")
     if [ -e "$file.sha256" ]; then
         sha=$(cut -d' ' -f1 <"$file.sha256")
@@ -119,6 +135,7 @@ offer() {
         if [ -n "$provides" ]; then echo "provides = \"$provides\""; fi
         echo "size = $size"
         echo "sha256 = \"$sha\""
+        if [ -n "$icon" ]; then echo "icon = \"$icon\""; fi
     } >"$block"
     # Sorted on a folded copy of the name, so the order is the one a reader expects
     # rather than the one ASCII gives, where every capital sorts before every
@@ -150,7 +167,8 @@ for image in "$BUILT"/*.AppImage; do
     mkdir -p "$DEST${folder:+/$folder}"
     install -m 755 "$image" "$DEST${folder:+/$folder}/$name"
     offer "${folder:+$folder/}$name" "$image" \
-        "$(key_of "$manifest" name)" "" "$(key_of "$manifest" provides)"
+        "$(key_of "$manifest" name)" "" "$(key_of "$manifest" provides)" \
+        "$(icon_of "$(key_of "$manifest" icon)" "$HERE/apps/$app")"
     echo "stage: $name${folder:+ in $folder}"
     staged=$((staged + 1))
     offered=$((offered + 1))
@@ -176,7 +194,8 @@ while IFS= read -r rel; do
         runtime=$(key_of "$block" runtime)
         [ -n "$runtime" ] || runtime=${rel##*.}
         offer "$rel" "$HERE/apps/$rel" "$(key_of "$block" name)" \
-            "$runtime" "$(key_of "$block" provides)"
+            "$runtime" "$(key_of "$block" provides)" \
+            "$(icon_of "$(key_of "$block" icon)" "$HERE/apps/$dir")"
         offered=$((offered + 1))
     fi
 done < <(cd "$HERE/apps" && find . -type f -not -path "*/__pycache__/*" -not -path "*/target/*" \

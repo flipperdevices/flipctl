@@ -218,7 +218,9 @@ function icon(app) {
     g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--ink');
     g.fillRect(0, 0, 28, 28);
   };
-  img.src = 'apps/icon?key=' + encodeURIComponent(app.key);
+  // An installed app's comes from the device; an offered one's is inline in the
+  // catalogue, which only ever carries a PNG data URI.
+  img.src = app.key !== undefined ? 'apps/icon?key=' + encodeURIComponent(app.key) : app.icon;
   return c;
 }
 
@@ -229,8 +231,7 @@ function idOf(app) {
 
 function row(app, tag, tagClass, actions) {
   const li = document.createElement('li');
-  // Only an installed app has one to show: the catalogue carries no icons
-  if (app.key !== undefined) li.appendChild(icon(app));
+  li.appendChild(icon(app));
   const n = document.createElement('span');
   n.className = 'name';
   n.textContent = app.name;

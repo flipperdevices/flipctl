@@ -4131,8 +4131,8 @@ struct AppLabel {
     /// script is run through. Empty for a bundle, which is run by nothing.
     tag: String,
     status: String,
-    /// The app's own icon, a PNG kept beside its manifest, or a folder's. None for
-    /// one without.
+    /// The app's own icon, a PNG kept beside its manifest or published with its
+    /// catalogue entry, or a folder's. None for one without.
     icon: Option<std::path::PathBuf>,
     /// A folder, which without an icon of its own draws the list's folder icon.
     folder: bool,
@@ -4306,7 +4306,7 @@ fn offer_labels(
                 // none, so only a script carries one.
                 tag: offer.runtime.clone(),
                 status: what,
-                icon: None,
+                icon: offer.icon_file.clone(),
                 folder: false,
             }
         })
