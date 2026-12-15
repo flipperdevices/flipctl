@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/flipper-tokens",
+    "crates/flipper-log",
     "crates/flipper-ui",
     "crates/flipctl-app",
     "bin/flipctl",

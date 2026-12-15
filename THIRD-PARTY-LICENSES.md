@@ -13,7 +13,7 @@ particular is CC BY-SA 3.0 rather than MIT.
 This file is generated from `Cargo.lock` by `scripts/gen-third-party-licenses.sh`.
 Do not edit it by hand.
 
-- **MIT License**: 320 crate(s)
+- **MIT License**: 321 crate(s)
 - **Unicode License v3**: 26 crate(s)
 - **BSD 3-Clause "New" or "Revised" License**: 10 crate(s)
 - **GNU General Public License v3.0 only**: 9 crate(s)
@@ -4804,6 +4804,7 @@ SOFTWARE.
 
 Used by:
   * flipctl 0.1.0 (https://crates.io/crates/flipctl)
+  * flipper-log 0.1.0 (https://crates.io/crates/flipper-log)
   * flipper-tokens 0.1.0 (https://crates.io/crates/flipper-tokens)
   * flipper-ui 0.1.0 (https://crates.io/crates/flipper-ui)
   * backhand 0.25.3 (https://github.com/wcampbell0x2a/backhand)

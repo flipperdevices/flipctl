@@ -1447,6 +1447,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "flipper-log"
+version = "0.1.0"
+
+[[package]]
 name = "flipper-tokens"
 version = "0.1.0"
 dependencies = [
@@ -1462,6 +1466,7 @@ dependencies = [
  "cursive",
  "drm",
  "drm-ffi",
+ "flipper-log",
  "flipper-tokens",
  "i-slint-common",
  "khronos-egl",

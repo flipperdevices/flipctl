@@ -32,7 +32,6 @@ pub mod keyboard;
 pub mod kms;
 pub mod layout;
 pub mod leds;
-pub mod log;
 pub mod mascot;
 pub mod modem;
 pub mod modem_manager;
@@ -85,6 +84,8 @@ pub mod wl_sink;
 pub mod ui {
     slint::include_modules!();
 }
+
+pub use flipper_log::{self as log, logline};
 
 /// Design tokens, generated from tokens.toml at build time.
 #[allow(dead_code)]

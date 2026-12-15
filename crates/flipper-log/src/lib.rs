@@ -28,9 +28,9 @@ use std::sync::{Mutex, OnceLock};
 /// may, else nowhere.
 ///
 /// The node is root-only, and flipctl runs as `user`, so opening it directly is exactly the
-/// case that used to end here in silence. sudo is how everything else privileged in this
-/// crate gets done -- `cmd::tool` puts every profile tool behind it -- so the log does the
-/// same rather than asking for the node's permissions to be changed for it.
+/// case that used to end here in silence. sudo is how everything else privileged in
+/// flipper-ui gets done -- `cmd::tool` puts every profile tool behind it -- so the log does
+/// the same rather than asking for the node's permissions to be changed for it.
 ///
 /// One child for the life of the program, not one per line: `cat` writes each read straight
 /// through, and our writes are a line each, so a line still arrives as one record, which is
@@ -87,5 +87,5 @@ pub fn write_line(text: &str) {
 /// Same formatting, so converting a call is only the name.
 #[macro_export]
 macro_rules! logline {
-    ($($arg:tt)*) => { $crate::log::write_line(&format!($($arg)*)) };
+    ($($arg:tt)*) => { $crate::write_line(&format!($($arg)*)) };
 }

@@ -1,0 +1,10 @@
+[package]
+name = "flipper-log"
+# Literal rather than inherited, like flipper-ui: an app's build takes these crates
+# by path from outside the workspace.
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Log lines to the kernel log, for everything on the Flipper One"
+
+[dependencies]
