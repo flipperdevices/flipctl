@@ -126,10 +126,10 @@ fn metadata() -> Option<String> {
     let deadline = std::time::Instant::now() + BOOT_WAIT;
     loop {
         if available() {
-            if crate::boot::which("flipmeta").is_none() {
+            if crate::cmd::which("flipmeta").is_none() {
                 return Some(String::new());
             }
-            let out = crate::boot::tool(&["flipmeta", "get", "leds"])
+            let out = crate::cmd::tool(&["flipmeta", "get", "leds"])
                 .stderr(std::process::Stdio::null())
                 .output();
             if let Ok(out) = out {
@@ -149,7 +149,7 @@ fn metadata() -> Option<String> {
 
 /// A group's saved percentage out of `flipmeta get leds`.
 fn saved(meta: &str, group: Group) -> Option<u8> {
-    let p = crate::update::json::number(meta, group.meta())?;
+    let p = crate::json::number(meta, group.meta())?;
     u8::try_from(p).ok().filter(|p| *p <= 100)
 }
 
@@ -262,7 +262,7 @@ fn flush(w: &'static Writer) {
         for (group, v) in save {
             let key = format!("leds.{}", group.meta());
             let p = percent(v).to_string();
-            if crate::boot::sudo(&["flipmeta", "set", "--json", &key, &p]).is_none() {
+            if crate::cmd::sudo(&["flipmeta", "set", "--json", &key, &p]).is_none() {
                 eprintln!("leds           cannot save {key} in the metadata partition");
             }
         }

@@ -110,7 +110,7 @@ pub fn write_attr(path: &Path, value: &str) -> std::io::Result<()> {
 /// One sysfs write, through sudo: the nodes are root's and flipctl runs as user.
 pub fn write_sysfs(path: &Path, value: &str) -> Result<(), String> {
     let path = path.to_string_lossy();
-    let out = crate::boot::tool(&["sh", "-c", "echo \"$1\" > \"$2\"", "sh", value, &path])
+    let out = crate::cmd::tool(&["sh", "-c", "echo \"$1\" > \"$2\"", "sh", value, &path])
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("{path}: {e}"))?;

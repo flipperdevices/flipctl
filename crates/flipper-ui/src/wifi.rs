@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::sysinfo::output;
+use crate::cmd::output;
 use crate::theme::{count, metric};
 use crate::watch::Watch;
 

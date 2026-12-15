@@ -16,10 +16,10 @@
 //! flipctl laid them out as rows, cards, logs or a blitted canvas. It is gone, with
 //! the screens that drew it. An app that wants those widgets links them.
 
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::cmd::run_logged;
 use crate::key::FlipperKey;
 
 /// The manifest, at the root of a bundle.
@@ -207,7 +207,7 @@ impl AppEntry {
     /// Whether the image put this here. A shipped app is the profile's, updates
     /// with it, and is not the user's to remove.
     pub fn shipped(&self) -> bool {
-        crate::bundle::shipped(&self.bundle)
+        shipped(&self.bundle)
     }
 
     /// What this app occupies: the file itself, what it has written while running,
@@ -216,7 +216,7 @@ impl AppEntry {
         Footprint {
             file: tree_size(&self.bundle),
             data: tree_size(&self.work_dir()),
-            cache: tree_size(&crate::bundle::cache_dir(&self.key)),
+            cache: tree_size(&cache_dir(&self.key)),
         }
     }
 
@@ -236,7 +236,7 @@ impl AppEntry {
             ));
         }
         std::fs::remove_file(&self.bundle)?;
-        for dir in [self.work_dir(), crate::bundle::cache_dir(&self.key)] {
+        for dir in [self.work_dir(), cache_dir(&self.key)] {
             if dir.is_dir() {
                 std::fs::remove_dir_all(&dir)?;
             }
@@ -310,6 +310,48 @@ pub(crate) fn xdg_home(var: &str, fallback: &str) -> PathBuf {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join(fallback))
+}
+
+/// Where the image puts the apps it ships: part of the profile root, so it updates
+/// with a profile reinstall and survives a wiped home.
+pub const SYSTEM: &str = "/usr/share/flipctl/apps";
+
+/// The user's own folder, which is where anything dropped on the device lands.
+pub fn root() -> PathBuf {
+    home().join("Apps")
+}
+
+/// Both places an app can be, in the order a duplicate is resolved: the shipped one
+/// first, the user's second, so a copy of theirs shadows a copy of ours.
+///
+/// A missing folder is not an error and not worth checking for: the walk of one that
+/// is not there finds nothing, which is the same answer.
+pub fn roots() -> Vec<PathBuf> {
+    vec![PathBuf::from(SYSTEM), root()]
+}
+
+/// Whether a file is one the image shipped rather than one the user added: the one
+/// distinction that decides what may be deleted.
+pub fn shipped(path: &Path) -> bool {
+    path.starts_with(SYSTEM)
+}
+
+/// Where a bundle's manifest and icon are kept once read, by key. Under the user's
+/// cache, whichever root the bundle itself is in, so a shipped bundle costs the
+/// profile nothing and the cache goes with the home.
+pub fn cache_dir(key: &str) -> PathBuf {
+    xdg_home("XDG_CACHE_HOME", ".cache").join("flipctl/bundles").join(key)
+}
+
+/// Why a file in the folder is not an app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Skip {
+    /// Not an AppImage at all, whatever it is called.
+    NotAppImage,
+    /// A file with no manifest of ours: a stock AppImage, or somebody's script.
+    NotOurs,
+    /// Could not be read; the text says why.
+    Unreadable(String),
 }
 
 /// How an icon carried inline starts: in a script's block, or in a catalogue entry.
@@ -636,76 +678,6 @@ pub fn install(missing: &Missing, mut log: impl FnMut(String)) -> Result<(), Str
     Ok(())
 }
 
-/// Read one of a child's pipes on a thread, a line at a time, onto a shared channel.
-///
-/// Generic because stdout and stderr are different types and this is the same job
-/// twice.
-fn pump<R: std::io::Read + Send + 'static>(
-    pipe: Option<R>,
-    is_err: bool,
-    tx: &std::sync::mpsc::Sender<(bool, String)>,
-) {
-    let Some(pipe) = pipe else { return };
-    let tx = tx.clone();
-    std::thread::spawn(move || {
-        for line in BufReader::new(pipe).lines().map_while(Result::ok) {
-            if tx.send((is_err, line)).is_err() {
-                return;
-            }
-        }
-    });
-}
-
-/// Run a command, passing each output line to `log`, and fail on a non-zero exit.
-pub(crate) fn run_logged(cmd: &mut Command, log: &mut impl FnMut(String)) -> Result<(), String> {
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        // Name the program. Without it a missing curl or an unavailable sudo reads
-        // as "cannot start: No such file or directory (os error 2)" on a log screen
-        // with no other context, which says nothing about what to install.
-        .map_err(|e| format!("cannot start {}: {e}", cmd.get_program().to_string_lossy()))?;
-
-    // Both pipes, on threads of their own, onto one channel. stderr is where the
-    // interesting output is: apt reports its problems there, so collecting it to
-    // print at the end left the screen still for the length of an install. A reader
-    // per pipe also means neither can fill and block the other.
-    let (tx, lines) = std::sync::mpsc::channel::<(bool, String)>();
-    pump(child.stdout.take(), false, &tx);
-    pump(child.stderr.take(), true, &tx);
-    // The loop below ends when every sender is gone, so this one cannot be held.
-    drop(tx);
-
-    // The last of stderr, for the message a failure ends with.
-    const TAIL: usize = 20;
-    let mut tail: Vec<String> = Vec::new();
-    for (is_err, line) in lines {
-        if line.trim().is_empty() {
-            continue;
-        }
-        if is_err {
-            if tail.len() == TAIL {
-                tail.remove(0);
-            }
-            tail.push(line.clone());
-        }
-        log(line);
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(tail
-            .iter()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .cloned()
-            .unwrap_or_else(|| format!("exited with {status}")))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -752,7 +724,7 @@ mod tests {
         std::fs::create_dir_all(work.join("deep")).unwrap();
         std::fs::write(work.join("save"), vec![0u8; 1000]).unwrap();
         std::fs::write(work.join("deep/more"), vec![0u8; 24]).unwrap();
-        let cache = crate::bundle::cache_dir(&app.key);
+        let cache = cache_dir(&app.key);
         std::fs::create_dir_all(&cache).unwrap();
         std::fs::write(cache.join("app.toml"), vec![0u8; 50]).unwrap();
         let fp = app.footprint();
@@ -781,21 +753,19 @@ mod tests {
         std::fs::write(apps.join("other.py"), b"y").unwrap();
         let app = entry_at(file.clone(), "uninstall");
         std::fs::create_dir_all(app.work_dir()).unwrap();
-        std::fs::create_dir_all(crate::bundle::cache_dir(&app.key)).unwrap();
+        std::fs::create_dir_all(cache_dir(&app.key)).unwrap();
 
         app.uninstall().unwrap();
         assert!(!file.exists());
         assert!(!app.work_dir().exists());
-        assert!(!crate::bundle::cache_dir(&app.key).exists());
+        assert!(!cache_dir(&app.key).exists());
         assert!(apps.join("other.py").exists(), "the folder and its other apps stay");
     }
 
     #[test]
     fn a_shipped_app_is_refused_not_attempted() {
-        let app = entry_at(
-            PathBuf::from(crate::bundle::SYSTEM).join("radio-aarch64.fap.AppImage"),
-            "shipped",
-        );
+        let app =
+            entry_at(PathBuf::from(super::SYSTEM).join("radio-aarch64.fap.AppImage"), "shipped");
         assert!(app.shipped());
         let err = app.uninstall().unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
@@ -810,16 +780,6 @@ mod tests {
         assert_eq!(human_size(1536), "1.5 KB");
         assert_eq!(human_size(41_716_736), "40 MB");
         assert_eq!(human_size(1_400_000), "1.3 MB");
-    }
-
-    /// A program that is not there says which one, since the log screen is all
-    /// the context there is.
-    #[test]
-    fn a_missing_program_is_named() {
-        let mut log = |_: String| {};
-        let err = run_logged(&mut Command::new("definitely-not-a-program"), &mut log)
-            .expect_err("it cannot start");
-        assert!(err.starts_with("cannot start definitely-not-a-program:"), "{err}");
     }
 
     #[test]

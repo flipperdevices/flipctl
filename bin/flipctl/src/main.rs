@@ -300,7 +300,7 @@ mod demo {
     /// The booted profile's kind, read once.
     fn profile_kind() -> &'static str {
         static KIND: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-        KIND.get_or_init(|| flipper_ui::boot::icon_key(&flipper_ui::status::booted_profile(), ""))
+        KIND.get_or_init(|| flipper_ui::boot::icon_key(&flipper_ui::sysinfo::booted_profile(), ""))
     }
 
     /// The rows of `menu` this machine has: everything, less what it cannot do.
@@ -353,7 +353,7 @@ mod demo {
         thread_local! {
             static HELD: std::cell::RefCell<Held> = const { std::cell::RefCell::new(None) };
         }
-        let generation = flipper_ui::mm::generation();
+        let generation = flipper_ui::modem_manager::generation();
         HELD.with_borrow_mut(|held| match held {
             Some((at, read, entries))
                 if *at == generation && read.elapsed() < std::time::Duration::from_secs(1) =>
@@ -362,8 +362,8 @@ mod demo {
             }
             _ => {
                 let entries = flipper_ui::modem::entries(
-                    &flipper_ui::mm::modems(),
-                    flipper_ui::mm::m2_blocked(),
+                    &flipper_ui::modem_manager::modems(),
+                    flipper_ui::modem_manager::m2_blocked(),
                 );
                 *held = Some((generation, std::time::Instant::now(), entries.clone()));
                 entries
@@ -1047,7 +1047,7 @@ mod detail {
         Routing(flipper_ui::route_watch::RouteWatch),
         Disk(Watch<Disks>),
         Battery(Watch<Battery>),
-        /// Not a poller: ModemManager says when something changes. See `mm`.
+        /// Not a poller: ModemManager says when something changes. See `modem_manager`.
         Modem(ModemScreen),
         /// Not a poller either: the channel is a choice, not a measurement, and
         /// asking what it offers is a read rather than a watch.
@@ -1704,9 +1704,9 @@ mod detail {
         /// GPIO request a time, and asked for by every part of a redraw.
         card: std::cell::Cell<Option<Option<flipper_ui::simsel::Card>>>,
         speed: std::cell::RefCell<Speed>,
-        _focus: flipper_ui::mm::Focus,
+        _focus: flipper_ui::modem_manager::Focus,
         /// Held while the Signal page is open: the per-antenna readings.
-        antennas: std::cell::RefCell<Option<flipper_ui::mm::AntennaFocus>>,
+        antennas: std::cell::RefCell<Option<flipper_ui::modem_manager::AntennaFocus>>,
         /// A SIM switch whose restart has not run its course: when it was asked for,
         /// and whether the modem has left the bus since.
         switching: std::cell::Cell<Option<(std::time::Instant, bool)>>,
@@ -1730,9 +1730,9 @@ mod detail {
 
     impl ModemScreen {
         /// This screen's modem, newest reading.
-        fn modem(&self) -> Option<flipper_ui::modem::Modem> {
-            let modems = flipper_ui::mm::modems();
-            let found = flipper_ui::modem::ordered(&modems)
+        fn modem(&self) -> Option<flipper_ui::modem_manager::Modem> {
+            let modems = flipper_ui::modem_manager::modems();
+            let found = flipper_ui::modem_manager::ordered(&modems)
                 .into_iter()
                 .find(|(name, _)| self.key.is_empty() || *name == self.key)
                 .map(|(_, m)| m.clone())
@@ -1770,8 +1770,8 @@ mod detail {
             self.switching.set(Some((std::time::Instant::now(), false)));
         }
 
-        fn is_m2(m: Option<&flipper_ui::modem::Modem>, key: &str) -> bool {
-            m.map_or(key == "M.2", |m| flipper_ui::modem::port(&m.physdev).name == "M.2")
+        fn is_m2(m: Option<&flipper_ui::modem_manager::Modem>, key: &str) -> bool {
+            m.map_or(key == "M.2", |m| flipper_ui::modem_manager::port(&m.physdev).name == "M.2")
         }
 
         /// The main page, laid out.
@@ -1782,7 +1782,7 @@ mod detail {
             // bus, some fifteen seconds later: the modem shown until then is the one
             // being restarted.
             let m = m.filter(|_| !self.switching());
-            let blocked = m2 && flipper_ui::mm::m2_blocked();
+            let blocked = m2 && flipper_ui::modem_manager::m2_blocked();
             flipper_ui::modem::main_view(
                 m.as_ref(),
                 m2,
@@ -1892,12 +1892,12 @@ mod detail {
                 let mut held = self.antennas.borrow_mut();
                 let wanted = self.page == flipper_ui::modem::Page::Signal;
                 if wanted && held.is_none() {
-                    *held = Some(flipper_ui::mm::antenna_focus());
+                    *held = Some(flipper_ui::modem_manager::antenna_focus());
                 } else if !wanted {
                     *held = None;
                 }
             }
-            let now = flipper_ui::mm::generation();
+            let now = flipper_ui::modem_manager::generation();
             let mut dirty = self.generation.replace(now) != now;
             if dirty {
                 self.forget_card();
@@ -1933,7 +1933,7 @@ mod detail {
     /// The modem with what identifies it, the SIM and the connection replaced by
     /// placeholders: for screenshots that go into public documentation. Set by
     /// `FLIPCTL_MASK_IDS`, and only ever by hand.
-    fn masked(mut m: flipper_ui::modem::Modem) -> flipper_ui::modem::Modem {
+    fn masked(mut m: flipper_ui::modem_manager::Modem) -> flipper_ui::modem_manager::Modem {
         m.imei = "860000000000000".into();
         m.own_numbers = vec!["+447000000000".into()];
         if let Some(sim) = m.sim.as_mut() {
@@ -1995,10 +1995,10 @@ mod detail {
                 page: flipper_ui::modem::Page::Main,
                 selected: 0,
                 seen: Default::default(),
-                generation: std::cell::Cell::new(flipper_ui::mm::generation()),
+                generation: std::cell::Cell::new(flipper_ui::modem_manager::generation()),
                 card: Default::default(),
                 speed: Default::default(),
-                _focus: flipper_ui::mm::focus(),
+                _focus: flipper_ui::modem_manager::focus(),
                 antennas: Default::default(),
                 switching: Default::default(),
                 last_physdev: Default::default(),
@@ -4147,7 +4147,7 @@ fn folder_icon(path: &[String], name: &str) -> Option<std::path::PathBuf> {
     // A folder can be in either root, and so can its icon: the shipped Test Tools
     // carries one, and a folder of the user's own beside it carries its own. Asked
     // in the same order a duplicate app is resolved, so the later root answers first.
-    flipper_ui::bundle::roots().iter().rev().find_map(|root| {
+    flipper_ui::app::roots().iter().rev().find_map(|root| {
         let mut dir = root.clone();
         for step in path {
             dir.push(step);
@@ -4514,9 +4514,8 @@ fn apply_idle(
     screen.set_idle_classic(!matches!(kind, "desktop" | "basic"));
     // Clamped here as well as on a key: a cable coming out shortens the list, and a
     // window left past the end drew every line invisible and an empty screen.
-    let lines = flipper_ui::status::idle_lines(&idle.links);
-    let scroll =
-        scroll.min(flipper_ui::status::idle_scroll_max(&lines, screen.get_links_h() as i32));
+    let lines = flipper_ui::idle::idle_lines(&idle.links);
+    let scroll = scroll.min(flipper_ui::idle::idle_scroll_max(&lines, screen.get_links_h() as i32));
     screen.set_link_offset(lines.get(scroll).map_or(0.0, |l| l.y as f32));
     screen.set_links(slint::ModelRc::new(slint::VecModel::from(
         lines
@@ -4738,8 +4737,9 @@ fn png(
         // watcher reads on a thread of its own: give it its first reading.
         if name == "network" {
             let until = std::time::Instant::now() + Duration::from_secs(3);
-            let _ = flipper_ui::mm::modems();
-            while flipper_ui::mm::generation() == 0 && std::time::Instant::now() < until {
+            let _ = flipper_ui::modem_manager::modems();
+            while flipper_ui::modem_manager::generation() == 0 && std::time::Instant::now() < until
+            {
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
@@ -4766,11 +4766,11 @@ fn png(
     if let Some(name) =
         which.as_deref().filter(|n| matches!(*n, "manager" | "manager-info" | "manager-install"))
     {
-        let apps = flipper_ui::bundle::discover_all(&flipper_ui::bundle::roots());
+        let apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
         let at = select.unwrap_or(0).max(0) as usize;
         if name == "manager-install" {
             let (offers, pickable) = match flipper_ui::catalogue::fetch_index() {
-                Ok(offers) => (offer_labels(&offers, &flipper_ui::bundle::roots()), true),
+                Ok(offers) => (offer_labels(&offers, &flipper_ui::app::roots()), true),
                 Err(e) => (offer_notice(&e.short()), false),
             };
             // Scrolled far enough to show the selected row, so a list longer than the
@@ -5159,7 +5159,7 @@ fn panel(
     // so a file copied onto the device shows up without restarting this. Discovery
     // is a directory listing and a stat per bundle, which is nothing next to opening
     // a menu: a bundle is opened only the first time it is seen.
-    let mut apps = flipper_ui::bundle::discover_all(&flipper_ui::bundle::roots());
+    let mut apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
     eprintln!(
         "apps           {} found: {:?}",
         apps.len(),
@@ -5926,7 +5926,7 @@ fn panel(
                 }
             }
             press.cancel();
-            usb_ask = Some((port.choice(), port));
+            usb_ask = Some((flipper_ui::usb_power::choice(&port), port));
             usb_dirty = true;
         }};
     }
@@ -6096,7 +6096,9 @@ fn panel(
                     net.set_airplane(!net_now.airplane);
                     // Back on, every modem starts its search afresh.
                     if net_now.airplane {
-                        flipper_ui::mm::reset_all_after(flipper_ui::mm::RADIO_SETTLE);
+                        flipper_ui::modem_manager::reset_all_after(
+                            flipper_ui::modem_manager::RADIO_SETTLE,
+                        );
                     }
                 }
             }
@@ -6259,7 +6261,7 @@ fn panel(
                 continue;
             }
             // A file copied a second ago is listed too.
-            apps = flipper_ui::bundle::discover_all(&flipper_ui::bundle::roots());
+            apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
             apps_dirty = true;
             let at = match apps.iter().position(|a| a.bundle == path) {
                 Some(at) => at,
@@ -6268,15 +6270,15 @@ fn panel(
                         apps.push(entry);
                         apps.len() - 1
                     }
-                    Err(flipper_ui::bundle::Skip::NotOurs) => {
+                    Err(flipper_ui::app::Skip::NotOurs) => {
                         req.err("not a flipctl app");
                         continue;
                     }
-                    Err(flipper_ui::bundle::Skip::NotAppImage) => {
+                    Err(flipper_ui::app::Skip::NotAppImage) => {
                         req.err("not an AppImage");
                         continue;
                     }
-                    Err(flipper_ui::bundle::Skip::Unreadable(_)) => {
+                    Err(flipper_ui::app::Skip::Unreadable(_)) => {
                         req.err("not found");
                         continue;
                     }
@@ -6760,10 +6762,10 @@ fn panel(
             #[cfg(not(feature = "wayland"))]
             view.set_running(Vec::new());
             if view.take_apps_changed() {
-                apps = flipper_ui::bundle::discover_all(&flipper_ui::bundle::roots());
+                apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
                 apps_dirty = true;
                 if let Shop::Open(offers) = &shop {
-                    mgr_offers = offer_labels(offers, &flipper_ui::bundle::roots());
+                    mgr_offers = offer_labels(offers, &flipper_ui::app::roots());
                 }
                 mgr_dirty = true;
                 eprintln!("apps           {} found after a change from the page", apps.len());
@@ -6807,7 +6809,7 @@ fn panel(
             match rx.try_recv() {
                 Ok(Ok(offers)) => {
                     eprintln!("apps           catalogue: {} on offer", offers.len());
-                    mgr_offers = offer_labels(&offers, &flipper_ui::bundle::roots());
+                    mgr_offers = offer_labels(&offers, &flipper_ui::app::roots());
                     mgr_pickable = true;
                     shop = Shop::Open(offers);
                     mgr_dirty = true;
@@ -6889,10 +6891,10 @@ fn panel(
                     // Whatever happened, something may now be on disk that was not
                     // before: a queue can fail on its second file with its first one
                     // installed, so the lists are rebuilt either way.
-                    apps = flipper_ui::bundle::discover_all(&flipper_ui::bundle::roots());
+                    apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
                     apps_dirty = true;
                     if let Shop::Open(offers) = &shop {
-                        mgr_offers = offer_labels(offers, &flipper_ui::bundle::roots());
+                        mgr_offers = offer_labels(offers, &flipper_ui::app::roots());
                     }
                     mgr_dirty = true;
                     dialog = match outcome {
@@ -8038,8 +8040,8 @@ fn panel(
                 && screen.get_idle_classic()
                 && matches!(event.key, FlipperKey::Up | FlipperKey::Down)
             {
-                let lines = flipper_ui::status::idle_lines(&idle.links);
-                let last = flipper_ui::status::idle_scroll_max(&lines, screen.get_links_h() as i32);
+                let lines = flipper_ui::idle::idle_lines(&idle.links);
+                let last = flipper_ui::idle::idle_scroll_max(&lines, screen.get_links_h() as i32);
                 link_scroll = match event.key {
                     FlipperKey::Down => (link_scroll + 1).min(last),
                     _ => link_scroll.saturating_sub(1),
@@ -8554,7 +8556,7 @@ fn panel(
                         wl_fresh = true;
                     }
                     if slot == Some(4) {
-                        if let Some(pick) = port.pick(choice.selected) {
+                        if let Some(pick) = flipper_ui::usb_power::pick(&port, choice.selected) {
                             eprintln!("usb power      {pick:?}");
                             let (tx, rx) = std::sync::mpsc::channel();
                             let charging = charging.handle();
@@ -8618,7 +8620,7 @@ fn panel(
                                         eprintln!("modem          sim {}", card.other().name());
                                         m.switched();
                                         if let Some(dev) = m.physdev() {
-                                            flipper_ui::mm::reset(&dev);
+                                            flipper_ui::modem_manager::reset(&dev);
                                         }
                                         m.page = flipper_ui::modem::Page::Main;
                                         let trail =
@@ -8642,7 +8644,9 @@ fn panel(
                         }
                     } else if slot == Some(4) && d.act == DialogAct::ClearAirplane {
                         net.set_airplane(false);
-                        flipper_ui::mm::reset_all_after(flipper_ui::mm::RADIO_SETTLE);
+                        flipper_ui::modem_manager::reset_all_after(
+                            flipper_ui::modem_manager::RADIO_SETTLE,
+                        );
                         // menu.js proceeds to the action the dialog interrupted.
                         open_detail!(demo::Detail::Modem);
                         if let Some(detail::Live::Modem(m)) = live.as_ref() {
@@ -8672,7 +8676,7 @@ fn panel(
                             let of = queue.len();
                             let first = queue[0].name.clone();
                             let (tx, rx) = std::sync::mpsc::channel();
-                            let root = flipper_ui::bundle::root();
+                            let root = flipper_ui::app::root();
                             std::thread::spawn(move || {
                                 for (i, item) in queue.iter().enumerate() {
                                     let _ = tx.send(Step::Begin(item.name.clone(), i, of));
@@ -8739,7 +8743,7 @@ fn panel(
                                         eprintln!("apps           {} uninstalled", app.name);
                                         recents.close(&app.name);
                                         apps = flipper_ui::bundle::discover_all(
-                                            &flipper_ui::bundle::roots(),
+                                            &flipper_ui::app::roots(),
                                         );
                                         apps_dirty = true;
                                         // The Install tab marks what is already here,
@@ -8748,7 +8752,7 @@ fn panel(
                                         // no way offered to get it back.
                                         if let Shop::Open(offers) = &shop {
                                             mgr_offers =
-                                                offer_labels(offers, &flipper_ui::bundle::roots());
+                                                offer_labels(offers, &flipper_ui::app::roots());
                                         }
                                         mgr_info = None;
                                         mgr_selected =
@@ -8938,8 +8942,8 @@ fn panel(
                         (FlipperKey::Ok, Some(What::Radio)) => {
                             if let Some(detail::Live::Modem(m)) = live.as_ref() {
                                 if m.has_switch() {
-                                    let block = !flipper_ui::mm::m2_blocked();
-                                    match flipper_ui::mm::set_m2_blocked(block) {
+                                    let block = !flipper_ui::modem_manager::m2_blocked();
+                                    match flipper_ui::modem_manager::set_m2_blocked(block) {
                                         Ok(()) => {
                                             eprintln!(
                                                 "modem          radio {}",
@@ -8950,9 +8954,9 @@ fn panel(
                                                 (!block).then(|| m.physdev()).flatten()
                                             {
                                                 m.switched();
-                                                flipper_ui::mm::reset_after(
+                                                flipper_ui::modem_manager::reset_after(
                                                     &dev,
-                                                    flipper_ui::mm::RADIO_SETTLE,
+                                                    flipper_ui::modem_manager::RADIO_SETTLE,
                                                 );
                                             }
                                         }
@@ -9215,7 +9219,7 @@ fn panel(
                         _ => &[],
                     };
                     if let Some(offer) = offers.get(mgr_selected as usize) {
-                        let roots = flipper_ui::bundle::roots();
+                        let roots = flipper_ui::app::roots();
                         dialog = Some(if offer.present(&roots) {
                             // Nothing to ask, so it goes by itself like the others.
                             let lines = vec![offer.name.clone(), "is already installed".into()];
@@ -9339,7 +9343,7 @@ fn panel(
                             // is what earns a card. It stays in the stack until Close
                             // or Kill, the same as a tracked submenu.
                             recents.open(MANAGER_TITLE, flipper_ui::switcher::Kind::Screen);
-                            apps = flipper_ui::bundle::discover_all(&flipper_ui::bundle::roots());
+                            apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
                             apps_dirty = true;
                             mgr_install = false;
                             mgr_selected = 0;
@@ -9362,7 +9366,7 @@ fn panel(
                             // Read the folder again: a bundle copied onto the
                             // device between two visits belongs in this list.
                             let scan = Instant::now();
-                            apps = flipper_ui::bundle::discover_all(&flipper_ui::bundle::roots());
+                            apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
                             apps_dirty = true;
                             eprintln!(
                                 "apps           {} found in {:.1}ms",
@@ -9939,7 +9943,7 @@ fn panel(
             // over.
             #[cfg(feature = "wayland")]
             if net_now.portal && !was {
-                apps = flipper_ui::bundle::discover_all(&flipper_ui::bundle::roots());
+                apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
                 apps_dirty = true;
                 let browser = apps
                     .iter()

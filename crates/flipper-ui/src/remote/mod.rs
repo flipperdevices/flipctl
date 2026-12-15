@@ -564,7 +564,7 @@ fn serve(
 /// wide and a strip of frames at most, so anything larger is not one.
 fn app_icon(key: &str) -> Option<Vec<u8>> {
     const MOST: u64 = 64 * 1024;
-    let apps = crate::bundle::discover_all(&crate::bundle::roots());
+    let apps = crate::bundle::discover_all(&crate::app::roots());
     let path = apps.iter().find(|a| a.key == key)?.icon_path()?;
     (std::fs::metadata(&path).ok()?.len() <= MOST).then(|| std::fs::read(&path).ok())?
 }
@@ -572,7 +572,7 @@ fn app_icon(key: &str) -> Option<Vec<u8>> {
 fn apps_json() -> String {
     use crate::app::human_size;
 
-    let roots = crate::bundle::roots();
+    let roots = crate::app::roots();
     let installed = crate::bundle::discover_all(&roots);
     let mut out = String::from("{\"installed\":[");
     for (i, app) in installed.iter().enumerate() {
@@ -638,7 +638,7 @@ fn install_one(shared: &Arc<Shared>, path: &str) -> Result<String, String> {
         .iter()
         .find(|o| o.path == path)
         .ok_or_else(|| "the catalogue does not offer that".to_string())?;
-    let roots = crate::bundle::roots();
+    let roots = crate::app::roots();
     let installed = crate::bundle::discover_all(&roots);
 
     let mut queue = Vec::new();
@@ -651,7 +651,7 @@ fn install_one(shared: &Arc<Shared>, path: &str) -> Result<String, String> {
     }
     queue.push(offer.clone());
 
-    let root = crate::bundle::root();
+    let root = crate::app::root();
     for item in &queue {
         let mut failed = None;
         crate::catalogue::install(item, &root, |p| {
@@ -677,7 +677,7 @@ fn install_one(shared: &Arc<Shared>, path: &str) -> Result<String, String> {
 /// Refused for an app the image shipped, which `uninstall` decides, and for one
 /// that is running, which only the render loop knows.
 fn remove_one(shared: &Arc<Shared>, key: &str) -> Result<String, String> {
-    let roots = crate::bundle::roots();
+    let roots = crate::app::roots();
     let apps = crate::bundle::discover_all(&roots);
     let app = apps.iter().find(|a| a.key == key).ok_or_else(|| "no such app".to_string())?;
     let running = shared.running.lock().map(|r| r.contains(&app.name)).unwrap_or(false);
@@ -695,7 +695,7 @@ fn remove_one(shared: &Arc<Shared>, key: &str) -> Result<String, String> {
 /// told, and the launch itself is left to the loop, which is where the runtime
 /// check, the dependency question and the hosting live.
 fn run_one(shared: &Arc<Shared>, key: &str) -> Result<String, String> {
-    let apps = crate::bundle::discover_all(&crate::bundle::roots());
+    let apps = crate::bundle::discover_all(&crate::app::roots());
     let app = apps.iter().find(|a| a.key == key).ok_or_else(|| "no such app".to_string())?;
     if shared.running.lock().map(|r| r.contains(&app.name)).unwrap_or(false) {
         return Ok(format!("{} is already running", app.name));

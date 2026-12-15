@@ -198,7 +198,7 @@ fn as_root(args: &[&str]) -> Option<String> {
     let exe = exe.to_string_lossy();
     let mut all = vec![exe.as_ref(), "sim-sel"];
     all.extend_from_slice(args);
-    crate::boot::sudo(&all)
+    crate::cmd::sudo(&all)
 }
 
 /// Which card the modem is on, or `None` on a board without the selector.

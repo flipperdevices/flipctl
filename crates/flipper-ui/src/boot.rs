@@ -20,9 +20,9 @@
 //! until they have somewhere safe to be tested.
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
-use crate::sysinfo::output;
+use crate::cmd::{output, sudo, tool, which};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profile {
@@ -238,81 +238,6 @@ pub fn version_rank(version: &str) -> (u32, u32, u32) {
     (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0))
 }
 
-/// The PATH to run a tool with: root's, as this system declares it.
-///
-/// A tool resolves programs of its own -- boot-profile calls kexec, the size walk
-/// calls btrfs -- and those live in the sbin directories, which the unit's PATH
-/// leaves out. A child inherits ours, so a boot started from flipctl died with
-/// "kexec not installed (kexec-tools)" on a machine carrying /usr/sbin/kexec.
-///
-/// Read rather than written down: `ENV_SUPATH` in /etc/login.defs is where a system
-/// states what root's PATH is, so it stays right when the system changes and a list
-/// of directories here would not. None where nothing states one, which is the boot
-/// menu image: the launcher sets the PATH there and inheriting it is correct.
-///
-/// Read once. A system does not move its programs mid-session, and this is asked
-/// again for every tool that runs.
-fn tool_path() -> Option<&'static str> {
-    static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    PATH.get_or_init(|| env_supath(&std::fs::read_to_string("/etc/login.defs").ok()?)).as_deref()
-}
-
-/// `ENV_SUPATH` out of an /etc/login.defs, which states it as `ENV_SUPATH PATH=...`.
-fn env_supath(defs: &str) -> Option<String> {
-    defs.lines()
-        .map(str::trim)
-        .filter(|line| !line.starts_with('#'))
-        .filter_map(|line| line.strip_prefix("ENV_SUPATH"))
-        .filter_map(|value| value.trim().strip_prefix("PATH="))
-        .map(str::to_string)
-        .next()
-}
-
-/// One of the profile tools, ready to run.
-///
-/// Through sudo, unless we are already root. That is not an optimisation: the boot
-/// menu image is an initramfs whose only user is root and which carries no sudo at
-/// all, so going through it there fails every call with ENOENT. The failure is
-/// silent by design here -- a tool that cannot answer means "unknown" -- so the
-/// symptom was an empty profile list on a machine full of profiles.
-pub(crate) fn tool(args: &[&str]) -> Command {
-    // By absolute path where we can find one, so it does not matter what PATH the
-    // program was started with.
-    let program = which(args[0]).unwrap_or_else(|| args[0].into());
-    let mut cmd = if unsafe { libc::geteuid() } == 0 {
-        let mut cmd = Command::new(program);
-        cmd.args(&args[1..]);
-        cmd
-    } else {
-        let mut cmd = Command::new("sudo");
-        cmd.arg(program);
-        cmd.args(&args[1..]);
-        cmd
-    };
-    // Without a login.defs, as in recovery, the tools still call each other by name
-    // and live in the admin directories the unit's PATH leaves out.
-    match tool_path() {
-        Some(path) => cmd.env("PATH", path),
-        None => cmd.env("PATH", admin_path()),
-    };
-    cmd
-}
-
-/// The inherited PATH with the admin directories `which` also looks in.
-fn admin_path() -> std::ffi::OsString {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::join_paths(std::env::split_paths(&path).chain(ADMIN.map(std::path::PathBuf::from)))
-        .unwrap_or(path)
-}
-
-pub(crate) fn sudo(args: &[&str]) -> Option<String> {
-    let out = tool(args).stderr(Stdio::null()).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8(out.stdout).ok()
-}
-
 /// Whether this machine has a boot menu at all.
 ///
 /// `list-profiles` is the Flipper's own helper; a machine without it has no btrfs
@@ -332,23 +257,6 @@ pub fn available() -> bool {
     static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *FOUND.get_or_init(|| which("list-profiles").is_some())
 }
-
-/// Where a tool of ours is, or None.
-///
-/// PATH plus the administration directories, and the answer is a path rather than a
-/// yes: whatever finds a tool has to be what runs it, or the two disagree. They did.
-/// `available()` looked in the sbin directories while the invocation was a bare name
-/// resolved through the child's PATH, which on Debian includes /usr/local/sbin and
-/// under BusyBox init does not -- so the boot menu image found the tools, ran none of
-/// them, and drew an empty list with nothing to say about it.
-pub(crate) fn which(name: &str) -> Option<std::path::PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let admin = ADMIN.map(std::path::PathBuf::from);
-    std::env::split_paths(&path).chain(admin).map(|dir| dir.join(name)).find(|p| p.is_file())
-}
-
-/// Where the profile tools are installed, whatever PATH flipctl was started with.
-const ADMIN: [&str; 3] = ["/usr/local/sbin", "/usr/sbin", "/sbin"];
 
 /// The partition type every filesystem of ours carries: the Discoverable Partitions
 /// Spec's Linux root for arm64.
@@ -2354,32 +2262,6 @@ pub fn size_parts(s: &str) -> (String, String) {
         (s.to_string(), String::new())
     } else {
         (num.to_string(), unit.trim().to_string())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::env_supath;
-
-    /// Both samples are real files: Debian trixie on the device, and the Arch host.
-    /// The separator is a tab in both, and the value carries the PATH= prefix.
-    #[test]
-    fn reads_root_path_as_a_system_states_it() {
-        let debian =
-            "ENV_SUPATH\tPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n\
-                      ENV_PATH\tPATH=/usr/local/bin:/usr/bin:/bin\n";
-        assert_eq!(
-            env_supath(debian).as_deref(),
-            Some("/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-        );
-
-        let arch = "# comments and blank lines\n\nENV_SUPATH\tPATH=/usr/local/sbin:/usr/local/bin:/usr/bin\n";
-        assert_eq!(env_supath(arch).as_deref(), Some("/usr/local/sbin:/usr/local/bin:/usr/bin"));
-
-        // A commented-out declaration states nothing, and neither does ENV_PATH: the
-        // user's own PATH is not the one a tool of ours runs with.
-        assert_eq!(env_supath("#ENV_SUPATH\tPATH=/nope\n"), None);
-        assert_eq!(env_supath("ENV_PATH\tPATH=/usr/bin\n"), None);
     }
 }
 

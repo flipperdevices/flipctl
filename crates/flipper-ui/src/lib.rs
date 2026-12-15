@@ -12,6 +12,7 @@ pub mod bundle;
 pub mod catalogue;
 pub mod charging;
 pub mod claim;
+pub mod cmd;
 pub mod component;
 pub mod dropdown;
 #[cfg(feature = "device")]
@@ -22,7 +23,9 @@ pub mod font;
 pub mod gpu;
 #[cfg(feature = "device")]
 pub mod haptic;
+pub mod idle;
 pub mod ipc;
+pub(crate) mod json;
 pub mod key;
 pub mod keyboard;
 #[cfg(feature = "device")]
@@ -31,8 +34,8 @@ pub mod layout;
 pub mod leds;
 pub mod log;
 pub mod mascot;
-pub mod mm;
 pub mod modem;
+pub mod modem_manager;
 pub mod net;
 pub mod net_leds;
 pub mod netlink;
@@ -46,6 +49,7 @@ pub mod profile_update;
 #[cfg(feature = "remote")]
 pub mod remote;
 pub mod route_watch;
+pub mod rundir;
 pub mod scale;
 pub mod screen_rec;
 pub mod script;
@@ -63,6 +67,7 @@ pub mod system;
 pub mod tui;
 pub mod update;
 pub mod usb_pd;
+pub mod usb_power;
 pub mod watch;
 pub mod wifi;
 #[cfg(feature = "wayland")]

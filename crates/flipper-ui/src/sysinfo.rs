@@ -9,23 +9,9 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
-/// Run a command and return stdout, or None if it could not be run or failed.
-///
-/// Every failure means the same thing to a detail screen: the field is unknown and
-/// shows as `--`. There is nothing useful to distinguish a missing binary from a
-/// refused D-Bus call here.
-///
-/// Shared with the modules that ask the system the same way: the radios and the boot
-/// menu's store discovery. It lived in three files before, identically.
-pub(crate) fn output(args: &[&str]) -> Option<String> {
-    let out = Command::new(args[0]).args(&args[1..]).stderr(Stdio::null()).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8(out.stdout).ok()
-}
+use crate::cmd::output;
 
 fn read_i64(path: impl AsRef<Path>) -> Option<i64> {
     fs::read_to_string(path).ok()?.trim().parse().ok()
@@ -140,6 +126,126 @@ pub fn format_ipv6(groups: &[u16; 8]) -> String {
     let head: Vec<String> = groups[..best.0].iter().map(|g| format!("{g:x}")).collect();
     let tail: Vec<String> = groups[best.0 + best.1..].iter().map(|g| format!("{g:x}")).collect();
     format!("{}::{}", head.join(":"), tail.join(":"))
+}
+
+/// Every IPv6 address per interface, from procfs. The address arrives as 32 hex
+/// digits with no separators.
+///
+/// Sorted, because procfs promises no order and a list that reshuffled itself between
+/// reads would flicker at the three-second cadence. Link-local last, so the address
+/// worth reading leads.
+pub(crate) fn ipv6_by_interface() -> std::collections::HashMap<String, Vec<String>> {
+    let mut map: std::collections::HashMap<String, Vec<String>> = Default::default();
+    for (iface, addr) in ipv6_list() {
+        map.entry(iface).or_default().push(addr);
+    }
+    for addrs in map.values_mut() {
+        addrs.sort_by_key(|a| (a.starts_with("fe80:"), a.clone()));
+    }
+    map
+}
+
+/// Every IPv6 address but loopback's, as (interface, address).
+///
+/// Written out in shortest form by `sysinfo::format_ipv6`, which is the same
+/// RFC 5952 collapse this used to carry its own copy of.
+fn ipv6_list() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let Some(text) = read_str("/proc/net/if_inet6") else {
+        return out;
+    };
+    for line in text.lines() {
+        let mut fields = line.split_whitespace();
+        let Some(hex) = fields.next() else { continue };
+        let Some(iface) = fields.nth(4) else { continue };
+        if iface == "lo" || hex.len() != 32 {
+            continue;
+        }
+        let mut groups = [0u16; 8];
+        for (i, g) in groups.iter_mut().enumerate() {
+            *g = u16::from_str_radix(&hex[i * 4..i * 4 + 4], 16).unwrap_or(0);
+        }
+        out.push((iface.to_string(), format_ipv6(&groups)));
+    }
+    out
+}
+
+/// Every IPv6 address on one interface.
+pub fn ipv6_all(want: &str) -> Vec<String> {
+    ipv6_list().into_iter().filter(|(iface, _)| iface == want).map(|(_, addr)| addr).collect()
+}
+
+/// Every IPv4 address on one interface, via `getifaddrs`.
+pub fn ipv4_all(want: &str) -> Vec<String> {
+    ipv4_by_interface().remove(want).unwrap_or_default()
+}
+
+/// Every IPv4 address on the machine, by interface, from one `getifaddrs` walk.
+pub(crate) fn ipv4_by_interface() -> std::collections::HashMap<String, Vec<String>> {
+    use std::ffi::CStr;
+
+    let mut found: std::collections::HashMap<String, Vec<String>> = Default::default();
+    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs allocates the list and we free it below on every path.
+    if unsafe { libc::getifaddrs(&mut head) } != 0 {
+        return found;
+    }
+    let mut cur = head;
+    while !cur.is_null() {
+        // SAFETY: cur is non-null and getifaddrs guarantees the field layout.
+        let entry = unsafe { &*cur };
+        if !entry.ifa_name.is_null() && !entry.ifa_addr.is_null() {
+            // SAFETY: ifa_name is a NUL-terminated C string.
+            let name = unsafe { CStr::from_ptr(entry.ifa_name) }.to_string_lossy();
+            // SAFETY: sa_family is the first field of every sockaddr variant.
+            let family = unsafe { (*entry.ifa_addr).sa_family };
+            if i32::from(family) == libc::AF_INET {
+                // SAFETY: family says this is a sockaddr_in.
+                let sin = unsafe { &*(entry.ifa_addr as *const libc::sockaddr_in) };
+                // s_addr already holds the address in network order, so read the
+                // bytes as they sit in memory. to_be_bytes() would reverse them on
+                // a little-endian host and turn 192.168.1.241 into 241.1.168.192.
+                let octets = sin.sin_addr.s_addr.to_ne_bytes();
+                found
+                    .entry(name.to_string())
+                    .or_default()
+                    .push(format!("{}.{}.{}.{}", octets[0], octets[1], octets[2], octets[3]));
+            }
+        }
+        cur = entry.ifa_next;
+    }
+    // SAFETY: head came from getifaddrs and is freed exactly once.
+    unsafe { libc::freeifaddrs(head) };
+    found
+}
+
+/// The running profile: the subvolume `/` is mounted from, named the way the boot menu
+/// names it.
+///
+/// From the mount, not from `rootflags=subvol=` on the kernel command line. A pivot
+/// replaces the root without restarting the kernel -- systemd's soft-reboot, which is how
+/// `boot-profile` enters a profile whose kernel and device tree are already running -- so
+/// the command line still names the profile we came *from*, and the idle screen said
+/// Desktop while the clone was running.
+///
+/// Field 4 of a `/proc/self/mountinfo` line is the directory within the filesystem that
+/// this mount was made from, which for a btrfs subvolume root is `/@<profile>`. A plain
+/// file read, so this stays out of the business of shelling out to `findmnt`.
+///
+/// Through `boot::display_name` rather than by trimming the `@` here: a profile has one
+/// name on this machine, and the idle screen showing `Desktop__Desktop-clone__` where
+/// the menu shows `[Desktop clone]` makes the same profile look like two.
+pub fn booted_profile() -> String {
+    read_str("/proc/self/mountinfo")
+        .unwrap_or_default()
+        .lines()
+        .find_map(|line| {
+            let mut field = line.split_whitespace();
+            let root = field.nth(3)?;
+            (field.next()? == "/").then_some(root)
+        })
+        .map(|root| crate::boot::display_name(root.trim_start_matches('/')))
+        .unwrap_or_default()
 }
 
 // ── Disk ───────────────────────────────────────────────────────────────────
@@ -587,8 +693,8 @@ pub fn ethernet() -> Vec<Iface> {
         // Addresses from the kernel rather than from NM: they are the same addresses,
         // they cost nothing to read, and an unmanaged interface has them either way,
         // which is the normal state for the USB gadget.
-        let ipv4 = crate::status::ipv4_all(name);
-        let ipv6 = crate::status::ipv6_all(name);
+        let ipv4 = ipv4_all(name);
+        let ipv6 = ipv6_all(name);
         let (method, gateway, dns) = facts.get(name).cloned().unwrap_or_default();
         out.push(Iface {
             connected,
@@ -756,13 +862,13 @@ pub struct Source {
 /// them now. It takes root and a subprocess, so it is not part of [`system`]: read it
 /// once per look, not every poll. Empty without one, or without the tool to read it.
 pub fn install() -> Install {
-    crate::boot::sudo(&["flipmeta", "get"]).map(|json| parse_metadata(&json)).unwrap_or_default()
+    crate::cmd::sudo(&["flipmeta", "get"]).map(|json| parse_metadata(&json)).unwrap_or_default()
 }
 
 /// The whole metadata document: `install` as the installer wrote it, and `updates`,
 /// a record per part flipctl has written since.
 pub fn parse_metadata(text: &str) -> Install {
-    use crate::update::json;
+    use crate::json;
     let mut install = json::object(text, "install").map(parse_install).unwrap_or_default();
     if let Some(updates) = json::object(text, "updates") {
         install.updates = PARTS
@@ -776,7 +882,7 @@ pub fn parse_metadata(text: &str) -> Install {
 /// One build record: `{build, sourcestamps}` off the build server, or a version of
 /// the update directory, `{channel, version, url, sha256}`.
 fn read_record(name: &str, record: &str) -> Installed {
-    use crate::update::json;
+    use crate::json;
     let build = json::object(record, "build").unwrap_or("");
     let field = |record: &str, key: &str| json::string(record, key).unwrap_or_default();
     Installed {
@@ -800,7 +906,7 @@ fn read_record(name: &str, record: &str) -> Installed {
 /// `flipmeta get install`: `bundle` for a bundle install, `components` for a custom
 /// one, each holding the `build` and `sourcestamps` records of its manifest.
 pub fn parse_install(text: &str) -> Install {
-    use crate::update::json;
+    use crate::json;
     let bundle = json::object(text, "bundle").map(|b| Installed {
         name: json::string(b, "channel").unwrap_or_default(),
         // The bundle's channel is its name here, not an update's channel.
@@ -859,7 +965,7 @@ pub fn system() -> System {
                 }
             })
             .unwrap_or_default(),
-        profile: crate::status::booted_profile(),
+        profile: booted_profile(),
         build: os_release_value(&release, "BUILD_ID").unwrap_or_default(),
         installed: birth("/").map(date).unwrap_or_default(),
         kernel: read_str("/proc/sys/kernel/osrelease").unwrap_or_default(),
@@ -1469,7 +1575,7 @@ pub fn sd_switch_of(status: &[u8; 64]) -> SdSwitch {
 /// command, so it is read once per card, not every poll. Empty when it cannot be.
 pub fn sd_switch() -> SdSwitch {
     let Ok(exe) = std::env::current_exe() else { return SdSwitch::default() };
-    crate::boot::sudo(&[&exe.to_string_lossy(), "sd-modes"])
+    crate::cmd::sudo(&[&exe.to_string_lossy(), "sd-modes"])
         .map(|out| SdSwitch::from_text(&out))
         .unwrap_or_default()
 }

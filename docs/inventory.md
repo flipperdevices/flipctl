@@ -683,7 +683,7 @@ the docs repository). This is where it parts from `modem5g.js`.
 - **ModemManager over D-Bus, no processes.** The prototype's page ran `mmcli`
   three times and `qmicli` once per refresh. `qmicli` never worked on a device:
   `qmi-proxy` accepts only root, so cell ID, TAC, PCI, EARFCN, band, RSRP, RSRQ and
-  SINR were always empty. `mm.rs` holds one system-bus connection (zbus), reads every
+  SINR were always empty. `modem_manager.rs` holds one system-bus connection (zbus), reads every
   modem with `GetManagedObjects` and reads again when ModemManager signals a change.
   The status bar's own `mmcli` thread, every 5 s, went with it.
 - **One `5G Modem` entry per modem**, with the port name (`M.2`, `USB-A`, `USB-C2`,

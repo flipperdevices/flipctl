@@ -19,7 +19,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::netlink::{Socket, Stop, Stopper, Wake};
-use crate::popup::Choice;
 
 const TYPEC: &str = "/sys/class/typec";
 /// Where the capability sets live, by the names `select_usb_power_delivery` lists.
@@ -112,35 +111,9 @@ impl Port {
     pub fn powering(&self) -> bool {
         self.role == Role::Source && self.partner.is_some()
     }
-
-    /// Charging the Flipper, then giving power with each set.
-    pub fn choice(&self) -> Choice {
-        let sets = &self.sets;
-        Choice {
-            title: "USB-C1 power".into(),
-            options: std::iter::once("Charge the Flipper".into())
-                .chain(sets.iter().map(|s| format!("Power out {}", s.label())))
-                .collect(),
-            notes: std::iter::once(String::new())
-                .chain(sets.iter().map(|s| s.mode().into()))
-                .collect(),
-            hints: std::iter::once(Vec::new())
-                .chain(sets.iter().map(|s| s.hint().into_iter().map(String::from).collect()))
-                .collect(),
-            selected: if self.powering() { 1 + self.selected } else { 0 },
-        }
-    }
-
-    /// What option `at` of `choice()` asks for.
-    pub fn pick(&self, at: usize) -> Option<Pick> {
-        match at {
-            0 => Some(Pick::Charge),
-            _ => self.sets.get(at - 1).map(|s| Pick::Out(s.name.clone())),
-        }
-    }
 }
 
-/// An answer to `Port::choice`.
+/// An answer to `usb_power::choice`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
     Charge,
@@ -583,34 +556,6 @@ mod tests {
         // And one that never spoke PD, which only ever sees 5V anyway.
         put(&partner.join("supports_usb_power_delivery"), "no");
         assert!(!read_at(&port, &partner, &sets).unwrap().worth_asking());
-    }
-
-    /// Charging comes first, and the selector starts on what the port is doing.
-    #[test]
-    fn the_choice_is_charging_or_a_set() {
-        let root = scratch("choice");
-        let (port, partner, sets) = flipper(&root, "source [sink]");
-        let read = read_at(&port, &partner, &sets).unwrap();
-        let c = read.choice();
-        assert_eq!(
-            c.options,
-            [
-                "Charge the Flipper",
-                "Power out 5V 3A (15W)",
-                "Power out 5-20V (18W)",
-                "Power out 5-20V (27W)"
-            ]
-        );
-        assert_eq!(c.notes, ["", "Compatibility", "Normal", "Burst only"]);
-        assert_eq!(c.hints[3], ["CAUTION: the device will overheat quickly"]);
-        assert_eq!(c.selected, 0);
-        assert_eq!(read.pick(0), Some(Pick::Charge));
-        assert_eq!(read.pick(2), Some(Pick::Out("pd1".into())));
-        assert_eq!(read.pick(4), None);
-
-        put(&partner.join("supports_usb_power_delivery"), "yes");
-        put(&port.join("power_role"), "[source] sink");
-        assert_eq!(read_at(&port, &partner, &sets).unwrap().choice().selected, 1);
     }
 
     #[test]

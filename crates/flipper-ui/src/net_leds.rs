@@ -495,7 +495,7 @@ fn port(iface: &str) -> State {
         .is_ok_and(|c| c.trim() == "1");
     if !carrier {
         State::Dark
-    } else if crate::status::ipv4_all(iface).iter().any(|a| !a.starts_with("169.254.")) {
+    } else if crate::sysinfo::ipv4_all(iface).iter().any(|a| !a.starts_with("169.254.")) {
         State::Ip
     } else {
         State::Link

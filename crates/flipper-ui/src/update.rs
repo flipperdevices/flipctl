@@ -13,7 +13,7 @@
 //!
 //! The images are the update directory's, the CDN the installer itself reads: every
 //! version of every channel lists an `installer` file per board, with its sha256
-//! ([`crate::component::installers`]). Unlocked by PTT, the build server's own `dev`
+//! ([`installers`]). Unlocked by PTT, the build server's own `dev`
 //! builds are offered beside them, as [`BUILDS`], for a developer who wants one that
 //! has not been published:
 //!
@@ -26,8 +26,9 @@ use std::path::{Path, PathBuf};
 
 pub use crate::fetch::{megabytes, Progress};
 
-/// Where the build server publishes its artefacts.
-pub const SERVER: &str = "https://dl-linux-images.flipp.dev";
+use crate::component::SERVER;
+use crate::json;
+
 /// The builder whose output carries the installer.
 pub const BUILDER: &str = "falcon-installer";
 /// The one file out of a build that this boots.
@@ -98,11 +99,49 @@ pub fn catalogue() -> Result<Vec<Image>, String> {
     if directory.is_empty() {
         return Err("the update server did not answer".into());
     }
-    let images = crate::component::installers(&directory);
+    let images = installers(&directory);
     if images.is_empty() {
         return Err("the update server offers no installer".into());
     }
     Ok(images)
+}
+
+/// Every installer image the directory offers this board: channel by channel in the
+/// installer's order, each channel's versions newest first. The directory gives no
+/// size, so `bytes` is 0 and a download's progress has no denominator.
+pub fn installers(directory: &str) -> Vec<Image> {
+    let mut channels: Vec<(String, &str)> = json::records(directory, "channels")
+        .into_iter()
+        .filter_map(|c| Some((json::string(c, "id")?, c)))
+        .collect();
+    channels.sort_by(|a, b| crate::component::channel_order(&a.0, &b.0));
+    let mut out = Vec::new();
+    for (id, channel) in channels {
+        let mut versions = json::records(channel, "versions");
+        versions.sort_by_key(|v| std::cmp::Reverse(json::number(v, "timestamp").unwrap_or(0)));
+        for version in versions {
+            let Some(file) = json::records(version, "files").into_iter().find(|f| {
+                json::string(f, "type").as_deref() == Some("installer")
+                    && json::string(f, "target").as_deref() == Some(crate::component::BOARD)
+            }) else {
+                continue;
+            };
+            let (Some(name), Some(url)) =
+                (json::string(version, "version"), json::string(file, "url"))
+            else {
+                continue;
+            };
+            out.push(Image {
+                version: name,
+                url,
+                bytes: 0,
+                sha256: json::string(file, "sha256").unwrap_or_default(),
+                revision: String::new(),
+                channel: id.clone(),
+            });
+        }
+    }
+    out
 }
 
 /// How many build server builds to read. Each needs a GET of its own to learn its
@@ -228,135 +267,6 @@ pub fn claim() -> Result<Claim, String> {
 /// Whether an update is running, from either side.
 pub fn running() -> bool {
     RUNNING.load(std::sync::atomic::Ordering::Acquire)
-}
-
-/// Enough JSON to read these manifests, and no more.
-///
-/// Both shapes are an array of flat objects: `directories` is `{name, mtime}`,
-/// `files` is `{path, size, sha256, mtime}`, `sourcestamps` is `{codebase, branch,
-/// revision, ...}`. This finds an array by its key, cuts it into the objects inside
-/// it, and reads a string or a number out of one by name. The installer's record in
-/// the metadata partition is the same `build` and `sourcestamps` records one object
-/// deeper, which is what `object` is for.
-///
-/// It is not a JSON parser and must not be asked to be one: no nested objects inside
-/// a record, no arrays of arrays, no numbers that are not integers. What it does do
-/// is respect strings, because that is where a scan that counts brackets goes wrong
-/// -- a `}` inside a value is not the end of anything, and these manifests carry URLs
-/// and paths full of punctuation.
-pub(crate) mod json {
-    /// Walk `text` from `at`, returning the index just past the value that starts
-    /// there, with `open`/`close` the brackets it is delimited by.
-    fn span_end(text: &str, at: usize, open: u8, close: u8) -> Option<usize> {
-        let bytes = text.as_bytes();
-        let mut depth = 0usize;
-        let mut in_string = false;
-        let mut escaped = false;
-        for (i, b) in bytes.iter().enumerate().skip(at) {
-            if in_string {
-                if escaped {
-                    escaped = false;
-                } else if *b == b'\\' {
-                    escaped = true;
-                } else if *b == b'"' {
-                    in_string = false;
-                }
-                continue;
-            }
-            match *b {
-                b'"' => in_string = true,
-                b if b == open => depth += 1,
-                b if b == close => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Some(i + 1);
-                    }
-                }
-                _ => {}
-            }
-        }
-        None
-    }
-
-    /// Where `"key"` is used as a key, rather than appearing inside some value.
-    ///
-    /// A key is a string followed by a colon, which is what separates
-    /// `"branch": "dev"` from a revision that happens to contain the word.
-    fn key_at(text: &str, key: &str) -> Option<usize> {
-        let needle = format!("\"{key}\"");
-        let mut from = 0usize;
-        while let Some(rel) = text[from..].find(&needle) {
-            let at = from + rel;
-            let after = at + needle.len();
-            if text[after..].trim_start().starts_with(':') {
-                return Some(after + text[after..].find(':')? + 1);
-            }
-            from = at + needle.len();
-        }
-        None
-    }
-
-    /// The object called `key`, as its own `{...}` text.
-    pub fn object<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-        let after = key_at(text, key)?;
-        let open = after + text[after..].find(|c: char| !c.is_whitespace())?;
-        if !text[open..].starts_with('{') {
-            return None;
-        }
-        Some(&text[open..span_end(text, open, b'{', b'}')?])
-    }
-
-    /// The objects inside the array called `key`, each as its own `{...}` text.
-    pub fn records<'a>(text: &'a str, key: &str) -> Vec<&'a str> {
-        let Some(after) = key_at(text, key) else { return Vec::new() };
-        let Some(open) = text[after..].find('[').map(|i| after + i) else { return Vec::new() };
-        let Some(end) = span_end(text, open, b'[', b']') else { return Vec::new() };
-        let inner = &text[open + 1..end - 1];
-
-        let mut out = Vec::new();
-        let mut at = 0usize;
-        while let Some(rel) = inner[at..].find('{') {
-            let start = at + rel;
-            let Some(stop) = span_end(inner, start, b'{', b'}') else { break };
-            out.push(&inner[start..stop]);
-            at = stop;
-        }
-        out
-    }
-
-    /// A string value by name, with the escapes JSON allows in these files undone.
-    pub fn string(record: &str, key: &str) -> Option<String> {
-        let after = key_at(record, key)?;
-        let rest = record[after..].trim_start();
-        let rest = rest.strip_prefix('"')?;
-        let mut out = String::new();
-        let mut escaped = false;
-        for c in rest.chars() {
-            if escaped {
-                out.push(match c {
-                    'n' => '\n',
-                    't' => '\t',
-                    other => other,
-                });
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                return Some(out);
-            } else {
-                out.push(c);
-            }
-        }
-        None
-    }
-
-    /// A whole number by name.
-    pub fn number(record: &str, key: &str) -> Option<u64> {
-        let after = key_at(record, key)?;
-        let rest = record[after..].trim_start();
-        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        digits.parse().ok()
-    }
 }
 
 #[cfg(test)]
@@ -513,5 +423,37 @@ mod tests {
     fn sizes_read_in_megabytes() {
         assert_eq!(megabytes(41_772_544), "40MB");
         assert_eq!(megabytes(0), "0MB");
+    }
+
+    /// Each channel's installer for this board, in the installer's channel order and
+    /// newest first; another board's, and a version without one, are not offered.
+    #[test]
+    fn the_installers_are_the_boards_own() {
+        let file = |kind: &str, target: &str, n: &str| {
+            format!(
+                r#"{{"url":"https://cdn/{n}/{target}/installer-falcon.itb","sha256":"s{n}","type":"{kind}","target":"{target}"}}"#
+            )
+        };
+        let directory = format!(
+            r#"{{"channels":[
+ {{"id":"nightly","versions":[{{"version":"20261209","timestamp":20,"files":[{}]}},{{"version":"20261210","timestamp":30,"files":[{},{}]}}]}},
+ {{"id":"release","versions":[{{"version":"0.1.0","timestamp":10,"files":[{}]}},{{"version":"bare","timestamp":40,"files":[{}]}}]}}]}}"#,
+            file("installer", "flipper-one", "a"),
+            file("installer", "evb", "b"),
+            file("installer", "flipper-one", "c"),
+            file("installer", "flipper-one", "d"),
+            file("recovery", "flipper-one", "e"),
+        );
+        let got: Vec<(String, String, String)> =
+            installers(&directory).into_iter().map(|i| (i.channel, i.version, i.sha256)).collect();
+        let want = [
+            ("release", "0.1.0", "sd"),
+            ("nightly", "20261210", "sc"),
+            ("nightly", "20261209", "sa"),
+        ];
+        let want: Vec<(String, String, String)> =
+            want.iter().map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())).collect();
+        assert_eq!(got, want);
+        assert!(installers("").is_empty());
     }
 }

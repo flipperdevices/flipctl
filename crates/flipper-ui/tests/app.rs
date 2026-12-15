@@ -151,14 +151,11 @@ fn stock_and_bogus_files_are_skipped_once() {
 
     let apps = bundle::discover(&root);
     assert_eq!(apps.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Good"]);
-    assert_eq!(bundle::read(&root.join("Stock.AppImage"), &[]), Err(bundle::Skip::NotOurs));
-    assert_eq!(
-        bundle::read(&root.join("not-really.AppImage"), &[]),
-        Err(bundle::Skip::NotAppImage)
-    );
+    assert_eq!(bundle::read(&root.join("Stock.AppImage"), &[]), Err(app::Skip::NotOurs));
+    assert_eq!(bundle::read(&root.join("not-really.AppImage"), &[]), Err(app::Skip::NotAppImage));
     assert!(matches!(
         bundle::read(&root.join("missing.AppImage"), &[]),
-        Err(bundle::Skip::Unreadable(_))
+        Err(app::Skip::Unreadable(_))
     ));
 }
 
@@ -262,7 +259,7 @@ fn a_script_carries_its_icon_in_its_block() {
     let apps = bundle::discover(&root);
     let sniff = apps.iter().find(|a| a.name == "Sniff").expect("listed");
     let icon = sniff.icon_path().expect("an icon");
-    assert!(icon.starts_with(bundle::cache_dir(&sniff.key)), "{}", icon.display());
+    assert!(icon.starts_with(app::cache_dir(&sniff.key)), "{}", icon.display());
     assert_eq!(std::fs::read(&icon).unwrap(), png);
     let text = apps.iter().find(|a| a.name == "Text").expect("still listed");
     assert_eq!(text.icon_path(), None, "\"hello\" is not a PNG");

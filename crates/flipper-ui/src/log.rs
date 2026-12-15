@@ -29,7 +29,7 @@ use std::sync::{Mutex, OnceLock};
 ///
 /// The node is root-only, and flipctl runs as `user`, so opening it directly is exactly the
 /// case that used to end here in silence. sudo is how everything else privileged in this
-/// crate gets done -- `boot::tool` puts every profile tool behind it -- so the log does the
+/// crate gets done -- `cmd::tool` puts every profile tool behind it -- so the log does the
 /// same rather than asking for the node's permissions to be changed for it.
 ///
 /// One child for the life of the program, not one per line: `cat` writes each read straight

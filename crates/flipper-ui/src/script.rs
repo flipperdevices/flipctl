@@ -31,8 +31,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Mutex;
 
-use crate::app::{self, AppEntry};
-use crate::bundle::Skip;
+use crate::app::{self, AppEntry, Skip};
 
 /// How a comment starts in the languages a script is likely to be written in.
 ///
@@ -109,7 +108,7 @@ fn unpack_icon(app: &mut AppEntry) {
         crate::logline!("scripts        {}: the embedded icon is not a PNG", app.key);
         return;
     };
-    let file = crate::bundle::cache_dir(&app.key).join("icon.png");
+    let file = app::cache_dir(&app.key).join("icon.png");
     if !app::keep_icon(&file, &bytes) {
         return;
     }

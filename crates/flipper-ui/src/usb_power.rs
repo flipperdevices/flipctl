@@ -1,0 +1,85 @@
+//! What the USB-C power popup asks: charge the Flipper, or power the partner with
+//! one of the port's capability sets.
+
+use crate::popup::Choice;
+use crate::usb_pd::{Pick, Port};
+
+/// Charging the Flipper, then giving power with each set.
+pub fn choice(port: &Port) -> Choice {
+    let sets = &port.sets;
+    Choice {
+        title: "USB-C1 power".into(),
+        options: std::iter::once("Charge the Flipper".into())
+            .chain(sets.iter().map(|s| format!("Power out {}", s.label())))
+            .collect(),
+        notes: std::iter::once(String::new()).chain(sets.iter().map(|s| s.mode().into())).collect(),
+        hints: std::iter::once(Vec::new())
+            .chain(sets.iter().map(|s| s.hint().into_iter().map(String::from).collect()))
+            .collect(),
+        selected: if port.powering() { 1 + port.selected } else { 0 },
+    }
+}
+
+/// What option `at` of `choice()` asks for.
+pub fn pick(port: &Port, at: usize) -> Option<Pick> {
+    match at {
+        0 => Some(Pick::Charge),
+        _ => port.sets.get(at - 1).map(|s| Pick::Out(s.name.clone())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::usb_pd::{Partner, Pdo, Role, Set};
+
+    /// The Flipper's three sets, as its device tree gives them.
+    fn port(role: Role, partner: Option<Partner>) -> Port {
+        let set = |name: &str, pdos: &[(u32, u32)]| Set {
+            name: name.into(),
+            pdos: pdos.iter().map(|&(mv, ma)| Pdo { mv, ma }).collect(),
+        };
+        Port {
+            path: "port0".into(),
+            sets: vec![
+                set("pd0", &[(5000, 3000)]),
+                set(
+                    "pd1",
+                    &[(5000, 3000), (9000, 2000), (12000, 1500), (15000, 1100), (20000, 750)],
+                ),
+                set(
+                    "pd2",
+                    &[(5000, 3000), (9000, 3000), (12000, 2250), (15000, 1800), (20000, 1350)],
+                ),
+            ],
+            selected: 0,
+            role,
+            partner,
+        }
+    }
+
+    /// Charging comes first, and the selector starts on what the port is doing.
+    #[test]
+    fn the_choice_is_charging_or_a_set() {
+        let read = port(Role::Sink, None);
+        let c = choice(&read);
+        assert_eq!(
+            c.options,
+            [
+                "Charge the Flipper",
+                "Power out 5V 3A (15W)",
+                "Power out 5-20V (18W)",
+                "Power out 5-20V (27W)"
+            ]
+        );
+        assert_eq!(c.notes, ["", "Compatibility", "Normal", "Burst only"]);
+        assert_eq!(c.hints[3], ["CAUTION: the device will overheat quickly"]);
+        assert_eq!(c.selected, 0);
+        assert_eq!(pick(&read, 0), Some(Pick::Charge));
+        assert_eq!(pick(&read, 2), Some(Pick::Out("pd1".into())));
+        assert_eq!(pick(&read, 4), None);
+
+        let powering = port(Role::Source, Some(Partner { pd: true }));
+        assert_eq!(choice(&powering).selected, 1);
+    }
+}

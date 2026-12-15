@@ -712,7 +712,7 @@ impl Session {
             // its program when this is set and hands the file to flipctl when not.
             .env("FLIPCTL_HOSTED", "1")
             // The runtime dir above is the app's own, so flipctl's socket is named here
-            .env("FLIPCTL_SOCKET", crate::ipc::socket_path())
+            .env("FLIPCTL_SOCKET", crate::rundir::socket_path())
             .env_remove("SWAYSOCK")
             .env_remove("WAYLAND_SOCKET")
             .stdin(Stdio::null());
@@ -1233,7 +1233,7 @@ pub(crate) fn memfd(name: &str, bytes: &[u8]) -> io::Result<OwnedFd> {
     Ok(fd)
 }
 
-use crate::ipc::runtime_dir;
+use crate::rundir::runtime_dir;
 
 /// An empty 0700 directory under the user's runtime dir, for one app's socket.
 pub(crate) fn private_runtime_dir() -> io::Result<PathBuf> {

@@ -292,7 +292,7 @@ pub fn rollback(tx: &Sender<Step>) {
 fn run(args: &[&str], done: Option<String>, tx: &Sender<Step>) {
     let mut profile = String::new();
     let mut results = Vec::new();
-    let result = crate::app::run_logged(&mut command(args), &mut |line: String| {
+    let result = crate::cmd::run_logged(&mut command(args), &mut |line: String| {
         if let Some((pct, step)) = parse_progress(&line) {
             let step = if profile.is_empty() { step } else { format!("{profile}: {step}") };
             let _ = tx.send(Step::Working(pct, step));
@@ -323,7 +323,7 @@ fn command(args: &[&str]) -> std::process::Command {
         full.extend(["-d", dev.as_str()]);
     }
     full.extend(&args[1..]);
-    crate::boot::tool(&full)
+    crate::cmd::tool(&full)
 }
 
 #[cfg(test)]

@@ -140,7 +140,7 @@ fn take() -> Status {
 fn from_flipctl() -> Option<Status> {
     let socket = std::env::var_os("FLIPCTL_SOCKET")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(crate::ipc::socket_path);
+        .unwrap_or_else(crate::rundir::socket_path);
     ask(&socket)
 }
 
@@ -366,21 +366,23 @@ fn is_gadget(name: &str) -> bool {
 /// The badge: whether there is a modem, what it is connected over, and how strong.
 ///
 /// The first modem in the Network menu's order, so the M.2 slot when it has one. A
-/// lock and a clone of what `mm`'s thread last read, so nothing here touches the
+/// lock and a clone of what `modem_manager`'s thread last read, so nothing here touches the
 /// modem or the bus: ModemManager announces its changes and that thread listens.
 /// The strength is the 5G Modem screen's own, from RSRP, so the badge's five bars
 /// and the screen's ten agree. A modem switched off, by its switch or by Airplane
 /// Mode, has no badge: the next one in that order does, or none.
 fn read_modem() -> (bool, &'static str, i32) {
-    let modems = crate::mm::modems();
-    let ordered = crate::modem::ordered(&modems);
-    let blocked = crate::mm::m2_blocked();
-    let on = ordered.iter().find(|(name, m)| !crate::modem::off(m, blocked && name == "M.2"));
+    let modems = crate::modem_manager::modems();
+    let ordered = crate::modem_manager::ordered(&modems);
+    let blocked = crate::modem_manager::m2_blocked();
+    let on =
+        ordered.iter().find(|(name, m)| !crate::modem_manager::off(m, blocked && name == "M.2"));
     let Some((_, m)) = on else {
         return (false, "--", 0);
     };
-    let tech = crate::modem::Tech::from_bits(m.access_tech).map_or("--", crate::modem::Tech::badge);
-    (true, tech, crate::modem::percent(m).map_or(0, i32::from))
+    let tech = crate::modem_manager::Tech::from_bits(m.access_tech)
+        .map_or("--", crate::modem_manager::Tech::badge);
+    (true, tech, crate::modem_manager::percent(m).map_or(0, i32::from))
 }
 
 /// One network interface worth showing on the idle screen, with every address it has.
@@ -389,50 +391,6 @@ pub struct Link {
     pub name: String,
     pub v4: Vec<String>,
     pub v6: Vec<String>,
-}
-
-/// One line of the idle screen's address list: an interface's first line carries its
-/// name, and every line after it is one more address.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct IdleLine {
-    /// The interface, on the first line of its card; empty on the lines below.
-    pub name: String,
-    pub label: &'static str,
-    pub value: String,
-    /// Top of the line, from the top of the first card.
-    pub y: i32,
-}
-
-/// The idle screen's address list, laid out: one line per address, cards stacked with
-/// a gap between them. Here rather than in the component because a card is as tall as
-/// its interface has addresses, and Slint cannot carry a running total down a model.
-pub fn idle_lines(links: &[Link]) -> Vec<IdleLine> {
-    use crate::theme::metric::{IDLE_CARD_GAP, IDLE_LINE_H};
-    let mut out = Vec::new();
-    let mut y = 0;
-    for link in links {
-        let addrs =
-            link.v4.iter().map(|a| ("IPv4:", a)).chain(link.v6.iter().map(|a| ("IPv6:", a)));
-        for (i, (label, value)) in addrs.enumerate() {
-            out.push(IdleLine {
-                name: if i == 0 { link.name.clone() } else { String::new() },
-                label,
-                value: value.clone(),
-                y,
-            });
-            y += IDLE_LINE_H;
-        }
-        y += IDLE_CARD_GAP;
-    }
-    out
-}
-
-/// The furthest the list can scroll, in lines: the first line from which everything to
-/// the end fits in `room` pixels.
-pub fn idle_scroll_max(lines: &[IdleLine], room: i32) -> usize {
-    let Some(last) = lines.last() else { return 0 };
-    let bottom = last.y + crate::theme::metric::IDLE_LINE_H;
-    lines.iter().position(|line| bottom - line.y <= room).unwrap_or(lines.len() - 1)
 }
 
 /// Everything the idle screen shows beyond the status bar.
@@ -499,7 +457,7 @@ impl Idle {
     /// timer is pure waste.
     pub fn read_identity(&mut self) {
         self.hostname = read("/proc/sys/kernel/hostname").unwrap_or_default();
-        self.profile = booted_profile();
+        self.profile = crate::sysinfo::booted_profile();
     }
 }
 
@@ -572,35 +530,6 @@ pub fn charger_power_mw() -> Option<i32> {
 /// The bq257xx driver's fixed supply name.
 const CHARGER: &str = "/sys/class/power_supply/bq257xx-charger";
 
-/// The running profile: the subvolume `/` is mounted from, named the way the boot menu
-/// names it.
-///
-/// From the mount, not from `rootflags=subvol=` on the kernel command line. A pivot
-/// replaces the root without restarting the kernel -- systemd's soft-reboot, which is how
-/// `boot-profile` enters a profile whose kernel and device tree are already running -- so
-/// the command line still names the profile we came *from*, and the idle screen said
-/// Desktop while the clone was running.
-///
-/// Field 4 of a `/proc/self/mountinfo` line is the directory within the filesystem that
-/// this mount was made from, which for a btrfs subvolume root is `/@<profile>`. A plain
-/// file read, so this stays out of the business of shelling out to `findmnt`.
-///
-/// Through `boot::display_name` rather than by trimming the `@` here: a profile has one
-/// name on this machine, and the idle screen showing `Desktop__Desktop-clone__` where
-/// the menu shows `[Desktop clone]` makes the same profile look like two.
-pub fn booted_profile() -> String {
-    read("/proc/self/mountinfo")
-        .unwrap_or_default()
-        .lines()
-        .find_map(|line| {
-            let mut field = line.split_whitespace();
-            let root = field.nth(3)?;
-            (field.next()? == "/").then_some(root)
-        })
-        .map(|root| crate::boot::display_name(root.trim_start_matches('/')))
-        .unwrap_or_default()
-}
-
 /// Every interface that has an address, each with all of them.
 ///
 /// Everything but loopback and dummies: a bridge, a VPN tunnel or a container's veth
@@ -611,8 +540,8 @@ pub fn booted_profile() -> String {
 /// equivalent for IPv4, so that side uses `getifaddrs`; the alternative was
 /// shelling out to `ip`, which a UI process has no business doing.
 fn links() -> Vec<Link> {
-    let mut v4 = ipv4_by_interface();
-    let mut v6 = ipv6_by_interface();
+    let mut v4 = crate::sysinfo::ipv4_by_interface();
+    let mut v6 = crate::sysinfo::ipv6_by_interface();
     let dummies = dummies();
     let Ok(entries) = std::fs::read_dir("/sys/class/net") else {
         return Vec::new();
@@ -717,97 +646,6 @@ fn dummies() -> std::collections::HashSet<String> {
     out
 }
 
-/// Every IPv6 address per interface, from procfs. The address arrives as 32 hex
-/// digits with no separators.
-///
-/// Sorted, because procfs promises no order and a list that reshuffled itself between
-/// reads would flicker at the three-second cadence. Link-local last, so the address
-/// worth reading leads.
-fn ipv6_by_interface() -> std::collections::HashMap<String, Vec<String>> {
-    let mut map: std::collections::HashMap<String, Vec<String>> = Default::default();
-    for (iface, addr) in ipv6_list() {
-        map.entry(iface).or_default().push(addr);
-    }
-    for addrs in map.values_mut() {
-        addrs.sort_by_key(|a| (a.starts_with("fe80:"), a.clone()));
-    }
-    map
-}
-
-/// Every IPv6 address but loopback's, as (interface, address).
-///
-/// Written out in shortest form by `sysinfo::format_ipv6`, which is the same
-/// RFC 5952 collapse this used to carry its own copy of.
-fn ipv6_list() -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let Some(text) = read("/proc/net/if_inet6") else {
-        return out;
-    };
-    for line in text.lines() {
-        let mut fields = line.split_whitespace();
-        let Some(hex) = fields.next() else { continue };
-        let Some(iface) = fields.nth(4) else { continue };
-        if iface == "lo" || hex.len() != 32 {
-            continue;
-        }
-        let mut groups = [0u16; 8];
-        for (i, g) in groups.iter_mut().enumerate() {
-            *g = u16::from_str_radix(&hex[i * 4..i * 4 + 4], 16).unwrap_or(0);
-        }
-        out.push((iface.to_string(), crate::sysinfo::format_ipv6(&groups)));
-    }
-    out
-}
-
-/// Every IPv6 address on one interface.
-pub fn ipv6_all(want: &str) -> Vec<String> {
-    ipv6_list().into_iter().filter(|(iface, _)| iface == want).map(|(_, addr)| addr).collect()
-}
-
-/// Every IPv4 address on one interface, via `getifaddrs`.
-pub fn ipv4_all(want: &str) -> Vec<String> {
-    ipv4_by_interface().remove(want).unwrap_or_default()
-}
-
-/// Every IPv4 address on the machine, by interface, from one `getifaddrs` walk.
-fn ipv4_by_interface() -> std::collections::HashMap<String, Vec<String>> {
-    use std::ffi::CStr;
-
-    let mut found: std::collections::HashMap<String, Vec<String>> = Default::default();
-    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: getifaddrs allocates the list and we free it below on every path.
-    if unsafe { libc::getifaddrs(&mut head) } != 0 {
-        return found;
-    }
-    let mut cur = head;
-    while !cur.is_null() {
-        // SAFETY: cur is non-null and getifaddrs guarantees the field layout.
-        let entry = unsafe { &*cur };
-        if !entry.ifa_name.is_null() && !entry.ifa_addr.is_null() {
-            // SAFETY: ifa_name is a NUL-terminated C string.
-            let name = unsafe { CStr::from_ptr(entry.ifa_name) }.to_string_lossy();
-            // SAFETY: sa_family is the first field of every sockaddr variant.
-            let family = unsafe { (*entry.ifa_addr).sa_family };
-            if i32::from(family) == libc::AF_INET {
-                // SAFETY: family says this is a sockaddr_in.
-                let sin = unsafe { &*(entry.ifa_addr as *const libc::sockaddr_in) };
-                // s_addr already holds the address in network order, so read the
-                // bytes as they sit in memory. to_be_bytes() would reverse them on
-                // a little-endian host and turn 192.168.1.241 into 241.1.168.192.
-                let octets = sin.sin_addr.s_addr.to_ne_bytes();
-                found
-                    .entry(name.to_string())
-                    .or_default()
-                    .push(format!("{}.{}.{}.{}", octets[0], octets[1], octets[2], octets[3]));
-            }
-        }
-        cur = entry.ifa_next;
-    }
-    // SAFETY: head came from getifaddrs and is freed exactly once.
-    unsafe { libc::freeifaddrs(head) };
-    found
-}
-
 #[cfg(test)]
 mod served_tests {
     use super::*;
@@ -843,64 +681,5 @@ mod served_tests {
         *SERVED.lock().unwrap() = Some(sample());
         assert_eq!(ask(&path), Some(sample()));
         assert_eq!(ask(&path.with_extension("none")), None);
-    }
-}
-
-#[cfg(test)]
-mod idle_tests {
-    use super::*;
-    use crate::theme::metric::{IDLE_CARD_GAP, IDLE_LINE_H};
-
-    fn link(name: &str, v4: &[&str], v6: &[&str]) -> Link {
-        Link {
-            name: name.into(),
-            v4: v4.iter().map(|a| a.to_string()).collect(),
-            v6: v6.iter().map(|a| a.to_string()).collect(),
-        }
-    }
-
-    /// Every address is a line, the name is on a card's first one only, and IPv4
-    /// comes before IPv6. An interface with only IPv6 still gets a card.
-    #[test]
-    fn every_address_is_a_line() {
-        let lines = idle_lines(&[
-            link("ETH0", &["192.168.1.2", "10.0.0.2"], &["fe80::1"]),
-            link("WG0", &[], &["fd00::2"]),
-        ]);
-        let shown: Vec<_> =
-            lines.iter().map(|l| (l.name.as_str(), l.label, l.value.as_str(), l.y)).collect();
-        let second = 3 * IDLE_LINE_H + IDLE_CARD_GAP;
-        assert_eq!(
-            shown,
-            [
-                ("ETH0", "IPv4:", "192.168.1.2", 0),
-                ("", "IPv4:", "10.0.0.2", IDLE_LINE_H),
-                ("", "IPv6:", "fe80::1", 2 * IDLE_LINE_H),
-                ("WG0", "IPv6:", "fd00::2", second),
-            ]
-        );
-    }
-
-    /// Two two-address cards are the old 26px pitch, so a machine with one address of
-    /// each kind per port looks as it did.
-    #[test]
-    fn a_two_line_card_keeps_the_old_pitch() {
-        let lines = idle_lines(&[link("ETH0", &["a"], &["b"]), link("ETH1", &["c"], &["d"])]);
-        assert_eq!(lines[2].y, 26);
-    }
-
-    /// The list stops scrolling once its last line is on screen, and a list that fits
-    /// does not scroll at all.
-    #[test]
-    fn the_list_scrolls_only_as_far_as_its_end() {
-        let lines =
-            idle_lines(&[link("ETH0", &["a", "b", "c"], &["d"]), link("ETH1", &["e"], &[])]);
-        // Five lines and one gap: 62px.
-        assert_eq!(idle_scroll_max(&lines, 62), 0);
-        assert_eq!(idle_scroll_max(&lines, 61), 1);
-        assert_eq!(idle_scroll_max(&lines, 26), 3);
-        // Room for less than one line still leaves the last one reachable.
-        assert_eq!(idle_scroll_max(&lines, 0), lines.len() - 1);
-        assert_eq!(idle_scroll_max(&[], 50), 0);
     }
 }

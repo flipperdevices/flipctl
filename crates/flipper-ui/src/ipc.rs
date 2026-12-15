@@ -50,23 +50,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-/// The socket's name in the runtime directory.
-pub const SOCKET: &str = "flipctl.sock";
-
 /// A request has one line, and this is as long as one may be.
 const MAX_LINE: usize = 4096;
-
-/// The user's runtime directory, or where systemd puts it when the environment does
-/// not say.
-pub(crate) fn runtime_dir() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })))
-}
-
-pub fn socket_path() -> PathBuf {
-    runtime_dir().join(SOCKET)
-}
 
 /// What can be asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,7 +148,7 @@ pub struct Listener {
 impl Listener {
     /// Bind in the runtime directory, replacing whatever a previous run left there.
     pub fn bind() -> io::Result<Self> {
-        Self::bind_at(socket_path())
+        Self::bind_at(crate::rundir::socket_path())
     }
 
     pub fn bind_at(path: PathBuf) -> io::Result<Self> {
@@ -343,7 +328,7 @@ pub enum Reply {
 
 /// Ask the running flipctl.
 pub fn send(request: &Request) -> Reply {
-    send_to(&socket_path(), request)
+    send_to(&crate::rundir::socket_path(), request)
 }
 
 pub fn send_to(path: &Path, request: &Request) -> Reply {

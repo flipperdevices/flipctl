@@ -18,53 +18,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::app::{self, AppEntry};
+use crate::app::AppEntry;
 use crate::script;
 
 /// The extension, matched without regard to case.
 pub const EXT: &str = "AppImage";
-
-/// Where the image puts the apps it ships: part of the profile root, so it updates
-/// with a profile reinstall and survives a wiped home.
-pub const SYSTEM: &str = "/usr/share/flipctl/apps";
-
-/// The user's own folder, which is where anything dropped on the device lands.
-pub fn root() -> PathBuf {
-    app::home().join("Apps")
-}
-
-/// Both places an app can be, in the order a duplicate is resolved: the shipped one
-/// first, the user's second, so a copy of theirs shadows a copy of ours.
-///
-/// A missing folder is not an error and not worth checking for: the walk of one that
-/// is not there finds nothing, which is the same answer.
-pub fn roots() -> Vec<PathBuf> {
-    vec![PathBuf::from(SYSTEM), root()]
-}
-
-/// Whether a file is one the image shipped rather than one the user added: the one
-/// distinction that decides what may be deleted.
-pub fn shipped(path: &Path) -> bool {
-    path.starts_with(SYSTEM)
-}
-
-/// Where a bundle's manifest and icon are kept once read, by key. Under the user's
-/// cache, whichever root the bundle itself is in, so a shipped bundle costs the
-/// profile nothing and the cache goes with the home.
-pub fn cache_dir(key: &str) -> PathBuf {
-    app::xdg_home("XDG_CACHE_HOME", ".cache").join("flipctl/bundles").join(key)
-}
-
-/// Why a file in the folder is not an app.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Skip {
-    /// Not an AppImage at all, whatever it is called.
-    NotAppImage,
-    /// A file with no manifest of ours: a stock AppImage, or somebody's script.
-    NotOurs,
-    /// Could not be read; the text says why.
-    Unreadable(String),
-}
 
 /// Apps under `root`, at any depth, sorted by folder then name.
 ///
@@ -187,17 +145,16 @@ mod imp {
 
     use backhand::{FilesystemReader, InnerNode};
 
-    use super::Skip;
-    use crate::app::{self, AppEntry, MANIFEST};
+    use crate::app::{self, AppEntry, Skip, MANIFEST};
 
     /// One bundle, wherever it sits: the hand-off from a desktop names any file.
     pub fn read(path: &Path, group: &[String]) -> Result<AppEntry, Skip> {
-        read_keyed(path, &super::key(&super::root(), path), group)
+        read_keyed(path, &super::key(&app::root(), path), group)
     }
 
     /// Where what was read out of a bundle is kept.
     fn cache_dir(key: &str) -> PathBuf {
-        super::cache_dir(key)
+        app::cache_dir(key)
     }
 
     /// What a file turned out to be, kept beside what was read from it.
@@ -491,8 +448,7 @@ mod imp {
 mod imp {
     use std::path::Path;
 
-    use super::Skip;
-    use crate::app::AppEntry;
+    use crate::app::{AppEntry, Skip};
 
     pub fn read(_path: &Path, _group: &[String]) -> Result<AppEntry, Skip> {
         Err(Skip::Unreadable("built without the bundle feature".into()))
