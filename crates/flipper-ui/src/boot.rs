@@ -907,11 +907,8 @@ pub fn parse_conf(name: &str, text: &str) -> Option<Conf> {
 /// User overlays are not part of this. What somebody dropped into /etc/kernel/dtbo is
 /// theirs, `add-dtbo` is what manages it, and this touches only the overlays an entry
 /// carries because the image put them there.
-pub const VIDEO_OUT: &[(&str, &str)] = &[
-    ("", "HDMI 4k"),
-    ("rk3576-dp-4k-hdmi-2.5k", "DisplayPort 4k"),
-    ("rk3576-no-graphics", "Off"),
-];
+pub const VIDEO_OUT: &[(&str, &str)] =
+    &[("", "HDMI 4k"), ("rk3576-dp-4k-hdmi-2.5k", "DisplayPort 4k"), ("rk3576-no-graphics", "Off")];
 
 /// Which of them a profile is on: what its newest entry that this setting is written
 /// to says, so the row reads back what the write put there.

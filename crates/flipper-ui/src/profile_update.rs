@@ -181,9 +181,7 @@ pub fn list(all: bool) -> Result<Listing, String> {
     } else {
         &["update-profile", "--list", "--every"]
     };
-    let out = command(args)
-        .output()
-        .map_err(|e| format!("cannot start update-profile: {e}"))?;
+    let out = command(args).output().map_err(|e| format!("cannot start update-profile: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         return Err(err

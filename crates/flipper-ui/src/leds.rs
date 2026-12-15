@@ -91,7 +91,9 @@ pub fn set(group: Group, value: u8) {
 pub fn restore() {
     let Some(meta) = metadata() else {
         if available() {
-            eprintln!("leds           cannot read the metadata partition, the MCU keeps its settings");
+            eprintln!(
+                "leds           cannot read the metadata partition, the MCU keeps its settings"
+            );
         }
         return;
     };

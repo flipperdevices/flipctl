@@ -165,6 +165,8 @@ mod menu_tests {
         assert!(menu_status_room(&cut, "", false, false) >= i32::from(ROW.text_width("64 MB")));
         assert_eq!(menu_label("Bluetooth History", "", "64 MB", false, false), "Bluetooth History");
         let tagged = menu_label(name, "python", "64 MB", true, true);
-        assert!(menu_status_room(&tagged, "python", true, true) >= i32::from(ROW.text_width("64 MB")));
+        assert!(
+            menu_status_room(&tagged, "python", true, true) >= i32::from(ROW.text_width("64 MB"))
+        );
     }
 }
