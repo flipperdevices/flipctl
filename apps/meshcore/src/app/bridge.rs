@@ -27,7 +27,7 @@ impl App {
     pub fn start_bridge(&mut self) {
         let Some(port) = self.last_port.clone().or_else(|| self.settings.device.clone()) else {
             self.dialog = Some(Dialog {
-                title: "Connect mobile app".to_owned(),
+                title: "Connect Mobile App".to_owned(),
                 lines: vec![
                     "No device chosen.".to_owned(),
                     "Pick one in Devices first.".to_owned(),
@@ -62,7 +62,7 @@ impl App {
                 eprintln!("[meshcore] BLE bridge refused: {error}");
                 self.reconnect_after_bridge();
                 self.dialog = Some(Dialog {
-                    title: "Connect mobile app".to_owned(),
+                    title: "Connect Mobile App".to_owned(),
                     lines: dialog_lines(&error),
                     retry: false,
                     lost: false,

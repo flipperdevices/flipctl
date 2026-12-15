@@ -176,7 +176,7 @@ pub fn chat_heading(app: &App, target: &MsgTarget) -> (String, String) {
         MsgTarget::Contact(key) => match app.contacts.iter().find(|contact| &contact.key == key) {
             Some(contact) => (
                 contact.name.clone(),
-                if contact.favourite {
+                if contact.favorite {
                     "favorite".to_owned()
                 } else if contact.kind.is_empty() {
                     "contact".to_owned()
@@ -319,7 +319,7 @@ pub fn chat_view(app: &App) -> ChatView {
             // message would make the two collide.
             let head_w = font::tw(&bubble.header) + BUBBLE_HEADER_GAP + font::tw(&bubble.time);
             let w = body_w.max(head_w) + 2 * BUBBLE_PAD_X;
-            let w = w.max(48).min(BUBBLE_MAX_W);
+            let w = w.clamp(48, BUBBLE_MAX_W);
             let h = bubble_height(bubble);
             let top = bottom - h;
             // A bubble wholly below the window is scrolled past; one that
@@ -415,7 +415,7 @@ pub fn bridge_view(app: &App) -> BridgeView {
         });
     }
 
-    BridgeView { title: "Bluetooth bridge".to_owned(), subtitle: app.bridge_label(), lines }
+    BridgeView { title: "Bluetooth Bridge".to_owned(), subtitle: app.bridge_label(), lines }
 }
 
 fn bytes(count: u64) -> String {
@@ -472,11 +472,11 @@ pub fn setting_items(app: &App) -> Vec<ListItem> {
     let name = fit_in(&font::ROW, &font::ascii(&name), 90);
     let region = fit_in(&font::ROW, &font::ascii(&region), 90);
     let items = vec![
-        list_item("Connect mobile app", "", "", 0, ""),
+        list_item("Connect Mobile App", "", "", 0, ""),
         list_item("Advertise", "", "", 0, ""),
         list_item("Name", "", &name, 0, ""),
         list_item("Radio", "", &radio, 0, ""),
-        list_item("Discover nodes", "", "", 0, ""),
+        list_item("Discover Nodes", "", "", 0, ""),
         list_item("Regions", "", &region, 0, ""),
         list_item("Other", "", "", 0, ""),
         list_item("About", "", "", 0, ""),
@@ -486,7 +486,7 @@ pub fn setting_items(app: &App) -> Vec<ListItem> {
 }
 
 pub fn advertise_items() -> Vec<ListItem> {
-    vec![list_item("Flood advert", "", "", 0, ""), list_item("Zero-hop advert", "", "", 0, "")]
+    vec![list_item("Flood Advert", "", "", 0, ""), list_item("Zero-hop Advert", "", "", 0, "")]
 }
 
 pub fn radio_items(app: &App) -> Vec<ListItem> {
@@ -498,12 +498,12 @@ pub fn radio_items(app: &App) -> Vec<ListItem> {
     };
     let hash = format!("{} byte{}", radio.path_hash, if radio.path_hash == 1 { "" } else { "s" });
     let items = vec![
-        list_item("Frequency", "", &format!("{:.3} MHz", radio.freq_mhz), 0, ""),
+        list_item("Frequency", "", format!("{:.3} MHz", radio.freq_mhz), 0, ""),
         list_item("Bandwidth", "", "", 2, &bandwidth),
-        list_item("Spreading", "", "", 2, &format!("SF{}", radio.sf)),
-        list_item("Coding rate", "", "", 2, &format!("4/{}", radio.cr)),
-        list_item("TX power", "", "", 2, &format!("{} dBm", radio.tx_power)),
-        list_item("Path hash", "", "", 2, &hash),
+        list_item("Spreading", "", "", 2, format!("SF{}", radio.sf)),
+        list_item("Coding Rate", "", "", 2, format!("4/{}", radio.cr)),
+        list_item("TX Power", "", "", 2, format!("{} dBm", radio.tx_power)),
+        list_item("Path Hash", "", "", 2, &hash),
     ];
     debug_assert_eq!(items.len(), RADIO_ROWS);
     items
@@ -532,7 +532,10 @@ pub fn discover_items(app: &App) -> Vec<ListItem> {
             };
             let prefix: String =
                 item.key.iter().take(3).map(|byte| format!("{byte:02X}")).collect();
-            list_item(format!("{kind} {prefix}"), "", &format!("{:.0} dBm", item.rssi), 0, "")
+            // Both directions, the official app's order: how the answer was
+            // heard here, and how the node heard the request.
+            let snr = format!("{:.1}/{:.1} dB", item.snr, item.snr_in);
+            list_item(format!("{kind} {prefix}"), "SNR", snr, 0, "")
         })
         .collect()
 }
@@ -541,7 +544,7 @@ pub fn region_items(app: &App) -> Vec<ListItem> {
     let scope = app.default_scope.clone().unwrap_or_else(|| "none".to_owned());
     let scope = fit_in(&font::ROW, &font::ascii(&scope), 120);
     let items = vec![
-        list_item("Default region", "", &scope, 0, ""),
+        list_item("Default Region", "", &scope, 0, ""),
         list_item("Clear default region", "", "", 0, ""),
     ];
     debug_assert_eq!(items.len(), REGION_ROWS);
@@ -551,7 +554,7 @@ pub fn region_items(app: &App) -> Vec<ListItem> {
 pub fn other_items(app: &App) -> Vec<ListItem> {
     let items = vec![
         list_item("Auto-add", "", "", 1, if app.other.auto_add { "ON" } else { "OFF" }),
-        list_item("Multi-acks", "", "", 1, &app.other.multi_acks.to_string()),
+        list_item("Multi-acks", "", "", 1, app.other.multi_acks.to_string()),
         list_item("Advert GPS", "", "", 1, if app.other.adv_loc != 0 { "ON" } else { "OFF" }),
     ];
     debug_assert_eq!(items.len(), OTHER_ROWS);
@@ -636,37 +639,35 @@ pub fn about_rows(app: &App) -> Vec<DetailRow> {
 /// What the Info page shows: the conversation's details on the left, its
 /// `meshcore://` card as a QR on the right.
 pub struct InfoView {
-    /// Whether the page offers the favourite toggle: only a contact record
+    /// Whether the page offers the favorite toggle: only a contact record
     /// has a flag Ok can write.
-    pub favourite: bool,
+    pub favorite: bool,
     pub rows: Vec<DetailRow>,
     pub qr: Vec<QrCell>,
     pub qr_x: i32,
     pub qr_y: i32,
     pub qr_cell: i32,
-    pub uri: String,
 }
 
 pub fn info_view(app: &App) -> InfoView {
     let Some(target) = app.info.as_ref() else {
         return InfoView {
-            favourite: false,
+            favorite: false,
             rows: Vec::new(),
             qr: Vec::new(),
             qr_x: 0,
             qr_y: 0,
             qr_cell: 0,
-            uri: String::new(),
         };
     };
     let (title, _subtitle) = chat_heading(app, target);
-    let (kind, key, favourite): (String, String, bool) = match target {
+    let (kind, key, favorite): (String, String, bool) = match target {
         MsgTarget::Contact(key) => {
             let contact = app.contacts.iter().find(|contact| &contact.key == key);
             (
                 contact.map(|contact| contact.kind.to_owned()).unwrap_or_default(),
                 hex_prefix(&key.prefix()),
-                contact.is_some_and(|contact| contact.favourite),
+                contact.is_some_and(|contact| contact.favorite),
             )
         }
         MsgTarget::Channel(_) => {
@@ -688,7 +689,7 @@ pub fn info_view(app: &App) -> InfoView {
             dim: false,
         });
     };
-    // Only a contact record has a favourite flag the page can write: a channel's
+    // Only a contact record has a favorite flag the page can write: a channel's
     // or a stranger's card has neither the row nor the button.
     let contact = matches!(target, MsgTarget::Contact(_));
     push("Name", title.clone());
@@ -697,7 +698,7 @@ pub fn info_view(app: &App) -> InfoView {
         push("Key", format!("{key}.."));
     }
     if contact {
-        push("Favourite", if favourite { "yes" } else { "no" }.to_owned());
+        push("Favorite", if favorite { "yes" } else { "no" }.to_owned());
     }
 
     // A channel's link comes from the worker, which holds its secret; a
@@ -726,7 +727,7 @@ pub fn info_view(app: &App) -> InfoView {
         qr_y = QR_Y + (QR_BOTTOM - QR_Y - side) / 2;
     }
 
-    InfoView { favourite: contact, rows, qr, qr_x, qr_y, qr_cell, uri }
+    InfoView { favorite: contact, rows, qr, qr_x, qr_y, qr_cell }
 }
 
 /// The QR's box: the right of the page, from where the values end down to the

@@ -1,17 +1,18 @@
 //! The state machine, driven as the panel drives it: keys in, state read back.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use flipctl_app::Key;
 use meshcore::{ContactType, PublicKey};
 
 use super::{App, Conn, Dialog, Message, RowItem, Screen, SendStatus};
-use crate::mesh::{ChannelItem, ContactItem, Ev, MsgTarget};
+use crate::mesh::{ChannelItem, ContactItem, DiscoveredItem, Ev, MsgTarget};
 use crate::settings::Settings;
 use crate::view;
 use crate::{ble_bridge, ble_bridge::State as BridgeState};
 
-pub(super) fn contact(name: &str, favourite: bool, kind: ContactType) -> ContactItem {
+pub(super) fn contact(name: &str, favorite: bool, kind: ContactType) -> ContactItem {
     let mut bytes = [0u8; 32];
     for (at, byte) in name.bytes().enumerate().take(32) {
         bytes[at] = byte;
@@ -20,7 +21,7 @@ pub(super) fn contact(name: &str, favourite: bool, kind: ContactType) -> Contact
         key: PublicKey::new(bytes),
         prefix: PublicKey::new(bytes).prefix(),
         name: name.to_owned(),
-        favourite,
+        favorite,
         kind: match kind.code() {
             1 => "chat",
             2 => "rep",
@@ -54,8 +55,8 @@ fn with_data() -> App {
         contact("Hill", false, ContactType::Repeater),
     ];
     app.channels = vec![
-        ChannelItem { index: 0, name: "Public".to_owned() },
-        ChannelItem { index: 1, name: "qwe".to_owned() },
+        ChannelItem { index: 0, name: "Public".to_owned(), tag: [0; 4] },
+        ChannelItem { index: 1, name: "qwe".to_owned(), tag: [1; 4] },
     ];
     app.build_rows(None);
     app
@@ -255,21 +256,42 @@ fn a_dropped_link_shows_a_notice_that_the_reconnect_closes() {
     let notice = app.dialog.as_ref().expect("the notice");
     assert!(notice.lost);
     assert_eq!(notice.title, "Connection lost");
-    // No key closes the notice: the link is the app's whole point.
-    for key in [Key::Ok, Key::Back, Key::Run, Key::View, Key::Edit] {
+    // The notice has no buttons: Ok and the rest do nothing to it.
+    for key in [Key::Ok, Key::Run, Key::View, Key::Edit] {
         assert!(app.key(key, true));
-        assert!(app.dialog.as_ref().is_some_and(|dialog| dialog.lost), "{key:?} closed the notice");
+        assert!(app.dialog.as_ref().is_some_and(|dialog| dialog.lost), "{key:?} closed it");
     }
-    // Escape still closes the app itself.
-    assert!(!app.key(Key::Escape, true));
+    // Back is the way to the device list, where a swapped radio is picked.
+    assert!(app.key(Key::Back, true));
+    assert_eq!(app.screen, Screen::Devices);
+    assert!(app.dialog.is_none(), "Back left the notice behind");
+    // The notice closes itself when the radio answers.
+    app.apply(Ev::Lost("gone again".to_owned()));
     app.apply(Ev::Reconnected);
     assert_eq!(app.conn, Conn::Up);
     assert!(app.dialog.is_none(), "the notice closed itself");
+    // Escape over the notice is the background, not a quit.
+    app.apply(Ev::Lost("gone once more".to_owned()));
+    assert!(app.key(Key::Escape, true));
+    assert!(app.dialog.is_none(), "the background took the notice with it");
     // Any other dialog is the person's to close, not the link's.
     app.dialog =
         Some(Dialog { title: "Not sent".to_owned(), lines: vec![], retry: false, lost: false });
     app.apply(Ev::Reconnected);
     assert!(app.dialog.is_some(), "an error dialog survived the reconnect");
+}
+
+#[test]
+fn escape_over_the_keyboard_cancels_the_draft() {
+    let mut app = with_data();
+    let target = MsgTarget::Contact(app.contacts[0].key);
+    app.open_chat(target.clone());
+    app.key(Key::Ok, true);
+    assert!(app.kb.is_some());
+    // The keyboard's first soft key says Cancel: Escape answers it and the app
+    // stays.
+    assert!(app.key(Key::Escape, true));
+    assert!(app.kb.is_none());
 }
 
 #[test]
@@ -336,7 +358,7 @@ fn an_unread_message_marks_the_row_until_the_chat_opens() {
 }
 
 #[test]
-fn the_favourites_section_loses_the_fav_word_but_contacts_keep_it() {
+fn the_favorites_section_loses_the_fav_word_but_contacts_keep_it() {
     let app = with_data();
     let alice = MsgTarget::Contact(app.contacts[0].key);
     let statuses: Vec<&str> = app
@@ -347,32 +369,32 @@ fn the_favourites_section_loses_the_fav_word_but_contacts_keep_it() {
             _ => None,
         })
         .collect();
-    // The favourites row and the contacts row.
+    // The favorites row and the contacts row.
     assert_eq!(statuses.len(), 2, "{statuses:?}");
     assert!(!statuses[0].contains("fav"), "{:?}", statuses[0]);
     assert!(statuses[1].contains("fav"), "{:?}", statuses[1]);
 }
 
 #[test]
-fn a_channel_info_page_has_no_favourite_and_no_index_in_kind() {
+fn a_channel_info_page_has_no_favorite_and_no_index_in_kind() {
     let mut app = with_data();
     app.info = Some(MsgTarget::Channel(1));
     app.info_uri =
         "meshcore://channel/add?name=qwe&secret=8b3387e9c5cdea6ac9e5edbaa115cd72".to_owned();
     let view = view::info_view(&app);
-    assert!(!view.favourite);
-    assert!(!view.rows.iter().any(|row| row.label == "Favourite"));
+    assert!(!view.favorite);
+    assert!(!view.rows.iter().any(|row| row.label == "Favorite"));
     let kind = view.rows.iter().find(|row| row.label == "Kind").expect("the kind row");
     assert_eq!(kind.value.as_str(), "channel");
 }
 
 #[test]
-fn a_stranger_s_card_has_no_favourite_row_or_button() {
+fn a_stranger_s_card_has_no_favorite_row_or_button() {
     let mut app = with_data();
     app.info = Some(MsgTarget::Prefix([9; 6]));
     let view = view::info_view(&app);
-    assert!(!view.favourite);
-    assert!(!view.rows.iter().any(|row| row.label == "Favourite"));
+    assert!(!view.favorite);
+    assert!(!view.rows.iter().any(|row| row.label == "Favorite"));
 }
 
 #[test]
@@ -396,7 +418,7 @@ fn a_stranger_s_card_shows_no_qr() {
 }
 
 #[test]
-fn the_info_page_has_the_card_qr_and_the_favourite_state() {
+fn the_info_page_has_the_card_qr_and_the_favorite_state() {
     let mut app = with_data();
     app.info = Some(MsgTarget::Contact(app.contacts[0].key));
     app.info_uri = "meshcore://0123456789abcdef".to_owned();
@@ -404,7 +426,7 @@ fn the_info_page_has_the_card_qr_and_the_favourite_state() {
     assert!(!view.qr.is_empty(), "the QR has modules");
     assert!(view.qr_cell > 0);
     assert!(
-        view.rows.iter().any(|row| row.label == "Favourite"),
+        view.rows.iter().any(|row| row.label == "Favorite"),
         "{:?}",
         view.rows.iter().map(|row| &row.label).collect::<Vec<_>>()
     );
@@ -442,12 +464,12 @@ fn the_about_page_counts_contacts_and_channels_against_the_device_limits() {
 }
 
 #[test]
-fn escape_does_not_dismiss_a_dialog() {
+fn a_dialog_answers_the_escape_label() {
     let mut app = with_data();
     app.dialog = Some(Dialog { title: "Oops".into(), lines: vec![], retry: true, lost: false });
-    assert!(!app.key(Key::Escape, true));
-    assert!(app.dialog.is_some());
-    assert!(app.key(Key::Ok, true));
+    // The left slot carries no label over a dialog: Escape is the background,
+    // not a quit, and the dialog goes with the app.
+    assert!(app.key(Key::Escape, true));
     assert!(app.dialog.is_none());
 }
 
@@ -529,11 +551,11 @@ fn the_settings_menu_is_the_bridge_and_the_device_settings() {
     assert_eq!(
         labels,
         [
-            "Connect mobile app",
+            "Connect Mobile App",
             "Advertise",
             "Name",
             "Radio",
-            "Discover nodes",
+            "Discover Nodes",
             "Regions",
             "Other",
             "About"
@@ -615,6 +637,52 @@ fn entering_the_discovery_page_starts_a_scan() {
 }
 
 #[test]
+fn the_scan_window_runs_from_when_the_device_takes_the_request() {
+    let mut app = app();
+    app.screen = Screen::Discover;
+    app.scan_until = None;
+    app.apply(Ev::Action { what: "discover", result: Ok(()) });
+    assert!(app.scanning(), "the window starts when the device is free");
+}
+
+#[test]
+fn a_failed_scan_stops_and_says_so() {
+    let mut app = app();
+    app.screen = Screen::Discover;
+    app.scan_until = Some(Instant::now() + Duration::from_secs(8));
+    app.apply(Ev::Action { what: "discover", result: Err("timed out".to_owned()) });
+    assert!(!app.scanning());
+    let dialog = app.dialog.as_ref().expect("the notice");
+    assert_eq!(dialog.title, "Discover");
+    assert_eq!(dialog.lines, vec!["timed out".to_owned()]);
+}
+
+#[test]
+fn a_failed_favorite_names_its_page() {
+    let mut app = app();
+    app.apply(Ev::Action { what: "favorite", result: Err("not connected".to_owned()) });
+    assert_eq!(app.dialog.as_ref().map(|dialog| dialog.title.as_str()), Some("Favorite"));
+}
+
+#[test]
+fn a_discovered_node_shows_both_snrs() {
+    let mut app = app();
+    app.screen = Screen::Discover;
+    app.scan_until = Some(Instant::now() + Duration::from_secs(8));
+    app.apply(Ev::Discovered(DiscoveredItem {
+        kind: "rep",
+        key: vec![0xA1, 0xB2, 0xC3, 0x01, 0x02],
+        snr: 6.3,
+        snr_in: -3.5,
+    }));
+    let items = view::discover_items(&app);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].label.as_str(), "Repeater A1B2C3");
+    assert_eq!(items[0].tag.as_str(), "SNR");
+    assert_eq!(items[0].status.as_str(), "6.3/-3.5 dB");
+}
+
+#[test]
 fn a_new_device_starts_with_an_empty_page() {
     let mut app = with_data();
     app.connect_port("/dev/ttyACM0".to_owned());
@@ -648,8 +716,8 @@ fn the_page_opens_at_the_top_on_the_first_channel() {
         max_channels: 8,
     });
     app.apply(Ev::Channels(vec![
-        ChannelItem { index: 0, name: "Public".into() },
-        ChannelItem { index: 1, name: "qwe".into() },
+        ChannelItem { index: 0, name: "Public".into(), tag: [0; 4] },
+        ChannelItem { index: 1, name: "qwe".into(), tag: [1; 4] },
     ]));
     app.apply(Ev::Contacts(vec![
         contact("Alice", false, ContactType::Chat),
@@ -687,7 +755,7 @@ fn the_first_settings_row_starts_the_mobile_bridge_and_back_stops_it() {
     app.screen = Screen::Settings;
     app.set_row = 0;
     let first = &view::setting_items(&app)[0];
-    assert_eq!(first.label.as_str(), "Connect mobile app");
+    assert_eq!(first.label.as_str(), "Connect Mobile App");
     app.key(Key::Ok, true);
     assert_eq!(app.screen, Screen::Bridge);
     assert_eq!(app.bridge_pending.as_deref(), Some("/dev/meshcore-test-missing"));
@@ -718,7 +786,7 @@ fn a_pairing_pin_is_shown_and_takes_the_mtu_row() {
         error: String::new(),
     });
     let view = view::bridge_view(&app);
-    assert_eq!(view.title, "Bluetooth bridge");
+    assert_eq!(view.title, "Bluetooth Bridge");
     let texts: Vec<&str> = view.lines.iter().map(|line| line.text.as_str()).collect();
     assert_eq!(texts[0], "Name: MeshCore-1D6221AC");
     assert_eq!(texts[1], "PIN: 077709");
@@ -752,8 +820,9 @@ fn a_full_page_builds_rows_that_fit_the_viewport() {
     let mut app = app();
     app.contacts =
         (0..30).map(|at| contact(&format!("Node {at}"), at % 3 == 0, ContactType::Chat)).collect();
-    app.channels =
-        (0..8).map(|index| ChannelItem { index, name: format!("channel {index}") }).collect();
+    app.channels = (0..8)
+        .map(|index| ChannelItem { index, name: format!("channel {index}"), tag: [0; 4] })
+        .collect();
     app.build_rows(None);
     assert!(app.rows.len() > view::VISIBLE_ROWS);
     // Walk the whole list; the selector stays on entries and the window

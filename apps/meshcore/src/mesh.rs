@@ -50,7 +50,7 @@ pub enum Cmd {
     Advert {
         flood: bool,
     },
-    /// Write the modulation, the TX power and the path hash size together.
+    /// Write the modulation, the TX Power and the path hash size together.
     ApplyRadio {
         freq_mhz: f64,
         bw_khz: f64,
@@ -68,10 +68,10 @@ pub enum Cmd {
     ExportChannel {
         index: u8,
     },
-    /// Set or clear a contact's favourite flag on the device.
-    SetFavourite {
+    /// Set or clear a contact's favorite flag on the device.
+    SetFavorite {
         key: PublicKey,
-        favourite: bool,
+        favorite: bool,
     },
     /// Write the contact, telemetry, location and ACK settings.
     SetOther {
@@ -91,7 +91,7 @@ pub struct ContactItem {
     pub key: PublicKey,
     pub prefix: [u8; 6],
     pub name: String,
-    pub favourite: bool,
+    pub favorite: bool,
     /// `chat`, `rep`, `room`, `sens`, or empty for an unknown kind.
     pub kind: &'static str,
 }
@@ -102,7 +102,7 @@ impl From<&Contact> for ContactItem {
             key: contact.public_key,
             prefix: contact.public_key.prefix(),
             name: contact.name.clone(),
-            favourite: contact.flags & contact_flags::FAVOURITE != 0,
+            favorite: contact.flags & contact_flags::FAVOURITE != 0,
             kind: kind_name(contact),
         }
     }
@@ -123,6 +123,9 @@ fn kind_name(contact: &Contact) -> &'static str {
 pub struct ChannelItem {
     pub index: u8,
     pub name: String,
+    /// The secret's first bytes: a slot can be refilled with another channel,
+    /// and the history of the one before must not follow it there.
+    pub tag: [u8; 4],
 }
 
 /// The radio's modulation and power, as the settings page edits them.
@@ -198,8 +201,10 @@ pub struct DiscoveredItem {
     /// `chat`, `rep`, `room`, `sens`, or empty.
     pub kind: &'static str,
     pub key: Vec<u8>,
+    /// SNR in dB of the answer as heard here.
     pub snr: f32,
-    pub rssi: i8,
+    /// SNR in dB the node heard the request at.
+    pub snr_in: f32,
 }
 
 /// What the link tells the page.
@@ -282,16 +287,16 @@ pub struct Link {
     events: Receiver<Ev>,
 }
 
-/// Flip a contact's favourite bit on the device and write the whole flag byte
+/// Flip a contact's favorite bit on the device and write the whole flag byte
 /// back, as the firmware takes it.
-async fn set_favourite(session: &Session, key: &PublicKey, favourite: bool) -> Result<(), String> {
+async fn set_favorite(session: &Session, key: &PublicKey, favorite: bool) -> Result<(), String> {
     let list = session.mc.get_contacts(0).await.map_err(|err| err.to_string())?;
     let contact = list
         .contacts
         .iter()
         .find(|contact| &contact.public_key == key)
         .ok_or_else(|| "the contact is not on the device".to_owned())?;
-    let flags = if favourite {
+    let flags = if favorite {
         contact.flags | contact_flags::FAVOURITE
     } else {
         contact.flags & !contact_flags::FAVOURITE
@@ -422,11 +427,19 @@ const ACK_WAIT_MIN: Duration = Duration::from_secs(5);
 const ACK_WAIT_MAX: Duration = Duration::from_secs(120);
 /// How often the pending acks are checked for their timeout.
 const ACK_SWEEP: Duration = Duration::from_millis(500);
+/// How long the device gets to take a discovery request: the radio queue can
+/// hold it through a whole flood advert.
+const DISCOVER_TIMEOUT: Duration = Duration::from_secs(30);
 /// How often the link is checked for a drop or a comeback.
 const LINK_CHECK: Duration = Duration::from_secs(1);
 
 impl Session {
     async fn close(self) {
+        // Let a message fetch in flight finish before the port goes. The
+        // firmware blocks in a USB write when the host leaves mid-answer, and
+        // until the board is power-cycled the port then refuses every open.
+        self.mc.stop_auto_message_fetching();
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.mc.get_bat()).await;
         self.pump.abort();
         let _ = self.mc.disconnect().await;
     }
@@ -559,17 +572,25 @@ async fn worker(mut commands: UnboundedReceiver<Cmd>, events: Sender<Ev>) {
                     }
                     Cmd::DiscoverNodes => {
                         let result = match session.as_ref() {
-                            Some(current) => current
-                                .mc
-                                .send_node_discover_req(DISCOVER_FILTER, false, None, None)
-                                .await
-                                .map(drop)
-                                .map_err(|err| err.to_string()),
+                            Some(current) => {
+                                // The radio may be mid-transmission for many
+                                // seconds (a flood advert, a message): the
+                                // device only echoes the request when it is
+                                // free, so this one waits longer than the rest.
+                                let timeout = current.mc.default_timeout();
+                                current.mc.set_default_timeout(DISCOVER_TIMEOUT);
+                                let sent = current
+                                    .mc
+                                    .send_node_discover_req(DISCOVER_FILTER, false, None, None)
+                                    .await
+                                    .map(drop)
+                                    .map_err(|err| err.to_string());
+                                current.mc.set_default_timeout(timeout);
+                                sent
+                            }
                             None => Err("not connected".to_owned()),
                         };
-                        if let Err(error) = result {
-                            send(&events, Ev::Action { what: "discover", result: Err(error) });
-                        }
+                        send(&events, Ev::Action { what: "discover", result });
                     }
                     Cmd::SetDefaultScope(scope) => {
                         let result = match session.as_ref() {
@@ -608,9 +629,9 @@ async fn worker(mut commands: UnboundedReceiver<Cmd>, events: Sender<Ev>) {
                             }),
                         }
                     }
-                    Cmd::SetFavourite { key, favourite } => {
+                    Cmd::SetFavorite { key, favorite } => {
                         let result = match session.as_ref() {
-                            Some(current) => set_favourite(current, &key, favourite).await,
+                            Some(current) => set_favorite(current, &key, favorite).await,
                             None => Err("not connected".to_owned()),
                         };
                         if result.is_ok() {
@@ -618,7 +639,7 @@ async fn worker(mut commands: UnboundedReceiver<Cmd>, events: Sender<Ev>) {
                                 send(&events, Ev::Contacts(contacts_of(current).await));
                             }
                         }
-                        send(&events, Ev::Action { what: "favourite", result });
+                        send(&events, Ev::Action { what: "favorite", result });
                     }
                     Cmd::SetOther {
                         auto_add,
@@ -741,8 +762,11 @@ async fn open(port: &str, events: &Sender<Ev>) -> Result<(Opened, Session), Stri
     for index in 0..max_channels {
         if let Ok(channel) = mc.get_channel(index).await {
             if !channel.is_empty() {
-                channels
-                    .push(ChannelItem { index: channel.channel_idx, name: channel.channel_name });
+                channels.push(ChannelItem {
+                    index: channel.channel_idx,
+                    name: channel.channel_name,
+                    tag: channel.channel_secret[..4].try_into().unwrap_or([0; 4]),
+                });
             }
         }
     }
@@ -803,7 +827,7 @@ async fn open(port: &str, events: &Sender<Ev>) -> Result<(Opened, Session), Stri
 /// Companions do not answer the control request.
 const DISCOVER_FILTER: u8 = 0b0001_1100;
 
-/// Write the modulation, the TX power and the path hash size in the order the
+/// Write the modulation, the TX Power and the path hash size in the order the
 /// firmware expects, stopping at the first refusal.
 async fn apply_radio(
     session: &Session,
@@ -840,6 +864,11 @@ fn pump_events(
     pending: Arc<Mutex<HashMap<u32, Pending>>>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
+        // A timer of its own, not a sleep made fresh each pass: on a busy mesh
+        // an event would restart it and unanswered sends would wait forever.
+        let mut sweep = tokio::time::interval(ACK_SWEEP);
+        sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        sweep.tick().await; // the first tick is immediate
         loop {
             tokio::select! {
                 event = subscription.recv() => {
@@ -866,7 +895,7 @@ fn pump_events(
                             },
                             key: response.pubkey.clone(),
                             snr: response.snr,
-                            rssi: response.rssi,
+                            snr_in: response.snr_in,
                         })),
                         McEvent::Ack(ack) => {
                             let waiting = pending.lock().unwrap().remove(&ack.code);
@@ -885,7 +914,7 @@ fn pump_events(
                         let _ = events.send(event);
                     }
                 }
-                _ = tokio::time::sleep(ACK_SWEEP) => {
+                _ = sweep.tick() => {
                     let now = Instant::now();
                     let expired: Vec<u32> = {
                         let waiting = pending.lock().unwrap();
@@ -914,8 +943,11 @@ async fn refresh(session: &Session, events: &Sender<Ev>) {
     for index in 0..session.max_channels {
         if let Ok(channel) = session.mc.get_channel(index).await {
             if !channel.is_empty() {
-                channels
-                    .push(ChannelItem { index: channel.channel_idx, name: channel.channel_name });
+                channels.push(ChannelItem {
+                    index: channel.channel_idx,
+                    name: channel.channel_name,
+                    tag: channel.channel_secret[..4].try_into().unwrap_or([0; 4]),
+                });
             }
         }
     }
@@ -974,7 +1006,7 @@ mod tests {
             key: PublicKey::new([0xdd; 32]),
             prefix: [0xdd; 6],
             name: "UZAO Yasenevo 1".to_owned(),
-            favourite: false,
+            favorite: false,
             kind: "rep",
         };
         assert_eq!(
@@ -992,7 +1024,7 @@ mod tests {
             key: PublicKey::new([0; 32]),
             prefix: [0; 6],
             name: "Серпухов🌅".to_owned(),
-            favourite: false,
+            favorite: false,
             kind: "chat",
         };
         assert_eq!(

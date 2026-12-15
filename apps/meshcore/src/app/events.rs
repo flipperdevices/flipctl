@@ -34,7 +34,7 @@ impl App {
                 if !self.bridge_failed_shown {
                     self.bridge_failed_shown = true;
                     self.dialog = Some(Dialog {
-                        title: "Connect mobile app".to_owned(),
+                        title: "Connect Mobile App".to_owned(),
                         lines: dialog_lines(error),
                         retry: false,
                         lost: false,
@@ -67,8 +67,6 @@ impl App {
                 self.conn = Conn::Up;
                 self.name = name;
                 self.own_key = Some(key);
-                // The module's own history: another radio has its own.
-                self.chats = crate::store::load(&key);
                 self.model = model;
                 self.firmware = firmware;
                 self.battery = battery;
@@ -91,6 +89,15 @@ impl App {
             Ev::Channels(list) => {
                 let keep = self.selected_target();
                 self.channels = list;
+                // The module's own history, loaded once its channels say which
+                // tag each slot carries: another radio has its own, and a slot
+                // refilled with another channel does not inherit the old one's.
+                if let Some(key) = self.own_key {
+                    if self.history_key != Some(key) {
+                        self.chats = crate::store::load(&key, &self.channels);
+                        self.history_key = Some(key);
+                    }
+                }
                 self.build_rows(keep);
             }
             Ev::Message { target, text, at } => {
@@ -153,12 +160,20 @@ impl App {
             }
             Ev::Action { what, result } => {
                 if let Err(error) = result {
+                    eprintln!("[meshcore] {what}: {error}");
+                    if what == "discover" {
+                        self.scan_until = None;
+                    }
                     self.dialog = Some(Dialog {
                         title: match what {
                             "advert" => "Advertisement",
                             "radio" => "Radio settings",
                             "scope" => "Region",
                             "name" => "Node name",
+                            "discover" => "Discover",
+                            "favorite" => "Favorite",
+                            "channel" => "Channel",
+                            "other" => "Other settings",
                             _ => "Settings",
                         }
                         .to_owned(),
@@ -168,6 +183,13 @@ impl App {
                     });
                 } else {
                     match what {
+                        "discover" => {
+                            // The device took the request only once its radio
+                            // was free: the answers come from here on.
+                            if self.screen == Screen::Discover {
+                                self.scan_until = Some(Instant::now() + super::pages::SCAN_WINDOW);
+                            }
+                        }
                         "advert" => {
                             self.dialog = Some(Dialog {
                                 title: "Advertisement".to_owned(),
@@ -245,7 +267,7 @@ impl App {
         // The panel kills an app instead of closing it, so the log is written
         // now, not on exit.
         if let Some(key) = &self.own_key {
-            crate::store::append(key, &target, &message);
+            crate::store::append(key, &self.channels, &target, &message);
         }
         // The conversation counts as read only while its page is on screen:
         // `chat` stays set after Back, so a message to the last-opened chat
@@ -279,12 +301,19 @@ impl App {
     /// The first of our messages with this text and target still in flight takes
     /// the new status: sends go out in order, so the oldest is the one answered.
     fn mark_send(&mut self, target: &MsgTarget, text: &str, status: SendStatus) {
+        let mut at = None;
         if let Some(chat) = self.chats.get_mut(target) {
             if let Some(message) = chat.messages.iter_mut().find(|message| {
                 message.mine && message.text == text && message.status == Some(SendStatus::Sending)
             }) {
                 message.status = Some(status);
+                at = Some(message.at);
             }
+        }
+        // The outcome goes to the log too: a kill must not turn every sent line
+        // back into a failure on the next load.
+        if let (Some(key), Some(at)) = (&self.own_key, at) {
+            crate::store::update(key, &self.channels, target, at, text, status);
         }
     }
 

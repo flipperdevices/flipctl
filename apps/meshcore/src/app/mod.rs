@@ -167,7 +167,7 @@ pub const HISTORY_LIMIT: usize = 1000;
 pub struct App {
     pub screen: Screen,
     pub conn: Conn,
-    /// The USB serial devices the picker offers.
+    /// The USB Serial Devices the picker offers.
     pub ports: Vec<Port>,
     pub port_sel: usize,
     /// Who the node says it is.
@@ -192,6 +192,9 @@ pub struct App {
     pub info_uri: String,
     pub main_scroll: usize,
     pub chats: HashMap<MsgTarget, ChatData>,
+    /// The module whose log `chats` was loaded from: a reconnect keeps the
+    /// page's own state, only another radio's history is read off disk.
+    pub history_key: Option<PublicKey>,
     pub chat: Option<MsgTarget>,
     pub kb: Option<TextInput>,
     /// What the keyboard's Save writes: a message, the node name, the frequency
@@ -270,6 +273,7 @@ impl App {
             main_sel: 0,
             main_scroll: 0,
             chats: HashMap::new(),
+            history_key: None,
             chat: None,
             kb: None,
             kb_edit: EditKind::Message,

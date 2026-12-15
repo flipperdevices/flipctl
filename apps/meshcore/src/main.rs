@@ -115,7 +115,7 @@ fn apply(ui: &AppWindow, app: &App) {
         if app.ports.is_empty() {
             "USB serial - nothing found, Back rescans"
         } else {
-            "USB serial devices"
+            "USB Serial Devices"
         }
         .into(),
     );
@@ -139,7 +139,7 @@ fn apply(ui: &AppWindow, app: &App) {
     ui.set_chat_scroll_offset(chat.scroll_offset);
 
     let info = view::info_view(app);
-    ui.set_info_favourite(info.favourite);
+    ui.set_info_favorite(info.favorite);
     ui.set_info_rows(ModelRc::new(VecModel::from(info.rows)));
     ui.set_info_qr(ModelRc::new(VecModel::from(info.qr)));
     ui.set_info_qr_x(info.qr_x);
@@ -248,13 +248,13 @@ mod tests {
     use meshcore::PublicKey;
     use std::path::PathBuf;
 
-    fn contact(name: &str, favourite: bool) -> ContactItem {
+    fn contact(name: &str, favorite: bool) -> ContactItem {
         let mut bytes = [0u8; 32];
         for (at, byte) in name.bytes().enumerate().take(32) {
             bytes[at] = byte;
         }
         let key = PublicKey::new(bytes);
-        ContactItem { key, prefix: key.prefix(), name: name.to_owned(), favourite, kind: "chat" }
+        ContactItem { key, prefix: key.prefix(), name: name.to_owned(), favorite, kind: "chat" }
     }
 
     fn app() -> App {
@@ -267,8 +267,8 @@ mod tests {
         app.model = "Heltec T114".to_owned();
         app.contacts = vec![contact("Alice", true), contact("Bob", false), contact("Hill", false)];
         app.channels = vec![
-            ChannelItem { index: 0, name: "Public".to_owned() },
-            ChannelItem { index: 1, name: "qwe".to_owned() },
+            ChannelItem { index: 0, name: "Public".to_owned(), tag: [0; 4] },
+            ChannelItem { index: 1, name: "qwe".to_owned(), tag: [1; 4] },
         ];
         app.build_rows(None);
         app
@@ -572,7 +572,6 @@ mod tests {
         app.info_uri =
             "meshcore://channel/add?name=Public&secret=8b3387e9c5cdea6ac9e5edbaa115cd72".to_owned();
         let view = view::info_view(&app);
-        assert_eq!(view.uri, app.info_uri);
         assert!(!view.qr.is_empty());
     }
 

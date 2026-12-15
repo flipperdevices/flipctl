@@ -11,6 +11,9 @@ use super::{App, EditKind, Screen};
 use crate::mesh::Cmd;
 use crate::view;
 
+/// How long the discovery page collects answers once the device took the request.
+pub(super) const SCAN_WINDOW: Duration = Duration::from_secs(8);
+
 impl App {
     pub(super) fn activate_setting(&mut self) {
         self.settings_row = self.set_row;
@@ -71,11 +74,13 @@ impl App {
         });
     }
 
-    /// A nearby-node scan: the page collects the answers for eight seconds.
+    /// A nearby-node scan: the page collects the answers for eight seconds
+    /// from the moment the device takes the request (the radio may be busy
+    /// transmitting, and only answers after that).
     pub fn start_scan(&mut self) {
         self.discovered.clear();
         self.set_row = 0;
-        self.scan_until = Some(Instant::now() + Duration::from_secs(8));
+        self.scan_until = Some(Instant::now() + SCAN_WINDOW);
         self.link.send(Cmd::DiscoverNodes);
     }
 

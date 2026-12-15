@@ -104,8 +104,8 @@ component MainBody inherits Rectangle {
     for row in root.rows: Rectangle {
         x: 5px;
         y: row.y;
-        width: 224px;
-        height: 20px;
+        width: FlipperTheme.menu_line_w;
+        height: FlipperTheme.menu_line_h;
         background: transparent;
 
         // A section header is followed by a hairline that runs the row's width,
@@ -113,7 +113,7 @@ component MainBody inherits Rectangle {
         if row.header: Rectangle {
             x: 4px;
             y: 16px;
-            width: 224px;
+            width: FlipperTheme.menu_line_w;
             height: 1px;
             background: FlipperTheme.divider;
         }
@@ -123,8 +123,8 @@ component MainBody inherits Rectangle {
         if row.selected: SelectorFrame {
             x: -1px;
             y: -1px;
-            frame_w: 247px;
-            frame_h: 22px;
+            frame_w: FlipperTheme.selector_w_full;
+            frame_h: FlipperTheme.menu_line_h + 2px;
             radius: FlipperTheme.menu;
             filled: false;
             stroke: true;
@@ -364,9 +364,9 @@ component BridgeBody inherits Rectangle {
 }
 
 // The Info page: the conversation's details, its meshcore:// card as a QR, and
-// the favourite toggle on Ok.
+// the favorite toggle on Ok.
 component InfoBody inherits Rectangle {
-    in property <bool> favourite: false;
+    in property <bool> favorite: false;
     in property <[DetailRow]> rows;
     in property <[QrCell]> qr;
     in property <int> qr_x: 160;
@@ -453,7 +453,7 @@ export component AppWindow inherits Shell {
     in property <int> chat_scroll_offset: 0;
 
     // The Info page.
-    in property <bool> info_favourite: false;
+    in property <bool> info_favorite: false;
     in property <[DetailRow]> info_rows;
     in property <[QrCell]> info_qr;
     in property <int> info_qr_x: 160;
@@ -602,7 +602,7 @@ export component AppWindow inherits Shell {
         selected: root.setting_row;
         scroll: root.setting_scroll;
         container_y: FlipperTheme.list_container_y;
-        breadcrumb: "Discover nodes";
+        breadcrumb: "Discover Nodes";
         buttons: ["Close", "", "", "", "Rescan"];
         pressed_slot: root.pressed_slot;
         real_frame: true;
@@ -634,13 +634,13 @@ export component AppWindow inherits Shell {
     }
 
     if root.screen == 11 && !root.keyboard: InfoBody {
-        favourite: root.info_favourite;
+        favorite: root.info_favorite;
         rows: root.info_rows;
         qr: root.info_qr;
         qr_x: root.info_qr_x;
         qr_y: root.info_qr_y;
         qr_cell: root.info_qr_cell;
-        buttons: root.info_favourite ? ["Close", "Favourite", "", "", ""] : ["Close", "", "", ""];
+        buttons: root.info_favorite ? ["Close", "Favorite", "", "", ""] : ["Close", "", "", ""];
         pressed_slot: root.pressed_slot;
     }
 
@@ -684,9 +684,9 @@ export component AppWindow inherits Shell {
     }
     if root.menu_page && !root.keyboard: Rectangle {
         x: FlipperTheme.scrollbar_x - 1px;
-        y: 131px;
+        y: parent.height - FlipperTheme.button_h + 1px;
         width: FlipperTheme.scrollbar_w;
-        height: 13px;
+        height: FlipperTheme.button_h - 1px;
         background: FlipperTheme.white;
     }
     if root.menu_page && !root.keyboard && root.menu_total > FlipperTheme.list_visible_rows: Scrollbar {

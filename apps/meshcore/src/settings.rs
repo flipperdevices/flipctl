@@ -16,15 +16,10 @@ use serde::{Deserialize, Serialize};
 /// written by an older run simply misses a field and the default stands.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct Settings {
     /// The port last connected, so the device screen opens on it.
     pub device: Option<String>,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self { device: None }
-    }
 }
 
 impl Settings {
@@ -67,9 +62,12 @@ pub fn path() -> Option<PathBuf> {
 /// an error: the image's defaults are the answer, and one line says so.
 pub fn load() -> (Settings, Option<PathBuf>) {
     let path = path();
-    let settings = path
-        .as_ref()
-        .and_then(|path| std::fs::read_to_string(path).ok())
+    let settings = read(path.as_deref());
+    (settings, path)
+}
+
+fn read(path: Option<&std::path::Path>) -> Settings {
+    path.and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|text| match serde_json::from_str(&text) {
             Ok(settings) => Some(settings),
             Err(err) => {
@@ -77,8 +75,7 @@ pub fn load() -> (Settings, Option<PathBuf>) {
                 None
             }
         })
-        .unwrap_or_default();
-    (settings, path)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -93,7 +90,11 @@ mod tests {
 
     #[test]
     fn a_missing_file_means_the_defaults() {
-        let (settings, _) = load();
+        let missing = scratch("never-written.json");
+        let _ = std::fs::remove_file(&missing);
+        // Read straight from a path of the test's own: the person's real file
+        // is never consulted.
+        let settings = read(Some(&missing));
         assert!(settings.device.is_none());
     }
 

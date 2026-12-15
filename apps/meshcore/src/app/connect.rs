@@ -23,6 +23,7 @@ impl App {
             self.contacts.clear();
             self.channels.clear();
             self.chats.clear();
+            self.history_key = None;
             self.chat = None;
             self.kb = None;
             self.name.clear();

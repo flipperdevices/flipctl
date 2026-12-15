@@ -1,9 +1,9 @@
 //! Every key, and what it does on the page that is on.
 //!
-//! The dispatcher answers Escape itself - it closes the app at every level,
-//! over a dialog, over the keyboard, on any page - then hands the key to the
-//! open screen's map. The keyboard is the framework's own screen; its Save
-//! exits land here and write a message, the node name, the frequency or the
+//! Escape does what its label says, as flipctl's rule has it: over the keyboard
+//! it is Cancel, over a dialog it is the background, and on the app's own screens
+//! the first soft key says Close. The keyboard is the framework's own screen; its
+//! Save exits land here and write a message, the node name, the frequency or the
 //! default region.
 
 use super::dialog_lines;
@@ -26,31 +26,30 @@ impl App {
             }
             return true;
         }
-        // Escape is the shell's: it closes the app at every level, over a dialog,
-        // over the keyboard, and on any page.
-        if key == Key::Escape {
-            return false;
-        }
-
         if self.dialog.is_some() {
             let dialog = self.dialog.take().unwrap();
-            if dialog.lost {
-                // The link is the app's whole point: the notice goes when the
-                // radio is back, not when a key says so. Escape, answered above,
-                // still closes the app.
-                self.dialog = Some(dialog);
-                return true;
-            }
             match key {
-                Key::Ok | Key::Run => {
-                    if dialog.retry {
-                        self.retry();
-                    }
+                // The left slot over a dialog carries no label: Escape is the
+                // background, as it is on flipctl's own screens.
+                Key::Escape => flipctl_app::home(),
+                // The notice about a lost link stands until the radio answers,
+                // but the device list is where a swapped one is picked: Back
+                // leads there.
+                Key::Back if dialog.lost => {
+                    self.screen = Screen::Devices;
+                    self.rescan();
                 }
+                // Anything else leaves the notice up: it is not an answer.
+                Key::Ok | Key::Run if dialog.lost => self.dialog = Some(dialog),
                 Key::Back => {
                     if dialog.retry {
                         self.screen = Screen::Devices;
                         self.rescan();
+                    }
+                }
+                Key::Ok | Key::Run => {
+                    if dialog.retry {
+                        self.retry();
                     }
                 }
                 // Any other key is not an answer: the dialog stays up.
@@ -79,6 +78,11 @@ impl App {
                 None => {}
             }
             return true;
+        }
+
+        // On the app's own screens the first soft key says Close.
+        if key == Key::Escape {
+            return false;
         }
 
         match self.screen {
@@ -194,15 +198,14 @@ impl App {
     }
 
     fn key_bridge(&mut self, key: Key) {
-        match key {
-            Key::Back => self.leave_bridge(),
-            _ => {}
+        if key == Key::Back {
+            self.leave_bridge()
         }
     }
 
     fn key_info(&mut self, key: Key) {
         match key {
-            Key::Ok | Key::View => self.toggle_favourite(),
+            Key::Ok | Key::View => self.toggle_favorite(),
             Key::Back => self.screen = Screen::Main,
             _ => {}
         }
@@ -306,7 +309,7 @@ impl App {
         let (title, text) = match kind {
             EditKind::Name => ("Node name", self.name.clone()),
             EditKind::Frequency => ("Frequency MHz", format!("{:.3}", self.radio.freq_mhz)),
-            EditKind::Region => ("Default region", self.default_scope.clone().unwrap_or_default()),
+            EditKind::Region => ("Default Region", self.default_scope.clone().unwrap_or_default()),
             EditKind::Message => return,
         };
         self.kb_edit = kind;

@@ -15,13 +15,13 @@ impl App {
     pub fn build_rows(&mut self, keep: Option<MsgTarget>) {
         let mut rows = Vec::new();
         // The right-hand marks: a star for a conversation with something new,
-        // a word for a favourite.
-        let marks = |target: &MsgTarget, favourite: bool| {
+        // a word for a favorite.
+        let marks = |target: &MsgTarget, favorite: bool| {
             let mut marks = String::new();
             if self.chats.get(target).is_some_and(|chat| chat.unread) {
                 marks.push('*');
             }
-            if favourite {
+            if favorite {
                 if !marks.is_empty() {
                     marks.push(' ');
                 }
@@ -30,14 +30,14 @@ impl App {
             marks
         };
 
-        let favourites: Vec<&ContactItem> = self.contacts.iter().filter(|c| c.favourite).collect();
-        rows.push(RowItem::Header { title: "Favorites", count: favourites.len() });
-        for contact in favourites {
+        let favorites: Vec<&ContactItem> = self.contacts.iter().filter(|c| c.favorite).collect();
+        rows.push(RowItem::Header { title: "Favorites", count: favorites.len() });
+        for contact in favorites {
             rows.push(RowItem::Entry {
                 target: MsgTarget::Contact(contact.key),
                 label: contact.name.clone(),
                 tag: contact.kind.to_owned(),
-                // The section already says "favourite"; a star is enough here.
+                // The section already says "favorite"; a star is enough here.
                 status: marks(&MsgTarget::Contact(contact.key), false),
             });
         }
@@ -58,7 +58,7 @@ impl App {
                 target: MsgTarget::Contact(contact.key),
                 label: contact.name.clone(),
                 tag: contact.kind.to_owned(),
-                status: marks(&MsgTarget::Contact(contact.key), contact.favourite),
+                status: marks(&MsgTarget::Contact(contact.key), contact.favorite),
             });
         }
 
@@ -191,7 +191,7 @@ impl App {
     }
 
     /// The Info page: the conversation's own details, its `meshcore://` card as
-    /// a QR and the favourite toggle. A contact's card is built here, in the
+    /// a QR and the favorite toggle. A contact's card is built here, in the
     /// phone app's own format; a channel's link comes from the firmware, which
     /// holds its secret. A stranger heard by prefix has no full key, so its
     /// card carries no QR.
@@ -215,17 +215,17 @@ impl App {
         }
     }
 
-    pub(super) fn toggle_favourite(&mut self) {
+    pub(super) fn toggle_favorite(&mut self) {
         let Some(MsgTarget::Contact(key)) = self.info.clone() else {
             return;
         };
-        let favourite = self
+        let favorite = self
             .contacts
             .iter()
             .find(|contact| contact.key == key)
-            .map(|contact| !contact.favourite)
+            .map(|contact| !contact.favorite)
             .unwrap_or(true);
-        self.link.send(Cmd::SetFavourite { key, favourite });
+        self.link.send(Cmd::SetFavorite { key, favorite });
     }
 
     pub fn open_chat(&mut self, target: MsgTarget) {
