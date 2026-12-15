@@ -14,10 +14,12 @@
 //! POST /keyboard?title=<title>&text=<text> HTTP/1.1
 //! ```
 //!
-//! both percent-encoded, `text` what the field starts with and optional. flipctl puts
-//! its own keyboard over the app and answers once the user is done: `200` with
-//! `{"text":"..."}`, or `{"text":null}` when they cancel. Only the app in front may
-//! ask, one at a time; any other request gets `409` with `{"error":"..."}`.
+//! both percent-encoded, `text` what the field starts with and optional. `&secret=1`
+//! draws a `*` for each character, for a password. A key flipctl does not know is a
+//! `400`, which is what one too old to mask answers. flipctl puts its own keyboard
+//! over the app and answers once the user is done: `200` with `{"text":"..."}`, or
+//! `{"text":null}` when they cancel. Only the app in front may ask, one at a time; any
+//! other request gets `409` with `{"error":"..."}`.
 //!
 //! An app that takes Back, and is on the step Back cannot go back from, asks for the
 //! background with
@@ -75,9 +77,10 @@ pub enum Request {
     Ping,
     /// Put this bundle on the panel.
     Open(PathBuf),
-    /// Type some text for the app `pid` belongs to. HTTP only, so answered with
-    /// [`Pending::typed`] and [`Pending::refused`].
-    Keyboard { title: String, text: String, pid: u32 },
+    /// Type some text for the app `pid` belongs to, masked on the panel when it is a
+    /// `secret`. HTTP only, so answered with [`Pending::typed`] and
+    /// [`Pending::refused`].
+    Keyboard { title: String, text: String, secret: bool, pid: u32 },
     /// The app `pid` belongs to asks to go to the background: for Back with no step
     /// left to go back, or with `home` for an Esc it leaves, which shows the home
     /// screen rather than the one the app was started from. HTTP only, answered with
@@ -281,17 +284,19 @@ fn from_app(
         return Ok(Request::ScreenRecord { pid: pid()? });
     }
     let query = target.split_once('?').map_or("", |(_, q)| q);
-    let (mut title, mut text) = (String::new(), String::new());
+    let (mut title, mut text, mut secret) = (String::new(), String::new(), false);
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         let value = printable(&percent_decode(value).ok_or(bad)?);
         match key {
             "title" => title = value,
             "text" => text = value,
+            "secret" if value == "1" => secret = true,
+            // Refused, not ignored, so an app learns what this flipctl cannot do.
             _ => return Err(bad),
         }
     }
-    Ok(Request::Keyboard { title, text, pid: pid()? })
+    Ok(Request::Keyboard { title, text, secret, pid: pid()? })
 }
 
 /// `%XX` and `+` back into what they stand for.
@@ -439,6 +444,7 @@ mod tests {
             Request::Keyboard {
                 title: "Add IP address".into(),
                 text: "10.0.0.2".into(),
+                secret: false,
                 pid: std::process::id(),
             }
         );
@@ -523,6 +529,25 @@ mod tests {
         stream.read_to_string(&mut said).unwrap();
         assert!(said.starts_with("HTTP/1.1 200 OK\r\n"), "{said}");
         assert!(said.ends_with("\r\n\r\nframes"), "{said}");
+    }
+
+    /// Any value but 1 is refused, like a key that is not known.
+    #[test]
+    fn a_keyboard_request_can_be_for_a_secret() {
+        let (app, _flipctl) = UnixStream::pair().unwrap();
+        let ask = |target: &str| from_app(&format!("POST {target} HTTP/1.1"), b"\r\n", &app);
+        assert_eq!(
+            ask("/keyboard?title=Key&text=abc&secret=1"),
+            Ok(Request::Keyboard {
+                title: "Key".into(),
+                text: "abc".into(),
+                secret: true,
+                pid: std::process::id(),
+            })
+        );
+        for target in ["/keyboard?secret=0", "/keyboard?secret", "/keyboard?masked=1"] {
+            assert_eq!(ask(target).unwrap_err().0, 400, "{target}");
+        }
     }
 
     #[test]

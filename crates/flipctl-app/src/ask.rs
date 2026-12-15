@@ -3,7 +3,8 @@
 //!
 //! [`claim`] borrows hardware: the resource is the app's for as long as the stream it
 //! returns is open, and closing it, or dying, gives it back. [`type_text`] puts
-//! flipctl's own keyboard over the app and hands back what was typed. [`leave`] and
+//! flipctl's own keyboard over the app and hands back what was typed, and
+//! [`type_secret`] does the same for a password, with the field masked. [`leave`] and
 //! [`home`] ask for the background, which is what Back does once the app has no step
 //! left and what an Esc the app does not use does.
 //!
@@ -65,7 +66,18 @@ impl Typing {
 /// [`Typing::take`] is looked at where the page is built. Only the app in front can
 /// ask, and the keys are flipctl's until the keyboard is put away.
 pub fn type_text(title: &str, text: &str) -> Typing {
-    let path = format!("/keyboard?title={}&text={}", encode(title), encode(text));
+    typing(title, text, "")
+}
+
+/// [`type_text`] for a password: the field draws a `*` for each character, `text`
+/// included. A flipctl too old to mask answers with an error.
+pub fn type_secret(title: &str, text: &str) -> Typing {
+    typing(title, text, "&secret=1")
+}
+
+/// Send the request, with `more` after what every keyboard request carries.
+fn typing(title: &str, text: &str, more: &str) -> Typing {
+    let path = format!("/keyboard?title={}&text={}{more}", encode(title), encode(text));
     let (tx, answer) = channel();
     std::thread::spawn(move || {
         let said =
@@ -180,6 +192,26 @@ mod tests {
         assert_eq!(field(r#"{"text":null}"#, "text"), Some(None));
         assert_eq!(field(r#"{"error":"busy"}"#, "text"), None);
         assert_eq!(field(r#"{"text":"cut"#, "text"), None);
+    }
+
+    /// Read off the socket, since older flipctls answer a request for text only as it
+    /// has always been sent.
+    #[test]
+    fn only_a_secret_is_asked_for_with_the_flag() {
+        let path = std::env::temp_dir().join(format!("flipctl-ask-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let flipctl = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        std::env::set_var("FLIPCTL_SOCKET", &path);
+        let asked = || {
+            let mut line = String::new();
+            BufReader::new(flipctl.accept().unwrap().0).read_line(&mut line).unwrap();
+            line
+        };
+        let _secret = type_secret("QRZ password", "a&b");
+        assert_eq!(asked(), "POST /keyboard?title=QRZ%20password&text=a%26b&secret=1 HTTP/1.1\r\n");
+        let _text = type_text("Add IP", "");
+        assert_eq!(asked(), "POST /keyboard?title=Add%20IP&text= HTTP/1.1\r\n");
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

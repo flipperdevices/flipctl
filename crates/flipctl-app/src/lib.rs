@@ -49,7 +49,7 @@ pub mod render;
 pub use app::{
     choice, gauge, heading, item, pair, redraw, rule, text, App, Item, Page, Row, Text, Ui,
 };
-pub use ask::{claim, home, leave, type_text, Typing};
+pub use ask::{claim, home, leave, type_secret, type_text, Typing};
 pub use port::device_port_name;
 
 /// The touchpad and the motor, which a hosted app opens itself: the compositor has
