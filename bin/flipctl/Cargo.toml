@@ -5,20 +5,15 @@ edition.workspace = true
 license.workspace = true
 description = "Walks every flipper-ui component on the panel, a serial console or a browser"
 
+# Each feature is the shell's own: see crates/flipctl-shell/Cargo.toml.
 [features]
 default = []
-# The panel, its buttons, the modem and system sleep: only a real device has a
-# ModemManager, and a USB-C port to hand back before sleeping.
-device = ["flipper-ui/device", "flipper-ui/modem", "flipper-ui/logind"]
-remote = ["flipper-ui/remote"]
-slint = ["flipper-ui/screens", "dep:png", "dep:slint", "dep:qrcodegen"]
-# Present through a compositor rather than to the card, and take its keys.
-wayland = ["flipper-ui/wayland", "flipper-ui/bundle"]
-# Let the GPU turn a hosted app's frames into panel frames.
-gpu = ["wayland", "flipper-ui/gpu"]
+device = ["flipctl-shell/device"]
+remote = ["flipctl-shell/remote"]
+slint = ["flipctl-shell/slint"]
+wayland = ["flipctl-shell/wayland"]
+gpu = ["flipctl-shell/gpu"]
 
 [dependencies]
+flipctl-shell = { path = "../../crates/flipctl-shell" }
 flipper-ui.workspace = true
-png = { version = "0.17", optional = true }
-qrcodegen = { version = "1.8", optional = true }
-slint = { version = "1.17", default-features = false, features = ["compat-1-2", "renderer-software", "std", "unsafe-single-threaded"], optional = true }

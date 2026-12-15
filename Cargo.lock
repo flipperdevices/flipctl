@@ -1418,10 +1418,8 @@ dependencies = [
 name = "flipctl"
 version = "0.1.0"
 dependencies = [
+ "flipctl-shell",
  "flipper-ui",
- "png 0.17.16",
- "qrcodegen",
- "slint",
 ]
 
 [[package]]
@@ -1434,6 +1432,16 @@ dependencies = [
  "png 0.17.16",
  "slint",
  "slint-build",
+]
+
+[[package]]
+name = "flipctl-shell"
+version = "0.1.0"
+dependencies = [
+ "flipper-ui",
+ "png 0.17.16",
+ "qrcodegen",
+ "slint",
 ]
 
 [[package]]

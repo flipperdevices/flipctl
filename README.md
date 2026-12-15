@@ -62,6 +62,7 @@ So, in the terms the rest of the org states this in:
 | `crates/flipper-sys/src/status.rs` | Live battery, temperatures, power, hostname, profile and addresses, from sysfs and procfs. |
 | `crates/flipper-log/` | Log lines to the kernel log, one write each, for every crate here. |
 | `crates/flipper-tokens/` | The theme generators, as a library both flipctl's build script and an app's can call. |
+| `crates/flipctl-shell/` | flipctl itself: the menus, the detail screens, the app list, the render loop and the PNG frame. `bin/flipctl` reads the arguments and hands over. |
 | `crates/flipctl-app/` | The framework a hosted app draws itself with: the window, the keys, the status global, and the widget library. |
 | `docs/inventory.md` | The design system as measured, and where fake-flipctl2's own docs have drifted from its code. |
 | `docs/dependencies.md` | What the binary links, and why, with measurements. |

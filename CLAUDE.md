@@ -100,15 +100,15 @@ every build.
 `MinimalSoftwareWindow` and a second `Window` component would silently steal the
 panel. Screens are property blocks on `Root` selected by the `Screen` enum. Adding
 one means: a `struct` per row kind, a `*Body` component, a property block on `Root`,
-an enum variant, an `apply_*` function in the binary, and a branch in the key
-handler. `ui/wifi.slint` plus `wifi` in `bin/flipctl/src/main.rs` is the fullest
+an enum variant, an `apply_*` function in `flipctl-shell`, and a branch in the key
+handler. `ui/wifi.slint` plus `crates/flipctl-shell/src/wifi.rs` is the fullest
 worked example; `boot.slint` plus `src/boot_menu.rs` is the other.
 
 **Geometry and measurement in Rust, drawing in Slint.** This is the line that
 matters. Slint cannot measure across a model, cannot accumulate a running total in
 a loop, and cannot be built by a test without a window. So a screen's rows and
 every number that positions them are plain Rust in `flipper-ui` (`wifi::Row`,
-`boot_menu::View`), unit-tested there, and the binary maps them onto the Slint
+`boot_menu::View`), unit-tested there, and `flipctl-shell` maps them onto the Slint
 structs at the boundary. Row `y` and `h` are given, not computed in the component.
 When a component does need a string's width, measure it with a hidden `Text` and
 take `(ref.width - 1px)`.

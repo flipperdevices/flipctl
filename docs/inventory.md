@@ -143,8 +143,8 @@ and that no `del` key exists.
 ## The Wi-Fi page, ported 2026-09-02
 
 `apps/wifi.js` and its five server endpoints, transcribed into `ui/wifi.slint`,
-`src/wifi.rs` and the state machine in `bin/flipctl`. Four places where the port
-does not do what the prototype does, and why:
+`src/wifi.rs` and the state machine in `crates/flipctl-shell`. Four places where the
+port does not do what the prototype does, and why:
 
 **Truncation ends in `..`, not an ellipsis.** `ellipsizeTo` appends U+2026 and the
 panel's fonts are printable ASCII only, so the prototype's own glyph table
