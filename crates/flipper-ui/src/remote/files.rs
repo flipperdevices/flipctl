@@ -2,8 +2,9 @@
 //! directory or a symlink swapped during a request cannot escape the chosen root.
 //! No sudo, no shell, no implicit overwrite. Recursive deletion requires confirmation.
 //!
-//! Uploads and copies are staged beside their destination and published with
-//! RENAME_NOREPLACE only after syncing. Staging entries carry an advisory lock:
+//! Uploads and copies are staged beside their destination and synced before
+//! publication. RENAME_NOREPLACE is the default; an upload may atomically replace
+//! an explicitly confirmed version of a regular file. Staging entries carry a lock:
 //! after a crash they remain visible and removable, while a live transfer cannot
 //! be deleted, including by recursively deleting its parent. We do not sweep
 //! arbitrary user directories or newly connected drives on server startup.
@@ -160,6 +161,34 @@ fn regular(dir: &File, filename: &str) -> io::Result<File> {
     }
     Ok(fd)
 }
+/// Upload confirmation names a particular observed version, so a changed file
+/// asks for confirmation again instead of being silently replaced. O_PATH never
+/// opens a device or follows a link while inspecting the existing destination.
+fn upload_destination(dir: &File, filename: &str) -> io::Result<Option<fs::Metadata>> {
+    let file = match open_at(dir, name(filename)?, libc::O_PATH, 0) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(delete_conflict("This name belongs to a folder, link or special file. Choose a different file name."));
+    }
+    Ok(Some(metadata))
+}
+fn upload_version(metadata: &fs::Metadata) -> String {
+    format!("{}:{}:{}:{}:{}:{}:{}", metadata.dev(), metadata.ino(), metadata.len(),
+        metadata.mtime(), metadata.mtime_nsec(), metadata.ctime(), metadata.ctime_nsec())
+}
+fn confirmed_upload_destination(dir: &File, filename: &str, version: &str) -> io::Result<fs::Metadata> {
+    let metadata = upload_destination(dir, filename)?
+        .ok_or_else(|| delete_conflict("The destination changed. Check it and confirm the upload again."))?;
+    if upload_version(&metadata) != version {
+        return Err(delete_conflict("The destination changed. Check it and confirm replacement again."));
+    }
+    Ok(metadata)
+}
+
 fn param<'a>(params: &'a [(String, String)], key: &str) -> io::Result<&'a str> {
     params
         .iter()
@@ -303,9 +332,31 @@ impl<'a> Temp<'a> {
     }
     fn publish(&mut self, dest: &str) -> io::Result<()> {
         self.file.sync_all()?;
+        let _publication = lock_transfer_parent(self.dir, libc::LOCK_EX)?;
         let (from, to) = (cstr(&self.name)?, cstr(name(dest)?)?);
         // renameat2 with NOREPLACE works on FAT/exFAT too; hard-link publication does not.
         rename_noreplace(self.dir, &from, self.dir, &to)?;
+        self.published = true;
+        self.dir.sync_all()
+    }
+    fn replace(&mut self, dest: &str, version: &str) -> io::Result<()> {
+        let metadata = confirmed_upload_destination(self.dir, dest, version)?;
+        let mode = metadata.mode() & 0o777;
+        // Keep the destination's permissions, including private files. AppImages
+        // in Apps also retain the upload policy: add execution only where read
+        // access already exists and the process umask permits it.
+        let execute = ((mode & 0o444) >> 2) & upload_mode(self.dir, dest)? & 0o111;
+        set_mode(&self.file, mode | execute)?;
+        // Flush the complete new file before taking the short publication lock.
+        // rename replaces the directory entry atomically; it never truncates the
+        // old inode or follows a destination symlink to another file.
+        self.file.sync_all()?;
+        let _publication = lock_transfer_parent(self.dir, libc::LOCK_EX)?;
+        confirmed_upload_destination(self.dir, dest, version)?;
+        if unsafe { libc::renameat(self.dir.as_raw_fd(), cstr(&self.name)?.as_ptr(),
+            self.dir.as_raw_fd(), cstr(dest)?.as_ptr()) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
         self.published = true;
         self.dir.sync_all()
     }
@@ -908,6 +959,13 @@ fn operation_observed(
     let dir = walk(&root(param(&p, "root")?)?, param(&p, "path")?)?;
     match (method, endpoint) {
         ("GET", "/files/list") => Ok(Response::Json(list_directory(&dir)?)),
+        ("GET", "/files/upload-check") => {
+            let filename = name(param(&p, "name")?)?;
+            Ok(Response::Json(match upload_destination(&dir, filename)? {
+                Some(metadata) => json!({"exists":true,"size":metadata.len(),"version":upload_version(&metadata)}),
+                None => json!({"exists":false}),
+            }))
+        }
         ("GET", "/files/download") => {
             let guard = Transfer::acquire()?;
             let filename = param(&p, "name")?;
@@ -927,8 +985,12 @@ fn operation_observed(
                     "Upload interrupted; incomplete file removed",
                 ));
             }
-            set_mode(&temp.file, upload_mode(&dir, filename)?)?;
-            temp.publish(filename)?;
+            if let Some((_, version)) = p.iter().find(|(key, _)| key == "replace") {
+                temp.replace(filename, version)?;
+            } else {
+                set_mode(&temp.file, upload_mode(&dir, filename)?)?;
+                temp.publish(filename)?;
+            }
             Ok(Response::Json(json!({"ok":true,"bytes":copied})))
         }
         ("POST", "/files/mkdir") => {
@@ -1049,7 +1111,9 @@ pub(super) fn serve(
                 stream,
                 status,
                 "application/json",
-                json!({"error":e.to_string()}).to_string().as_bytes(),
+                json!({"error":e.to_string(),"upload_conflict":
+                    e.kind() == io::ErrorKind::AlreadyExists && target.split('?').next() == Some("/files/upload")})
+                    .to_string().as_bytes(),
             )
         }
     }
@@ -1604,5 +1668,72 @@ mod tests {
             delete_item(&parent, filename, true).unwrap();
             assert!(!s.0.join(filename).exists());
         }
+    }
+
+
+    #[test]
+    fn confirmed_upload_replaces_atomically_and_preserves_ordinary_permissions() {
+        let s = Sandbox::new();
+        let dir = s.fd();
+        fs::write(s.0.join("existing"), b"original").unwrap();
+        fs::set_permissions(s.0.join("existing"), fs::Permissions::from_mode(0o751)).unwrap();
+        fs::hard_link(s.0.join("existing"), s.0.join("other-name")).unwrap();
+        let mut reader = File::open(s.0.join("existing")).unwrap();
+        let version = upload_version(&upload_destination(&dir, "existing").unwrap().unwrap());
+        {
+            let mut temp = Temp::new(&dir).unwrap();
+            temp.file.write_all(b"complete new upload").unwrap();
+            assert_eq!(fs::read(s.0.join("existing")).unwrap(), b"original");
+            temp.replace("existing", &version).unwrap();
+        }
+        let mut old = String::new();
+        reader.read_to_string(&mut old).unwrap();
+        assert_eq!(old, "original");
+        assert_eq!(fs::read(s.0.join("other-name")).unwrap(), b"original");
+        assert_eq!(fs::read(s.0.join("existing")).unwrap(), b"complete new upload");
+        assert_eq!(fs::metadata(s.0.join("existing")).unwrap().mode() & 0o7777, 0o751);
+        assert_eq!(fs::read_dir(&s.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn stale_confirmation_and_aborted_replacement_leave_the_current_file_intact() {
+        let s = Sandbox::new();
+        let dir = s.fd();
+        fs::write(s.0.join("existing"), b"old").unwrap();
+        let version = upload_version(&upload_destination(&dir, "existing").unwrap().unwrap());
+        {
+            let mut temp = Temp::new(&dir).unwrap();
+            temp.file.write_all(b"partial upload").unwrap();
+        }
+        assert_eq!(fs::read(s.0.join("existing")).unwrap(), b"old");
+        fs::write(s.0.join("existing"), b"changed by another request").unwrap();
+        {
+            let mut temp = Temp::new(&dir).unwrap();
+            temp.file.write_all(b"do not publish").unwrap();
+            assert!(matches!(temp.replace("existing", &version), Err(error) if error.kind() == io::ErrorKind::AlreadyExists));
+        }
+        assert_eq!(fs::read(s.0.join("existing")).unwrap(), b"changed by another request");
+        assert_eq!(fs::read_dir(&s.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn replacement_never_follows_links_or_replaces_folders_or_special_files() {
+        let s = Sandbox::new();
+        let dir = s.fd();
+        fs::write(s.0.join("outside"), b"untouched").unwrap();
+        fs::create_dir(s.0.join("folder")).unwrap();
+        symlink(s.0.join("outside"), s.0.join("link")).unwrap();
+        let fifo = cstr(s.0.join("fifo").to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        for filename in ["folder", "link", "fifo"] {
+            assert!(upload_destination(&dir, filename).is_err());
+            let mut temp = Temp::new(&dir).unwrap();
+            temp.file.write_all(b"new").unwrap();
+            assert!(temp.replace(filename, "unconfirmed").is_err());
+        }
+        assert_eq!(fs::read(s.0.join("outside")).unwrap(), b"untouched");
+        assert!(upload_destination(&dir, "missing").unwrap().is_none());
+        assert!(upload_destination(&dir, "../outside").is_err());
+        assert_eq!(fs::read_dir(&s.0).unwrap().count(), 4);
     }
 }

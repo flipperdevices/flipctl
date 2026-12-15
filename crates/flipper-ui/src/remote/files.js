@@ -16,6 +16,8 @@
     listing = 0;
   let messageTimer = null;
   let dialogTarget = null;
+  let replacementDecision = null;
+  let uploadCheck = null;
   const destination = {
     root: "", path: "", entries: [], loading: false, available: false, generation: 0,
   };
@@ -49,11 +51,11 @@
       "/files/" + endpoint + "?" + new URLSearchParams({ ...where, ...extra })
     );
   }
-  async function request(endpoint, extra = {}, method = "GET", where) {
+  async function request(endpoint, extra = {}, method = "GET", where, signal) {
     const response = await fetch(url(endpoint, extra, where), {
       method,
       headers: method === "POST" ? { "X-Flipctl-Files": "1" } : {},
-      cache: "no-store",
+      cache: "no-store", signal,
     });
     let result;
     try {
@@ -382,6 +384,7 @@
     message("");
     dialogError("");
     action = kind;
+    $("dismiss").textContent = "Cancel";
     dialogTarget = { root, path, name: selected, kind: entries.find((entry) => entry.name === selected)?.kind };
     $("dialog").dataset.action = kind;
     $("dialog-title").textContent = {
@@ -620,10 +623,17 @@
   $("name").oninput = () => {
     if (action === "copy") { dialogError(""); copyControls(); }
   };
-  $("dialog").addEventListener("close", () => { destination.generation++; });
-  $("dialog").addEventListener("cancel", (event) => { if (busy) event.preventDefault(); });
+  $("dialog").addEventListener("close", () => {
+    destination.generation++;
+    if (!$("dialog").open) finishReplacement(false);
+  });
+  $("dialog").addEventListener("cancel", (event) => {
+    if (replacementDecision) { event.preventDefault(); finishReplacement(false); }
+    else if (busy) event.preventDefault();
+  });
   $("form").onsubmit = async (event) => {
     event.preventDefault();
+    if (action === "upload-replace") { finishReplacement(true); return; }
     if (action === "copy") { await copyItem(); return; }
     if (action === "delete") { await deleteItem(); return; }
     const kind = action, target = { ...dialogTarget }, newName = $("name").value;
@@ -644,11 +654,43 @@
       await navigate(target.root, target.path);
     }
   };
-  $("dismiss").onclick = () => { if (!busy) $("dialog").close(); };
-  function uploadOne(file, where, index, total) {
+  $("dismiss").onclick = () => {
+    if (replacementDecision) finishReplacement(false);
+    else if (!busy) $("dialog").close();
+  };
+  function finishReplacement(replace) {
+    if (!replacementDecision) return;
+    const resolve = replacementDecision;
+    replacementDecision = null;
+    if ($("dialog").open) $("dialog").close();
+    resolve(replace);
+  }
+  function confirmReplacement(file, where, existing) {
+    return new Promise((resolve) => {
+      replacementDecision = resolve;
+      action = "upload-replace";
+      $("dialog").dataset.action = action;
+      $("dialog-title").textContent = "Replace existing file?";
+      $("dialog-info").textContent = "“" + file.name + "” already exists in " + displayPath(where) +
+        ". Replace it with the file you are uploading? Existing: " + size(existing.size) +
+        ". New: " + size(file.size) + ". This cannot be undone.";
+      for (const id of ["name-label", "copy-browser", "copy-target", "copy-note", "copy-warning", "copy-progress", "dialog-error"])
+        $(id).hidden = true;
+      $("name").required = false;
+      $("name").disabled = true;
+      $("form").setAttribute("aria-busy", "false");
+      $("dismiss").textContent = "Cancel upload";
+      $("confirm").textContent = "Replace";
+      $("dismiss").disabled = $("confirm").disabled = false;
+      $("transfer-status").textContent = "Waiting for replacement confirmation";
+      $("dialog").showModal();
+      $("dismiss").focus();
+    });
+  }
+  function uploadOne(file, where, index, total, version) {
     return new Promise((resolve, reject) => {
       xhr = new XMLHttpRequest();
-      xhr.open("POST", url("upload", { name: file.name }, where));
+      xhr.open("POST", url("upload", { name: file.name, ...(version ? { replace: version } : {}) }, where));
       xhr.setRequestHeader("X-Flipctl-Files", "1");
       xhr.timeout = 0;
       $("transfer-name").textContent = "Uploading " + file.name;
@@ -680,9 +722,12 @@
             ),
           );
         }
-        xhr.status >= 200 && xhr.status < 300
-          ? resolve()
-          : reject(Error(data.error || "Upload failed"));
+        if (xhr.status >= 200 && xhr.status < 300) resolve();
+        else {
+          const error = Error(data.error || "Upload failed");
+          error.uploadConflict = xhr.status === 409 && data.upload_conflict === true;
+          reject(error);
+        }
       };
       xhr.onerror = () =>
         reject(
@@ -708,8 +753,32 @@
         if (cancelled) break;
         if (file.size > 8 * 1024 ** 3)
           throw Error(file.name + " exceeds the 8 GiB file limit.");
-        await uploadOne(file, where, index, files.length);
-        completed++;
+        // Both the picker and drag/drop use this path. Check on One for each
+        // item: a cached/truncated listing misses conflicts and repeated names.
+        for (;;) {
+          $("transfer-name").textContent = "Uploading " + file.name;
+          $("transfer-status").textContent = "Checking destination…";
+          $("progress").value = 0;
+          uploadCheck = new AbortController();
+          const existing = await request("upload-check", { name: file.name }, "GET", where, uploadCheck.signal);
+          uploadCheck = null;
+          if (cancelled) break;
+          if (existing.exists && !await confirmReplacement(file, where, existing)) {
+            cancelled = true;
+            break;
+          }
+          if (cancelled) break;
+          try {
+            await uploadOne(file, where, index, files.length, existing.version);
+            completed++;
+            break;
+          } catch (error) {
+            if (!error.uploadConflict) throw error;
+            xhr = null;
+            // The target appeared or changed after the check/confirmation.
+            // Recheck and ask again; never convert a conflict into silent replace.
+          }
+        }
       }
       message(
         completed +
@@ -718,10 +787,12 @@
       );
     } catch (error) {
       message(
-        error.message + " " + completed + " file(s) uploaded.",
+        (cancelled ? "Upload cancelled." : error.message) + " " + completed + " file(s) uploaded.",
         !cancelled,
       );
     } finally {
+      uploadCheck?.abort();
+      uploadCheck = null;
       xhr = null;
       busy = false;
       $("transfer").hidden = true;
@@ -732,6 +803,8 @@
   $("picker").onchange = () => upload($("picker").files);
   $("cancel").onclick = () => {
     cancelled = true;
+    finishReplacement(false);
+    uploadCheck?.abort();
     xhr?.abort();
   };
   function download() {
