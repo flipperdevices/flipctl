@@ -71,11 +71,11 @@ there are easy to undo by accident:
   AppImage and a plain script have neither and are skipped once: a bundle by the stamp
   beside its cache, a script by a set the process keeps, since it caches nothing.
 
-`tools/appimage/build.sh` makes the bundles on the host, and nothing aarch64 runs
-there: cargo cross in `flipctl-cross`, staging in `flipctl-bundle`, appimagetool's
-mksquashfs, the aarch64 runtime prepended as a file. Both tools are pinned in
-`tools/appimage/tools.lock`. A framework app links `libc`, `libm` and `libgcc_s` and
-the build fails by name on anything more.
+The apps and their bundler live in flipperdevices/flipctl-apps. Each pins a revision
+of this repository, by `git` and `rev` in its Cargo.toml or in a `framework.lock`, so
+a change to `flipctl-app` or `ui/` reaches an app only when its pin moves. The socket
+does not wait for a pin: a bundle already on a device asks whatever flipctl it finds
+for `/status` and the rest of `ipc.rs`, so keep that protocol compatible.
 
 A bundle started from a desktop hands itself to flipctl through `flipctl open` and the
 socket in `ipc.rs`; hosted, it gets `FLIPCTL_HOSTED=1`. Its window belongs to a

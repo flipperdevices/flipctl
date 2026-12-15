@@ -79,7 +79,8 @@ export component Shell inherits Window {
 // The status bar is not here. flipctl paints its own bar along the edge that is the
 // page's top (`status = true`), so a portrait page loses `status_bar_h` rows of its own
 // and gains the real bar, in the real font, saying the same things as everywhere else.
-// A page that draws its own bar instead leaves `status` off; see `docs/apps.md`.
+// A page that draws its own bar instead leaves `status` off; see `docs/apps.md` in
+// flipctl-apps.
 //
 // Slint cannot turn this for the app: the software renderer has no
 // `supports_transformations` and drops `transform-rotation` without a word. A page

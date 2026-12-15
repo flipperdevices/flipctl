@@ -8,18 +8,13 @@
 #
 # The build tree is where the build happens and nothing else: what runs is the
 # installed /usr/bin/flipctl, restarted through flipctl.service, the same one the
-# image boots. Apps are AppImages in ~/Apps on the device, built by
-# tools/appimage/build.sh and pushed with --apps; a deploy without it leaves them alone.
+# image boots. Apps are AppImages in ~/Apps on the device, built and pushed from
+# flipperdevices/flipctl-apps; a deploy here leaves them alone.
 #
 # Usage:
 #   ./build_deploy.sh                 headless, leaving the panel to its owner
 #   ./build_deploy.sh --panel         drive the real panel and its buttons
 #   ./build_deploy.sh --cross         build here for aarch64 in docker, not on the device
-#   ./build_deploy.sh --apps          also push target/appimage/*.AppImage to ~/Apps
-#                                     (on its own: push them and build nothing)
-#   ./build_deploy.sh --app NAME      push only NAME, as --apps would: a bundle by its
-#                                     directory under apps/, a script by its path there
-#                                     ("Network/ping.fap.py"). Repeatable
 #   ./build_deploy.sh --no-run        build only, install nothing, restart nothing
 #   ./build_deploy.sh --status        report what is running, change nothing
 #
@@ -66,27 +61,14 @@ APP_LOG="sudo journalctl _COMM=flipctl --no-pager -o cat -n"
 MODE=headless
 RUN=yes
 CROSS=no
-APPS=no
-# Whether anything was asked for beyond the bundles. `--apps` on its own means the
-# bundles and nothing else: no source copy, no build, no restart. Without this a bare
-# --apps falls into the device build below, which is minutes of compiling for a file
-# copy nobody asked to compile for.
-BUILD=no
-# The apps --app named; empty pushes them all.
-ONLY=()
 while [ $# -gt 0 ]; do
     case "$1" in
-        --panel)   MODE=panel; BUILD=yes ;;
-        --headless) MODE=headless; BUILD=yes ;;
-        --cross)   CROSS=yes; BUILD=yes ;;
-        --apps)    APPS=yes ;;
-        --app)
-            [ $# -ge 2 ] || { echo "--app needs a name" >&2; exit 2; }
-            APPS=yes; ONLY+=("$2"); shift ;;
-        --app=*)   APPS=yes; ONLY+=("${1#--app=}") ;;
-        --no-run)  RUN=no; BUILD=yes ;;
+        --panel)   MODE=panel ;;
+        --headless) MODE=headless ;;
+        --cross)   CROSS=yes ;;
+        --no-run)  RUN=no ;;
         --status)  MODE=status ;;
-        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -123,89 +105,6 @@ guard='test -e /sys/firmware/devicetree/base/model &&
 if ! run "$guard"; then
     echo "refusing: $HOST does not report itself as a Flipper One" >&2
     exit 1
-fi
-
-# The bundles. Built by tools/appimage/build.sh, not here: a deploy is a binary and a
-# restart, and a bundle is a release artefact with a build of its own.
-push_apps() {
-    local here found app name
-    here=$(cd "$(dirname "$0")" && pwd)
-    found=no
-    local id folder rel
-    # What --app named and was found, to refuse a name that matched nothing.
-    local pushed=()
-    wanted() {
-        local n
-        [ ${#ONLY[@]} -eq 0 ] && return 0
-        for n in "${ONLY[@]}"; do [ "$n" = "$1" ] && return 0; done
-        return 1
-    }
-    for app in "$here"/target/appimage/*.AppImage; do
-        [ -e "$app" ] || continue
-        name=$(basename "$app")
-        id=${name%-aarch64.fap.AppImage}
-        wanted "$id" || continue
-        found=yes
-        pushed+=("$id")
-        # An app may say which folder of the Apps list it belongs in, which is how the
-        # runtimes stay out of the top level. Read from the source manifest, because
-        # the bundle carries only the keys flipctl itself reads.
-        folder=$(sed -n 's/^folder *= *"\(.*\)"/\1/p' "$here/apps/$id/app.toml" 2>/dev/null | head -1)
-        rel=$name
-        [ -n "$folder" ] && rel="$folder/$name"
-        echo "== pushing $rel to ~/Apps =="
-        run "mkdir -p \"\$HOME/Apps/$folder\" && cat > \"\$HOME/Apps/$rel.new\" && chmod 755 \"\$HOME/Apps/$rel.new\" && mv -f \"\$HOME/Apps/$rel.new\" \"\$HOME/Apps/$rel\"" \
-            < "$app"
-    done
-
-    # Script apps: every .py under apps/ that is not part of a bundle's source, sent
-    # as a tar so a folder here lands as the same folder there. flipctl groups the
-    # Apps list by those folders, so the layout is the menu.
-    local scripts
-    # Found the way flipctl finds them: the block in the head makes a file an app,
-    # whatever its extension, so a new language needs nothing here.
-    # A bundle's build tree is tens of thousands of files and never holds an app.
-    scripts=$(cd "$here/apps" && find . -name target -prune -o -type f -not -path "*/__pycache__/*" -print \
-        | while IFS= read -r f; do
-            # A bundle's own sources are not script apps, and its manifest can be any
-            # number of directories above the file: python-runtime/flipctl/*.py is
-            # the runtime's library, not something to drop in the Apps folder.
-            d=$(dirname "$f")
-            while [ "$d" != "." ] && [ ! -e "$d/app.toml" ]; do d=$(dirname "$d"); done
-            # An if, not a test-and-print: the last file found is usually an
-            # excluded one, and under set -e a false status there ends the deploy.
-            # A folder may carry an icon.png for its own row, which has no block to
-            # find it by: named rather than sniffed, so nothing else in a folder is
-            # swept along.
-            if [ "$d" = "." ] && wanted "${f#./}" && { [ "$(basename "$f")" = icon.png ] \
-                    || head -c 8192 "$f" | grep -q "/// flipctl"; }; then
-                printf '%s\n' "$f"
-            fi
-        done)
-    if [ -n "$scripts" ]; then
-        while IFS= read -r f; do pushed+=("${f#./}"); done <<< "$scripts"
-        found=yes
-        printf '%s\n' "$scripts" | sed 's|^\./|== pushing |;s|$| to ~/Apps ==|'
-        printf '%s\n' "$scripts" | tar czf - -C "$here/apps" -T - \
-            | run "mkdir -p ~/Apps && tar xzf - -C ~/Apps"
-    fi
-    local n p missing=no
-    for n in "${ONLY[@]}"; do
-        for p in "${pushed[@]}"; do [ "$p" = "$n" ] && continue 2; done
-        echo "--app $n: no such bundle in target/appimage or script under apps/" >&2
-        missing=yes
-    done
-    [ "$missing" = no ] || exit 1
-    if [ "$found" = no ]; then
-        echo "--apps: nothing under target/appimage; run tools/appimage/build.sh first" >&2
-    fi
-}
-
-# Bundles alone: push them and stop. flipctl is not rebuilt, reinstalled or
-# restarted, because none of that is needed to put a file in a folder.
-if [ "$APPS" = yes ] && [ "$BUILD" = no ]; then
-    push_apps
-    exit 0
 fi
 
 if [ "$MODE" = status ]; then
@@ -369,10 +268,6 @@ run "sudo install -m 755 $BUILT $BIN.new && \
      sudo mv -f $BIN.new $BIN && \
      sudo mkdir -p $SHARE/assets/remote && \
      sudo cp -a ~/$DEST/crates/flipper-ui/assets/remote/. $SHARE/assets/remote/"
-
-if [ "$APPS" = yes ]; then
-    push_apps
-fi
 
 # What a bundle needs from the machine, until the image ships it (systemd/README.md
 # lists the same things as the image's obligation). The AppImage runtime mounts a

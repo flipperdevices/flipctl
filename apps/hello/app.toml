@@ -1,3 +1,0 @@
-name = "Hello World"
-icon = "icon.png"
-wayland = "./target/release/hello-app"

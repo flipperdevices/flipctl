@@ -27,18 +27,13 @@ echo "== app bundles and scripts (needs the bundle feature) =="
 cargo test --quiet -p flipper-ui --features bundle --test app
 cargo test --quiet -p flipper-ui --features bundle --lib script::
 
-echo "== the app bundler =="
-if command -v python3 >/dev/null 2>&1; then
-    python3 -m unittest discover -q -s tools/appimage -p 'test_*.py'
-else
-    echo "bundler tests: skipped, no python3"
-fi
+echo "== shell scripts =="
 if command -v shellcheck >/dev/null 2>&1; then
     # Two lines, not `check && echo`. set -e does not fire for a command that is
     # not the last in an AND-OR list, so the `&&` form swallowed a failing check
     # entirely: nothing printed, nothing failed, and the suite went on to say it
     # was all green. Whatever runs here has to stand on its own.
-    shellcheck tools/appimage/build.sh tools/appimage/AppRun.in
+    shellcheck ci/*.sh scripts/*.sh run_me.sh
     echo "shellcheck: clean"
 else
     echo "shellcheck: skipped"
@@ -72,25 +67,19 @@ fi
 if cargo about --version >/dev/null 2>&1; then
     # Regenerate into a temporary file and compare: the point is that the
     # committed attribution still matches Cargo.lock, and --fail catches a
-    # dependency whose license is not in about.toml's accepted list. The same for
-    # each app, whose bundle carries its own file.
-    check_licenses() {
-        tmp=$(mktemp)
-        cargo about generate --fail --manifest-path "$1" $2 \
-            -c about.toml about.hbs -o "$tmp" >/dev/null 2>&1
-        if cmp -s "$tmp" "$3"; then
-            echo "$3: up to date"
-        else
-            echo "$3 is stale: run scripts/gen-third-party-licenses.sh" >&2
-            rm -f "$tmp"
-            exit 1
-        fi
+    # dependency whose license is not in about.toml's accepted list.
+    tmp=$(mktemp)
+    cargo about generate --fail --manifest-path bin/flipctl/Cargo.toml \
+        --features device,slint,remote,wayland,gpu \
+        -c about.toml about.hbs -o "$tmp" >/dev/null 2>&1
+    if cmp -s "$tmp" THIRD-PARTY-LICENSES.md; then
+        echo "THIRD-PARTY-LICENSES.md: up to date"
         rm -f "$tmp"
-    }
-    check_licenses bin/flipctl/Cargo.toml "--features device,slint,remote,wayland,gpu" THIRD-PARTY-LICENSES.md
-    for app in apps/*/Cargo.toml; do
-        check_licenses "$app" "" "$(dirname "$app")/THIRD-PARTY-LICENSES.md"
-    done
+    else
+        echo "THIRD-PARTY-LICENSES.md is stale: run scripts/gen-third-party-licenses.sh" >&2
+        rm -f "$tmp"
+        exit 1
+    fi
 else
     echo "third-party licenses: skipped, no cargo-about"
 fi
