@@ -34,9 +34,10 @@ fn sandbox() -> PathBuf {
     .clone()
 }
 
-/// A fresh Apps folder for one test.
+/// A fresh Apps folder for one test, kept apart from the cache and data homes so no
+/// test's name can wipe them under another running beside it.
 fn apps_folder(name: &str) -> PathBuf {
-    let dir = sandbox().join(name);
+    let dir = sandbox().join("apps").join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("mkdir");
     dir
