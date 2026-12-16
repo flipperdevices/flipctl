@@ -41,6 +41,3 @@ features = ["compat-1-2", "backend-winit-wayland", "renderer-software", "std"]
 [dependencies.i-slint-common]
 version = "=1.17.1"
 features = ["fontconfig-dlopen"]
-
-[build-dependencies]
-flipper-tokens = { path = "../flipper-tokens" }
