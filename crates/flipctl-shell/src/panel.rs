@@ -189,13 +189,15 @@ pub(crate) struct Flash {
     /// True when the flash belongs to a dialog's buttons, which are drawn by
     /// the dialog rather than the screen underneath.
     dialog: bool,
+    /// A frame with the flash in it has been committed, so the next turn acts.
+    drawn: bool,
 }
 
 #[cfg(all(feature = "device", feature = "slint"))]
 impl Flash {
     /// Flash the selected row, then act.
     pub(crate) fn row(&mut self, key: flipper_ui::FlipperKey, now: std::time::Instant) {
-        *self = Flash { until: Some(now), key: Some(key), slot: None, dialog: false };
+        *self = Flash { until: Some(now), key: Some(key), slot: None, ..Flash::default() };
     }
     /// Flash one soft-key slot, then act.
     pub(crate) fn soft(
@@ -204,12 +206,12 @@ impl Flash {
         slot: usize,
         now: std::time::Instant,
     ) {
-        *self = Flash { until: Some(now), key: Some(key), slot: Some(slot), dialog: false };
+        *self = Flash { until: Some(now), key: Some(key), slot: Some(slot), ..Flash::default() };
     }
     /// Flash one slot and act on nothing: the key has already been handled
     /// elsewhere, which is the case for a key an app owns.
     pub(crate) fn only(&mut self, slot: usize, now: std::time::Instant) {
-        *self = Flash { until: Some(now), key: None, slot: Some(slot), dialog: false };
+        *self = Flash { until: Some(now), key: None, slot: Some(slot), ..Flash::default() };
     }
     /// Flash one of a dialog's buttons, then act.
     pub(crate) fn button(
@@ -218,7 +220,13 @@ impl Flash {
         slot: usize,
         now: std::time::Instant,
     ) {
-        *self = Flash { until: Some(now), key: Some(key), slot: Some(slot), dialog: true };
+        *self = Flash {
+            until: Some(now),
+            key: Some(key),
+            slot: Some(slot),
+            dialog: true,
+            ..Flash::default()
+        };
     }
     /// Drop a flash without acting on it, for a screen change that has already
     /// happened.
@@ -246,12 +254,17 @@ impl Flash {
             _ => -1,
         }
     }
-    /// Once the flash has been seen, the key to act on and the slot it was.
+    /// The frame just committed had the flash in it.
+    pub(crate) fn seen(&mut self) {
+        self.drawn = self.until.is_some();
+    }
+    /// Once the flash has been seen, the key to act on and the slot it was. The
+    /// deadline only matters for a flash that is never drawn.
     pub(crate) fn expired(
         &mut self,
         now: std::time::Instant,
     ) -> Option<(flipper_ui::FlipperKey, Option<usize>)> {
-        if self.until.is_some_and(|until| now >= until) {
+        if self.drawn || self.until.is_some_and(|until| now >= until) {
             let taken = std::mem::take(self);
             return taken.key.map(|k| (k, taken.slot));
         }
@@ -1346,6 +1359,9 @@ pub fn panel(
                 if !app_owns_panel {
                     view.commit(composed, damage)?;
                 }
+            }
+            if !app_owns_panel {
+                shell.press.seen();
             }
             let took = commit_start.elapsed();
             commit_total += took;

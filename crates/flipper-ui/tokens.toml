@@ -626,7 +626,7 @@ menu  = 3   # MenuSelectorFrame, dialog body
 box   = 4   # MessageBox, bottom-bar button top corners, keyboard container
 
 [timing]
-press_flash_ms   = 30    # bottom-bar button, next scene usually replaces the view
+press_flash_ms   = 30    # longest a press waits for its flash to be drawn, see docs/inventory.md
 toast_ms         = 1600  # wifi.js, how long a modal's pill stays up
 notice_ms        = 1000  # app manager's installed, uninstalled and already-installed dialogs, which close themselves
 chevron_flash_ms = 120   # toggle chevron tap, must outlast the 200ms icon tick

@@ -961,3 +961,11 @@ menu.js lays rows in a 224px container, so a row's status ended at x223 while th
 selector and the dividers run to x251/x247. The Figma menus (e.g. 6553:228905) end
 the value 5px inside the selector, at x247. A row is now the selector's width (247,
 or 244 beside the scrollbar); `list_container_w` is no longer read.
+
+## Press flash, 2026-12-16
+
+The prototype holds a press flash for 30ms and then acts. The port acts on the turn
+after the frame with the flash in it has been committed instead, so the inverted row
+is on glass for one frame, about 28ms. Measured on Ok in the menu, key to new screen
+on glass went from 58ms (41..70) to 41ms (41..48). `press_flash_ms` remains as the
+longest a press waits when no frame with its flash is drawn.

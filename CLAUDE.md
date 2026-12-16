@@ -137,9 +137,10 @@ counts as still being on the screen underneath it. Prefer being told over pollin
 `netlink.rs` has the socket and the attribute walkers, and adding a subscription is
 a protocol number and a group mask.
 
-**The render loop shows a press before acting on it.** `Flash` holds the key for
-`press_flash_ms`, and the action fires when the flash expires, so the inverted row
-is drawn at least once. Do not act directly in the key handler for anything that
+**The render loop shows a press before acting on it.** `Flash` holds the key until
+a frame with the inverted row has been committed and acts on the next turn, so the
+press is on glass for one frame. `press_flash_ms` is only the fallback for a flash
+that is never drawn. Do not act directly in the key handler for anything that
 changes screen.
 
 ## Invariants that fail silently
