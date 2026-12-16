@@ -4,19 +4,21 @@
 #[cfg(feature = "slint")]
 mod apps;
 #[cfg(feature = "slint")]
-mod demo;
-#[cfg(feature = "slint")]
 mod detail;
 #[cfg(feature = "slint")]
 mod dialog;
 #[cfg(feature = "wayland")]
 mod hosted;
+#[cfg(feature = "slint")]
+mod menu;
 mod panel;
 mod png;
 #[cfg(feature = "slint")]
 mod screens;
 #[cfg(feature = "slint")]
 mod switcher;
+#[cfg(all(feature = "device", feature = "slint", feature = "remote"))]
+mod web;
 #[cfg(feature = "slint")]
 mod wifi;
 

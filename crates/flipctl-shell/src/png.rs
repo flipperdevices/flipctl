@@ -20,11 +20,11 @@ pub fn png(
     };
     use crate::dialog::{apply_text_input, DIALOG_MAX_LINES, DIALOG_TEXT_W};
     use crate::screens::{apply_idle, apply_status, show_idle_anim};
-    use crate::{demo, detail, wifi};
+    use crate::{detail, menu, wifi};
 
     let window = FlipperSlintPlatform::install();
     // Root defaults to the idle screen, which is what a headless render shows.
-    let screen = demo::build();
+    let screen = menu::build();
     screen.show().expect("show");
     let mut status = flipper_ui::StatusSource::new(Duration::from_millis(0));
     if let Some(now) = status.poll() {
@@ -74,15 +74,15 @@ pub fn png(
             }
         }
         let menu = match name {
-            "network" => &demo::NETWORK,
-            "settings" => &demo::SETTINGS,
-            "leds" => &demo::LEDS,
-            "power" => &demo::POWER,
-            "haptics" => &demo::HAPTICS,
-            "system-menu" => &demo::SYSTEM,
-            _ => &demo::MAIN,
+            "network" => &menu::NETWORK,
+            "settings" => &menu::SETTINGS,
+            "leds" => &menu::LEDS,
+            "power" => &menu::POWER,
+            "haptics" => &menu::HAPTICS,
+            "system-menu" => &menu::SYSTEM,
+            _ => &menu::MAIN,
         };
-        demo::apply_menu(&screen, menu, &net);
+        menu::apply_menu(&screen, menu, &net);
         screen.set_selected(select.unwrap_or(0));
         screen.set_screen(Screen::Menu);
     }
@@ -114,7 +114,7 @@ pub fn png(
                 let rows = manager_info_rows(app);
                 screen.set_detail_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
                 let remove = if app.shipped() { "" } else { "Uninstall" };
-                screen.set_detail_buttons(demo::labels(&["", "", "", "Run", remove]));
+                screen.set_detail_buttons(menu::labels(&["", "", "", "Run", remove]));
                 screen.set_breadcrumb(manager_info_trail(app).as_str().into());
                 screen.set_screen(Screen::ManagerInfo);
             }
@@ -127,16 +127,16 @@ pub fn png(
     // runs on actually reports.
     if let Some(name) = which.as_deref() {
         let want = match name {
-            "system" | "system-qr" => Some(demo::Detail::System),
-            "revisions" | "revisions-qr" => Some(demo::Detail::Revisions),
-            "ethernet" => Some(demo::Detail::Ethernet),
-            "routing" => Some(demo::Detail::Routing),
-            "disk" => Some(demo::Detail::Disk),
-            "battery" => Some(demo::Detail::Battery),
+            "system" | "system-qr" => Some(menu::Detail::System),
+            "revisions" | "revisions-qr" => Some(menu::Detail::Revisions),
+            "ethernet" => Some(menu::Detail::Ethernet),
+            "routing" => Some(menu::Detail::Routing),
+            "disk" => Some(menu::Detail::Disk),
+            "battery" => Some(menu::Detail::Battery),
             "modem" | "modem-device" | "modem-sim" | "modem-signal" | "modem-network"
-            | "modem-config" => Some(demo::Detail::Modem),
-            "update" => Some(demo::Detail::Update),
-            "profile" => Some(demo::Detail::Profile),
+            | "modem-config" => Some(menu::Detail::Modem),
+            "update" => Some(menu::Detail::Update),
+            "profile" => Some(menu::Detail::Profile),
             _ => None,
         };
         if let Some(want) = want {
@@ -193,9 +193,9 @@ pub fn png(
                 screen.set_detail_qr(
                     open.qr_lines().and_then(|l| detail::qr_image(&l)).unwrap_or_default(),
                 );
-                screen.set_detail_buttons(demo::labels(&["", "", "", "", ""]));
+                screen.set_detail_buttons(menu::labels(&["", "", "", "", ""]));
             } else {
-                screen.set_detail_buttons(demo::labels(
+                screen.set_detail_buttons(menu::labels(
                     &open.buttons(&applying, select.unwrap_or(0)),
                 ));
             }
@@ -209,13 +209,13 @@ pub fn png(
             // Routing info and 5G Modem live under Network, the rest under
             // Settings, which is what the real breadcrumb derives from the stack.
             let parent = match want {
-                demo::Detail::Routing | demo::Detail::Modem | demo::Detail::Ethernet => "Network",
-                demo::Detail::Battery => "Settings > Power",
+                menu::Detail::Routing | menu::Detail::Modem | menu::Detail::Ethernet => "Network",
+                menu::Detail::Battery => "Settings > Power",
                 _ => "Settings > System",
             };
             let leaf = match want {
-                demo::Detail::Revisions => {
-                    format!("{} > {}", demo::Detail::System.title(), want.title())
+                menu::Detail::Revisions => {
+                    format!("{} > {}", menu::Detail::System.title(), want.title())
                 }
                 _ => want.title().to_string(),
             };

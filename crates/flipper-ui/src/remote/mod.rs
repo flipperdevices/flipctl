@@ -39,7 +39,6 @@ mod sysupdate;
 /// screen changes.
 const MAX_FPS: u64 = 30;
 
-/// 8-byte little-endian header, then `w * h` bytes of 8-bit greyscale.
 /// Cap on a POST /input body. The only bodies are small JSON key events, so this
 /// bounds what an unauthenticated caller can make us allocate. Named because a
 /// bare 256 next to a panel-sized buffer reads like a width.
@@ -49,6 +48,7 @@ const MAX_INPUT_BODY: usize = 256; // not-a-panel-dimension
 /// folder, so larger than a key event and still nothing worth allocating for.
 const MAX_ACTION_BODY: usize = 1024; // not-a-panel-dimension
 
+/// 8-byte little-endian header, then `w * h` bytes of 8-bit greyscale.
 const HEADER: usize = 8;
 
 /// How long a still screen goes without sending anything before a heartbeat does.
