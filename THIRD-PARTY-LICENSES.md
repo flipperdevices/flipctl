@@ -4803,8 +4803,8 @@ SOFTWARE.
 ## MIT License (MIT)
 
 Used by:
-  * flipctl 0.1.0 (https://crates.io/crates/flipctl)
-  * flipctl-shell 0.1.0 (https://crates.io/crates/flipctl-shell)
+  * flipctl 0.1.0 (https://github.com/flipperdevices/flipctl)
+  * flipctl-shell 0.1.0 (https://github.com/flipperdevices/flipctl)
   * flipper-gfx 0.1.0 (https://crates.io/crates/flipper-gfx)
   * flipper-host 0.1.0 (https://crates.io/crates/flipper-host)
   * flipper-log 0.1.0 (https://crates.io/crates/flipper-log)

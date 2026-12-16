@@ -3,6 +3,7 @@ name = "flipctl-shell"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "flipctl's screens and render loop, on the panel, a compositor or a PNG"
 
 [features]

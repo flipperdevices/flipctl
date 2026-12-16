@@ -12,6 +12,7 @@ name = "flipper-boot-menu"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "The Flipper One boot menu: choose a profile, kexec into it"
 
 [dependencies]

@@ -3,6 +3,7 @@ name = "flipctl"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "Walks every flipper-ui component on the panel, a serial console or a browser"
 
 # Each feature is the shell's own: see crates/flipctl-shell/Cargo.toml.
