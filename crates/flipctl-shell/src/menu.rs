@@ -475,7 +475,7 @@ pub static SETTINGS: Menu = Menu {
         Row { label: "Haptics & LEDs", icon: 17, frames: 1, stat: Stat::None, act: Act::Sub(&HAPTICS) },
         Row { label: "System", icon: 18, frames: 1, stat: Stat::None, act: Act::Sub(&SYSTEM) },
         Row { label: "About", icon: 19, frames: 1, stat: Stat::None, act: Act::Unported },
-        Row { label: "App Manager", icon: 0, frames: 1, stat: Stat::None, act: Act::Manager },
+        Row { label: "App Manager", icon: 3, frames: 1, stat: Stat::None, act: Act::Manager },
     ],
 };
 

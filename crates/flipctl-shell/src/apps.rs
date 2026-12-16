@@ -199,14 +199,15 @@ pub(crate) fn manager_info_trail(app: &flipper_ui::AppEntry) -> String {
 }
 
 /// The manager's list: every installed app, flat, whatever folder it sits in, with
-/// the runtime tag beside it as the Apps list shows it so the two read alike.
+/// its icon and the runtime tag beside it as the Apps list shows them so the two
+/// read alike.
 pub(crate) fn manager_labels(apps: &[flipper_ui::AppEntry]) -> Vec<AppLabel> {
     apps.iter()
         .map(|app| AppLabel {
             label: app.name.clone(),
             tag: String::new(),
             status: app.tag().to_string(),
-            icon: None,
+            icon: app.icon_path(),
             folder: false,
         })
         .collect()
