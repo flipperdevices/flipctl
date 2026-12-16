@@ -121,12 +121,15 @@ impl Host {
             ),
         )?;
 
+        // Direct scan-out has nothing to scan out to on a headless output, and every
+        // try logs "Failed to get backend DRM FD"; we only ever read the composited frame.
         let mut cmd = Command::new("sway");
         cmd.arg("-c")
             .arg(&config)
             .env("XDG_RUNTIME_DIR", &dir)
             .env("WLR_BACKENDS", "headless")
             .env("WLR_LIBINPUT_NO_DEVICES", "1")
+            .env("WLR_SCENE_DISABLE_DIRECT_SCANOUT", "1")
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("WAYLAND_SOCKET")
             .stdin(Stdio::null());
