@@ -41,7 +41,7 @@ PORT="${REMOTE_PORT:-8899}"
 # No default peer any more: it pointed at 127.0.0.1:8899, which is the port flipctl
 # now serves, so the comparison would have been against ourselves.
 PEER="${PEER-}"
-DEST="flipctl-slint"
+DEST="flipctl"
 UNIT="flipctl"
 BIN="/usr/bin/flipctl"
 SHARE="/usr/share/flipctl"

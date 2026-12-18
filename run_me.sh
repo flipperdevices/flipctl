@@ -4,7 +4,7 @@
 #
 # Meant to be run ON the Flipper One, from the tree build_deploy.sh copies over:
 #
-#     ssh user@flipper 'cd flipctl-slint && ./run_me.sh'
+#     ssh user@flipper 'cd flipctl && ./run_me.sh'
 #
 # It builds nothing. Use build_deploy.sh to copy and compile; this is the last two
 # steps of a deploy, which are the ones worth having as one command on the device:

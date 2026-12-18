@@ -1,4 +1,4 @@
-# flipctl-slint
+# flipctl
 
 Slint implementation of the Flipper One UI: the shared component library plus a
 demo binary that drives the 256x144 SPI panel, its buttons, and a browser view.
