@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Flipper One Files</title>
+  <link rel="stylesheet" href="/files/style.css" />
+  <main>
+    <header>
+      <div>
+        <h1>Files</h1>
+        <p>Your files on One. Transfer them directly from this browser.</p>
+      </div>
+      <button id="refresh" data-action="refresh">Refresh</button>
+    </header>
+    <div id="message" role="status" aria-live="polite" aria-atomic="true" hidden>
+      <span id="message-text"></span>
+      <button id="message-dismiss" aria-label="Dismiss notification">×</button>
+    </div>
+    <div class="layout">
+      <aside>
+        <h2>Locations</h2>
+        <div id="locations"></div>
+        <p class="hint">
+          Mounted USB drives and microSD cards appear here. Refresh after
+          connecting a drive.
+        </p>
+      </aside>
+      <section>
+        <div class="panel" id="dropzone">
+          <div class="toolbar">
+            <button id="up" aria-label="Parent folder">↑</button>
+            <div class="path" id="path"></div>
+          </div>
+          <div class="selection">
+            <div class="transfer-actions">
+              <button class="primary" id="upload" data-action="upload" disabled>Upload files</button>
+              <button id="download" data-action="download" disabled>Download</button>
+            </div>
+            <input id="picker" type="file" multiple hidden />
+            <button id="mkdir" data-action="mkdir" disabled>New folder</button>
+            <button id="copy" data-action="copy" disabled>Copy to…</button>
+            <button id="rename" data-action="rename" disabled>Rename</button>
+            <button id="delete" data-action="delete" class="danger" disabled>Delete</button>
+            <span id="selected">Select a file or folder</span>
+          </div>
+          <div id="drop-hint" role="region" aria-label="File upload">
+            <strong id="drop-title">Drop files here to upload</strong>
+            <span id="drop-destination">Choose a folder to upload files.</span>
+            <span class="drop-help">or use Upload files above</span>
+          </div>
+          <p id="listing-note" class="listing-note" role="status" hidden></p>
+          <div class="table-wrap">
+            <table aria-label="Files">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Size</th>
+                  <th class="modified">Modified</th>
+                </tr>
+              </thead>
+              <tbody id="entries"></tbody>
+            </table>
+            <div class="empty" id="empty">Loading locations…</div>
+          </div>
+          <div class="foot">
+            <span id="count"></span
+            ><label class="check"
+              ><input type="checkbox" id="hidden" />Show hidden files</label
+            ><span>Max 8 GiB per file</span>
+          </div>
+        </div>
+        <div id="transfer" hidden>
+          <header>
+            <strong id="transfer-name"></strong
+            ><button id="cancel">Cancel</button>
+          </header>
+          <progress id="progress" max="100" value="0"></progress
+          ><small id="transfer-status"></small>
+        </div>
+      </section>
+    </div>
+    <div id="context-menu" role="menu" aria-label="File actions" hidden>
+      <button role="menuitem" tabindex="-1" data-action="open">Open folder</button>
+      <button role="menuitem" tabindex="-1" data-action="download">Download</button>
+      <button role="menuitem" tabindex="-1" data-action="copy">Copy to…</button>
+      <button role="menuitem" tabindex="-1" data-action="rename">Rename</button>
+      <button role="menuitem" tabindex="-1" data-action="upload">Upload files</button>
+      <button role="menuitem" tabindex="-1" data-action="mkdir">New folder</button>
+      <button role="menuitem" tabindex="-1" data-action="refresh">Refresh</button>
+      <hr role="separator" />
+      <button role="menuitem" tabindex="-1" data-action="delete" class="danger">Delete</button>
+    </div>
+    <dialog id="dialog">
+      <form id="form">
+        <h2 id="dialog-title"></h2>
+        <p id="dialog-info"></p>
+        <div id="copy-browser" hidden>
+          <label>Destination location<select id="dest-root"></select></label>
+          <div class="folder-browser">
+            <div class="folder-navigation">
+              <button type="button" id="dest-up" aria-label="Destination parent folder">↑</button>
+              <nav id="dest-breadcrumbs" aria-label="Destination path"></nav>
+            </div>
+            <div id="dest-folders" role="group" aria-label="Destination folders"></div>
+            <p id="dest-empty" role="status"></p>
+            <p id="dest-listing-note" class="listing-note" role="status" hidden></p>
+          </div>
+          <label class="check"><input type="checkbox" id="dest-hidden" />Show hidden folders</label>
+        </div>
+        <label id="name-label">Name<input id="name" required maxlength="255" autocomplete="off" /></label>
+        <p id="copy-target" hidden></p>
+        <p id="copy-note" class="hint" hidden></p>
+        <p id="copy-warning" role="status" hidden></p>
+        <p id="dialog-error" role="alert" hidden></p>
+        <div id="copy-progress" role="region" aria-label="Copy progress" hidden>
+          <div class="copy-progress-heading">
+            <strong id="copy-progress-text" role="status">Preparing copy…</strong>
+            <strong id="copy-percent"></strong>
+          </div>
+          <progress id="copy-meter" max="100" aria-label="Overall copy progress"></progress>
+          <span id="copy-current-label">Current file</span>
+          <strong id="copy-current-file"></strong>
+          <span id="copy-file-bytes"></span>
+          <p id="copy-overall"></p>
+          <span id="copy-timing"></span>
+        </div>
+        <footer>
+          <button type="button" id="dismiss">Cancel</button
+          ><button class="primary" id="confirm" type="submit">Save</button>
+        </footer>
+      </form>
+    </dialog>
+  </main>
+  <script src="/remote.js"></script>
+  <script src="/files/app.js"></script>
+</html>

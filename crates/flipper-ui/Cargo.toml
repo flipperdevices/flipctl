@@ -15,7 +15,7 @@ default = []
 device = ["drm", "drm-ffi"]
 # Built-in browser remote view. Default off so flipperos-installer and
 # flipper-boot-menu never pay for it.
-remote = []
+remote = ["dep:serde_json"]
 # Hosting other programs: they are clients of a compositor, read with
 # wlr-screencopy and driven with a virtual keyboard. Off by default, and
 # deliberately so: the installer, the boot menu and recovery draw their own UI and

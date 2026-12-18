@@ -266,10 +266,12 @@ function flipperTabs(side) {
   const nav = document.createElement('nav');
   nav.className = 'tabs';
   const apps = /\/apps(\.html)?$/.test(location.pathname);
+  const files = /\/files(\.html)?$/.test(location.pathname);
   const update = /\/update(\.html)?$/.test(location.pathname);
   for (const [href, label, here] of [
-    ['./', 'FlipCTL Remote Control', !apps && !update],
+    ['./', 'FlipCTL Remote Control', !apps && !update && !files],
     ['apps', 'App Manager', apps],
+    ['files', 'Files', files],
     ['update', 'System Update', update],
   ]) {
     const a = document.createElement('a');

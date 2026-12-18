@@ -344,3 +344,255 @@ fn the_update_page_hands_debug_mode_to_the_loop() {
     assert_eq!(view.take_debug(), Some(true));
     assert_eq!(view.take_debug(), None, "taking it clears it");
 }
+
+/// Files serves its embedded assets without requiring a storage root or write header.
+#[test]
+fn serves_file_storage_page_and_assets() {
+    let view = view();
+    let addr = view.addr();
+    for (path, expected) in [
+        ("/files", "href=\"/files/style.css\""),
+        ("/files.html", "src=\"/files/app.js\""),
+        ("/files?preview=1", "File actions"),
+        ("/files/style.css?v=1", ":root"),
+        ("/files/app.js?v=1", "use strict"),
+    ] {
+        let (status, body) = request(addr, &format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n"));
+        assert!(status.contains("200"), "{path}: {status}");
+        assert!(String::from_utf8_lossy(&body).contains(expected), "{path}: missing {expected}");
+    }
+}
+
+/// File mutations and transfers use the real HTTP parser, descriptor traversal and
+/// filesystem. A subprocess owns a temporary HOME: the test neither writes to
+/// the runner's home nor changes the environment of parallel HTTP tests.
+#[test]
+fn file_storage_round_trip_and_interruption() {
+    use std::fs;
+    use std::net::Shutdown;
+    use std::path::PathBuf;
+    let relative = format!(
+        "flipctl-files-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    );
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+    if std::env::var_os("FLIPCTL_FILES_TEST_CHILD").is_none() {
+        let home = Cleanup(std::env::temp_dir().join(&relative));
+        fs::create_dir(&home.0).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "file_storage_round_trip_and_interruption", "--nocapture"])
+            .env("HOME", &home.0)
+            .env("FLIPCTL_FILES_TEST_CHILD", "1")
+            .status().unwrap();
+        assert!(status.success(), "file storage subprocess failed: {status}");
+        return;
+    }
+    let sandbox = Cleanup(PathBuf::from(std::env::var_os("HOME").unwrap()).join(&relative));
+    fs::create_dir(&sandbox.0).unwrap();
+    let remote = view();
+    let addr = remote.addr();
+    let get = |route: &str| request(addr, &format!("GET {route} HTTP/1.1\r\nHost: test\r\n\r\n"));
+    let post = |route: &str, body: &str| {
+        request(addr, &format!("POST {route} HTTP/1.1\r\nHost: test\r\nX-Flipctl-Files: 1\r\nContent-Length: {}\r\n\r\n{body}", body.len()))
+    };
+    let query = format!("root=home&path={relative}");
+    use std::os::unix::fs::PermissionsExt;
+    let mask = fs::read_to_string("/proc/self/status").unwrap().lines()
+        .find_map(|line| line.strip_prefix("Umask:").map(|value| u32::from_str_radix(value.trim(), 8).unwrap())).unwrap();
+    let apps = PathBuf::from(std::env::var_os("HOME").unwrap()).join("Apps/Tools");
+    fs::create_dir_all(&apps).unwrap();
+    let (status, _) = post("/files/upload?root=home&path=Apps/Tools&name=Test.AppImage", "bundle");
+    assert!(status.contains("200"));
+    assert_eq!(fs::metadata(apps.join("Test.AppImage")).unwrap().permissions().mode() & 0o777, 0o777 & !mask);
+    fs::set_permissions(apps.join("Test.AppImage"), fs::Permissions::from_mode(0o600)).unwrap();
+    let (_, body) = get("/files/upload-check?root=home&path=Apps/Tools&name=Test.AppImage");
+    let previous: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let replace_app = format!("/files/upload?root=home&path=Apps/Tools&name=Test.AppImage&replace={}", previous["version"].as_str().unwrap());
+    assert!(post(&replace_app, "new bundle").0.contains("200"));
+    assert_eq!(fs::metadata(apps.join("Test.AppImage")).unwrap().permissions().mode() & 0o777, 0o600 | (0o100 & !mask));
+    let payload: String = (0..128).map(char::from).cycle().take(262_144).collect();
+    let (status, _) = post(&format!("/files/upload?{query}&name=hello%20world.txt"), &payload);
+    assert!(status.contains("200"), "{status}");
+    let (status, data) = get(&format!("/files/download?{query}&name=hello%20world.txt"));
+    assert!(status.contains("200"));
+    assert_eq!(data, payload.as_bytes());
+    assert_eq!(fs::metadata(sandbox.0.join("hello world.txt")).unwrap().permissions().mode() & 0o777, 0o666 & !mask);
+    assert!(post(&format!("/files/upload?{query}&name=ordinary.AppImage"), "bundle").0.contains("200"));
+    assert_eq!(fs::metadata(sandbox.0.join("ordinary.AppImage")).unwrap().permissions().mode() & 0o777, 0o666 & !mask);
+    fs::set_permissions(sandbox.0.join("hello world.txt"), fs::Permissions::from_mode(0o751)).unwrap();
+    assert!(post(&format!("/files/upload?{query}&name=hello%20world.txt"), "overwrite")
+        .0
+        .contains("409"));
+    assert_eq!(fs::read(sandbox.0.join("hello world.txt")).unwrap(), payload.as_bytes());
+    let check = format!("/files/upload-check?{query}&name=replace.bin");
+    let (status, body) = get(&check);
+    assert!(status.contains("200"));
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["exists"], false);
+    assert!(post(&format!("/files/upload?{query}&name=replace.bin"), "original").0.contains("200"));
+    fs::set_permissions(sandbox.0.join("replace.bin"), fs::Permissions::from_mode(0o751)).unwrap();
+    let (_, body) = get(&check);
+    let existing: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(existing["exists"], true);
+    assert_eq!(existing["size"], 8);
+    let replace = format!("/files/upload?{query}&name=replace.bin&replace={}", existing["version"].as_str().unwrap());
+    let (status, _) = request(addr, &format!("POST {replace} HTTP/1.1\r\nHost: test\r\nContent-Length: 3\r\n\r\nnew"));
+    assert!(status.contains("403"));
+    assert_eq!(fs::read(sandbox.0.join("replace.bin")).unwrap(), b"original");
+    assert!(post(&replace, "replacement").0.contains("200"));
+    assert_eq!(fs::read(sandbox.0.join("replace.bin")).unwrap(), b"replacement");
+    assert_eq!(fs::metadata(sandbox.0.join("replace.bin")).unwrap().permissions().mode() & 0o777, 0o751);
+    let (status, body) = post(&replace, "stale confirmation");
+    assert!(status.contains("409"));
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap()["upload_conflict"], true);
+    assert_eq!(fs::read(sandbox.0.join("replace.bin")).unwrap(), b"replacement");
+    let (_, body) = get(&check);
+    let current: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let replacement = format!("/files/upload?{query}&name=replace.bin&replace={}", current["version"].as_str().unwrap());
+    let mut partial = TcpStream::connect(addr).unwrap();
+    partial.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    write!(partial, "POST {replacement} HTTP/1.1\r\nHost: test\r\nX-Flipctl-Files: 1\r\nContent-Length: 1000000\r\n\r\npartial").unwrap();
+    partial.shutdown(Shutdown::Write).unwrap();
+    let mut response = String::new();
+    partial.read_to_string(&mut response).unwrap();
+    assert!(response.contains("500"));
+    assert_eq!(fs::read(sandbox.0.join("replace.bin")).unwrap(), b"replacement");
+    assert!(post(&format!("/files/mkdir?{query}&name=copies"), "").0.contains("200"));
+    assert!(get(&format!("/files/upload-check?{query}&name=copies")).0.contains("409"));
+    let copy = format!("/files/copy?{query}&name=hello%20world.txt&dest_root=home&dest_path={relative}/copies&new_name=copy.txt");
+    assert!(post(&copy, "").0.contains("200"));
+    assert_eq!(fs::read(sandbox.0.join("copies/copy.txt")).unwrap(), payload.as_bytes());
+    assert_eq!(fs::metadata(sandbox.0.join("copies/copy.txt")).unwrap().permissions().mode() & 0o777, 0o751);
+    let stale = ".flipctl-transfer-stale-test";
+    fs::create_dir(sandbox.0.join(stale)).unwrap();
+    fs::write(sandbox.0.join(stale).join("partial"), b"partial").unwrap();
+    let (status, body) = get(&format!("/files/list?{query}"));
+    assert!(status.contains("200"));
+    let listed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(listed["entries"].as_array().unwrap().iter().any(|entry| entry["name"] == stale && entry["temporary"] == true && entry["active"] == false));
+    assert!(post(&format!("/files/delete?{query}&name={stale}&recursive=1"), "").0.contains("200"));
+    assert!(!sandbox.0.join(stale).exists());
+    let (status, body) = post(&copy, "");
+    assert!(status.contains("409"));
+    assert!(String::from_utf8_lossy(&body).contains("already exists in the destination folder"));
+    assert_eq!(fs::read(sandbox.0.join("copies/copy.txt")).unwrap(), payload.as_bytes());
+    let missing_dest = format!("/files/copy?{query}&name=hello%20world.txt&dest_root=home&dest_path={relative}/missing&new_name=copy.txt");
+    let (status, body) = post(&missing_dest, "");
+    assert!(status.contains("404"));
+    assert!(String::from_utf8_lossy(&body).contains("destination folder is no longer available"));
+    assert!(!sandbox.0.join("missing").exists());
+    let missing_source = format!("/files/copy?{query}&name=missing.txt&dest_root=home&dest_path={relative}/copies&new_name=missing.txt");
+    let (status, body) = post(&missing_source, "");
+    assert!(status.contains("404"));
+    assert!(String::from_utf8_lossy(&body).contains("source is no longer available"));
+    assert!(!sandbox.0.join("copies/missing.txt").exists());
+    fs::create_dir_all(sandbox.0.join("tree/inner/empty")).unwrap();
+    fs::write(sandbox.0.join("tree/.hidden"), b"hidden").unwrap();
+    fs::write(sandbox.0.join("tree/inner/data.bin"), payload.as_bytes()).unwrap();
+    let tree_copy = format!("/files/copy?{query}&name=tree&dest_root=home&dest_path={relative}/copies&new_name=tree-copy");
+    let (status, body) = post(&tree_copy, "");
+    assert!(status.contains("200"), "{}", String::from_utf8_lossy(&body));
+    let result: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(result["files"], 2);
+    assert_eq!(result["folders"], 3);
+    assert!(sandbox.0.join("copies/tree-copy/inner/empty").is_dir());
+    let (status, data) = get(&format!("/files/download?root=home&path={relative}/copies/tree-copy/inner&name=data.bin"));
+    assert!(status.contains("200"));
+    assert_eq!(data, payload.as_bytes());
+    assert_eq!(fs::read(sandbox.0.join("copies/tree-copy/.hidden")).unwrap(), b"hidden");
+    assert!(post(&tree_copy, "").0.contains("409"));
+    let inside = format!("/files/copy?{query}&name=tree&dest_root=home&dest_path={relative}/tree/inner&new_name=recursive");
+    let (status, body) = post(&inside, "");
+    assert!(status.contains("400"));
+    assert!(String::from_utf8_lossy(&body).contains("cannot be copied into itself"));
+    assert!(!sandbox.0.join("tree/inner/recursive").exists());
+    let streamed = format!("/files/copy?{query}&name=tree&dest_root=home&dest_path={relative}/copies&new_name=streamed&progress=1");
+    let (status, body) = post(&streamed, "");
+    assert!(status.contains("200"));
+    let decode_events = |body: &[u8]| {
+        let mut input = BufReader::new(body);
+        let mut events: Vec<serde_json::Value> = vec![];
+        loop {
+            let mut size = String::new();
+            input.read_line(&mut size).unwrap();
+            let length = usize::from_str_radix(size.trim(), 16).unwrap();
+            if length == 0 { break; }
+            let mut chunk = vec![0; length];
+            input.read_exact(&mut chunk).unwrap();
+            events.push(serde_json::from_slice(&chunk).unwrap());
+            let mut newline = [0; 2]; input.read_exact(&mut newline).unwrap(); assert_eq!(&newline, b"\r\n");
+        }
+        events
+    };
+    let events = decode_events(&body);
+    assert_eq!(events[0]["phase"], "preparing");
+    assert!(events.iter().any(|event| event["phase"] == "copying"));
+    assert!(events.iter().any(|event| event["phase"] == "publishing"));
+    let done = events.last().unwrap();
+    assert_eq!(done["type"], "done");
+    assert_eq!(done["result"]["files"], 2);
+    assert_eq!(done["result"]["folders"], 3);
+    assert_eq!(fs::read(sandbox.0.join("copies/streamed/inner/data.bin")).unwrap(), payload.as_bytes());
+    let (status, body) = post(&streamed, "");
+    assert!(status.contains("200"));
+    assert_eq!(decode_events(&body).last().unwrap()["type"], "error");
+    let (status, _) = request(addr, &format!("POST {streamed} HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\n"));
+    assert!(status.contains("403"));
+    assert!(post(
+        &format!("/files/rename?{query}&name=hello%20world.txt&new_name=renamed.txt"),
+        ""
+    )
+    .0
+    .contains("200"));
+    assert!(post(&format!("/files/delete?{query}&name=copies"), "").0.contains("409")); // Nonempty folder requires explicit recursive confirmation.
+    let (status, _) = request(addr, &format!("POST /files/delete?{query}&name=renamed.txt HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\n"));
+    assert!(status.contains("403"));
+    assert!(sandbox.0.join("renamed.txt").exists());
+    assert!(get("/files/list?root=home&path=%2E%2E").0.contains("400"));
+    assert!(post(&format!("/files/upload?{query}&name=empty.txt"), "").0.contains("200"));
+    assert_eq!(fs::metadata(sandbox.0.join("empty.txt")).unwrap().len(), 0);
+    let mut socket = TcpStream::connect(addr).unwrap();
+    socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    write!(socket,"POST /files/upload?{query}&name=interrupted.txt HTTP/1.1\r\nHost: test\r\nX-Flipctl-Files: 1\r\nContent-Length: 1000000\r\n\r\npartial").unwrap();
+    socket.shutdown(Shutdown::Write).unwrap();
+    let mut response = String::new();
+    socket.read_to_string(&mut response).unwrap();
+    assert!(response.contains("500"));
+    assert!(!sandbox.0.join("interrupted.txt").exists());
+    assert!(!fs::read_dir(&sandbox.0).unwrap().any(|e| e
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .starts_with(".flipctl-transfer-")));
+    assert!(post(&format!("/files/delete?{query}&name=renamed.txt"), "").0.contains("200"));
+    let (status, body) = post(&format!("/files/delete?{query}&name=copies"), "");
+    assert!(status.contains("409"));
+    assert!(String::from_utf8_lossy(&body).contains("Confirm recursive deletion"));
+    assert!(sandbox.0.join("copies/streamed/inner/data.bin").exists());
+    let recursive_delete = format!("/files/delete?{query}&name=copies&recursive=1");
+    let (status, _) = request(addr, &format!("POST {recursive_delete} HTTP/1.1\r\nHost: test\r\nContent-Length: 0\r\n\r\n"));
+    assert!(status.contains("403"));
+    assert!(sandbox.0.join("copies").exists());
+    let streamed_delete = format!("/files/delete?root=home&path={relative}/copies&name=streamed&recursive=1&progress=1");
+    let (status, body) = post(&streamed_delete, "");
+    assert!(status.contains("200"));
+    let events = decode_events(&body);
+    assert_eq!(events[0]["phase"], "preparing");
+    assert!(events.iter().any(|value| value["phase"] == "deleting" && value["current_kind"] == "file"));
+    let saving = events.iter().find(|value| value["phase"] == "saving").unwrap();
+    assert_eq!(saving["files"], 2);
+    assert_eq!(saving["folders"], 3);
+    assert_eq!(events.last().unwrap()["type"], "done");
+    assert_eq!(events.last().unwrap()["result"]["files"], 2);
+    assert_eq!(events.last().unwrap()["result"]["folders"], 3);
+    assert!(!sandbox.0.join("copies/streamed").exists());
+    assert!(sandbox.0.join("tree/inner/data.bin").exists());
+    assert!(post(&recursive_delete, "").0.contains("200"));
+    assert!(!sandbox.0.join("copies").exists());
+    assert!(sandbox.0.join("tree/inner/data.bin").exists());
+}
