@@ -207,10 +207,22 @@ pub(crate) fn dialog_wrap(apt: &[String]) -> Vec<String> {
             }
             _ => {
                 if lines.len() == MAX_LINES {
-                    let shown: usize = lines.iter().map(|l| l.split(' ').count()).sum();
-                    let rest = names.len() - shown;
+                    let mut shown: usize = lines.iter().map(|l| l.split(' ').count()).sum();
                     let last = lines.last_mut().expect("MAX_LINES > 0");
-                    *last = format!("{} and {rest} more", last);
+                    // The summary takes room too: names come off the line until it fits.
+                    loop {
+                        let said = format!("{last} and {} more", names.len() - shown);
+                        match last.rsplit_once(' ') {
+                            Some((kept, _)) if TITLE.text_width(&said) > budget => {
+                                *last = kept.to_string();
+                                shown -= 1;
+                            }
+                            _ => {
+                                *last = said;
+                                break;
+                            }
+                        }
+                    }
                     break;
                 }
                 lines.push(name.clone());
@@ -857,4 +869,39 @@ pub(crate) fn kb_check(
         KbFor::App { .. } => None,
     };
     asker.map_or((String::new(), true), |a| (a.warning(text), a.saveable(text)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flipper_ui::font::TITLE;
+
+    #[test]
+    fn a_log_line_wraps_to_the_screen_and_loses_nothing() {
+        let budget = flipper_ui::theme::PANEL_W - 2 * flipper_ui::theme::metric::MARGIN_H as u16;
+        let line =
+            format!("Unpacking {} over the old one", "libsomething-very-long-name".repeat(4));
+        let out = wrap_log(&line);
+        assert!(out.len() > 1);
+        assert!(out.iter().all(|l| TITLE.text_width(l) <= budget), "{out:?}");
+        let words: String = line.split_whitespace().collect();
+        assert_eq!(out.concat().replace(' ', ""), words);
+        assert_eq!(wrap_log(""), [""]);
+    }
+
+    #[test]
+    fn package_names_fit_the_dialog() {
+        let names: Vec<String> = (0..40).map(|i| format!("libpackage{i}")).collect();
+        let lines = dialog_wrap(&names);
+        assert!(lines.len() <= 3);
+        for line in &lines {
+            assert!(TITLE.text_width(line) <= DIALOG_TEXT_W as u16, "{line:?} overflows");
+        }
+        let last = lines.last().unwrap();
+        let more: usize = last.rsplit(' ').nth(1).unwrap().parse().unwrap();
+        let shown: usize = lines.iter().map(|l| l.split(' ').count()).sum::<usize>() - 3;
+        assert_eq!(shown + more, names.len(), "{lines:?}");
+        let few = dialog_wrap(&["curl".into(), "jq".into()]);
+        assert_eq!(few, ["curl jq"]);
+    }
 }
