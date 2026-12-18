@@ -10,7 +10,7 @@
 //! which debug mode puts under LED Brightness.
 
 use std::fs::File;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -19,6 +19,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::netlink::{self, Socket};
+use crate::wake::{wait, Bell};
 
 const LEDS: &str = "/sys/class/leds";
 const FRAME: Duration = Duration::from_millis(20);
@@ -554,26 +555,18 @@ fn link_group() -> u8 {
 /// ports again.
 const PREVIEW: Duration = Duration::from_secs(15);
 
-/// A preview asked for from the LED Brightness screen, and the eventfd that wakes
-/// the thread for it or for NetworkManager: with every light still, the thread is
+/// A preview asked for from the LED Brightness screen, and the bell that wakes the
+/// thread for it or for NetworkManager: with every light still, the thread is
 /// parked on netlink.
 struct Asked {
     param: Mutex<Option<Param>>,
-    wake: OwnedFd,
+    wake: Bell,
 }
 
 fn asked() -> Option<&'static Asked> {
     static ASKED: OnceLock<Option<Asked>> = OnceLock::new();
     ASKED
-        .get_or_init(|| {
-            // SAFETY: constant arguments, checked before ownership is taken.
-            let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
-            // SAFETY: a fresh descriptor this call owns.
-            (fd >= 0).then(|| Asked {
-                param: Mutex::new(None),
-                wake: unsafe { OwnedFd::from_raw_fd(fd) },
-            })
-        })
+        .get_or_init(|| Bell::new().ok().map(|wake| Asked { param: Mutex::new(None), wake }))
         .as_ref()
 }
 
@@ -586,30 +579,16 @@ pub fn preview(p: Param) {
 
 /// Wake the thread, parked on netlink while every light is still.
 fn wake() {
-    let Some(a) = asked() else { return };
-    let one = 1u64.to_ne_bytes();
-    // SAFETY: eight bytes from a local buffer to an eventfd, which is what it reads.
-    unsafe { libc::write(a.wake.as_raw_fd(), one.as_ptr().cast(), one.len()) };
+    if let Some(a) = asked() {
+        a.wake.ring();
+    }
 }
 
-/// The preview asked for since the last call, emptying the eventfd.
+/// The preview asked for since the last call, emptying the bell.
 fn take_preview() -> Option<Param> {
     let a = asked()?;
-    let mut buf = [0u8; 8];
-    // SAFETY: reading eight bytes into a local buffer from an eventfd.
-    unsafe { libc::read(a.wake.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+    a.wake.clear();
     a.param.lock().unwrap_or_else(|e| e.into_inner()).take()
-}
-
-/// Wait until one of `fds` has something to read or `timeout` passes, None meaning
-/// forever. Which one is not said: the caller drains them all.
-fn wait(fds: &[RawFd], timeout: Option<Duration>) {
-    let mut polls: Vec<libc::pollfd> =
-        fds.iter().map(|&fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
-    let ms = timeout.map_or(-1, |t| t.as_millis() as libc::c_int);
-    // SAFETY: the vector and its length describe the same entries, all owned for the
-    // duration.
-    unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, ms) };
 }
 
 /// Whether the socket has a message waiting, without blocking.
@@ -638,7 +617,7 @@ fn run() {
     let socket = Socket::subscribe(netlink::ROUTE, RTMGRP_LINK | RTMGRP_IPV4_IFADDR)
         .map_err(|e| eprintln!("net leds       no rtnetlink, polling: {e}"))
         .ok();
-    let mut fds: Vec<RawFd> = asked().map(|a| a.wake.as_raw_fd()).into_iter().collect();
+    let mut fds: Vec<RawFd> = asked().map(|a| a.wake.fd()).into_iter().collect();
     fds.extend(socket.as_ref().map(|s| s.as_fd().as_raw_fd()));
     let mut buf = [0u8; 8192];
     look(&mut lights);

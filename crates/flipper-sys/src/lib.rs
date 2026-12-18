@@ -29,6 +29,7 @@ pub mod sysinfo;
 pub mod system;
 pub mod update;
 pub mod usb_pd;
+pub mod wake;
 pub mod watch;
 
 pub use status::{Ethernet, Status, StatusSource};

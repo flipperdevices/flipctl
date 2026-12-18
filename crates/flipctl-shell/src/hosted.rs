@@ -380,6 +380,9 @@ pub(crate) struct Hosting {
     pub(crate) app_capture: Duration,
     pub(crate) app_commit: Duration,
     pub(crate) app_counted: Instant,
+    /// When a press last went to the front app, until a new frame of its is shown:
+    /// the latency log's measure of a press in an app, redraw and capture included.
+    pub(crate) key_sent: Option<Instant>,
     /// Whether the app in front has ever drawn. An app that starts and shows nothing
     /// must not keep the panel, and "nothing yet" is not the same as "never".
     pub(crate) wl_drawn: bool,
@@ -567,6 +570,7 @@ impl crate::panel::Shell {
         keylog: bool,
         asked_leave: Option<bool>,
         bench: bool,
+        keys: &[std::os::fd::RawFd],
     ) -> Turn {
         if let Some(front) = self.hosting.wl_front.clone().filter(|_| {
             self.usb.question.is_none() && !matches!(self.keyboard.purpose, KbFor::App { .. })
@@ -603,6 +607,7 @@ impl crate::panel::Shell {
                             self.hosting.wl_held.retain(|k| *k != sent);
                             if event.down {
                                 self.hosting.wl_held.push(sent);
+                                self.hosting.key_sent = Some(Instant::now());
                             }
                             // The frame this press causes is the one being waited for,
                             // so the app is quick again before it draws rather than a
@@ -679,6 +684,12 @@ impl crate::panel::Shell {
                     if self.web.view.is_some() {
                         self.web.app_frame_seen.clear();
                         self.web.app_frame_seen.extend_from_slice(ready);
+                    }
+                    if let Some(t) = self.hosting.key_sent.take() {
+                        eprintln!(
+                            "latency        key -> app frame {:.1}ms",
+                            t.elapsed().as_secs_f32() * 1000.0
+                        );
                     }
                     self.hosting.app_frames += 1;
                     self.hosting.app_capture += captured;
@@ -888,9 +899,9 @@ impl crate::panel::Shell {
                     .find(|a| Some(a.name.as_str()) == self.hosting.wl_front.as_deref())
                 {
                     let cap = if app.session.still() > 30 { 33 } else { 8 };
-                    app.session.wait_ready(Duration::from_millis(cap));
+                    app.session.wait_ready(Duration::from_millis(cap), keys);
                 } else {
-                    pace(bench);
+                    pace(bench, keys);
                 }
                 return Turn::Next;
             }

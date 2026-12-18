@@ -36,6 +36,8 @@ pub struct EvdevSource {
     devices: Vec<File>,
     queue: std::collections::VecDeque<KeyEvent>,
     buf: [u8; EVENT_SIZE * 32],
+    /// The kernel's stamp on the newest key, until it is asked for.
+    stamp: Option<std::time::Duration>,
 }
 
 impl EvdevSource {
@@ -66,7 +68,12 @@ impl EvdevSource {
             ));
         }
 
-        Ok(Self { devices, queue: std::collections::VecDeque::new(), buf: [0; EVENT_SIZE * 32] })
+        Ok(Self {
+            devices,
+            queue: std::collections::VecDeque::new(),
+            buf: [0; EVENT_SIZE * 32],
+            stamp: None,
+        })
     }
 
     /// `/dev/input/eventN` for every `/sys/class/input/eventN/device/name` that
@@ -119,6 +126,12 @@ impl EvdevSource {
                     };
                     if let Some(key) = FlipperKey::from_evdev(code) {
                         self.queue.push_back(KeyEvent { key, down });
+                        let sec = i64::from_ne_bytes(chunk[0..8].try_into().unwrap_or_default());
+                        let usec = i64::from_ne_bytes(chunk[8..16].try_into().unwrap_or_default());
+                        self.stamp = Some(std::time::Duration::new(
+                            sec.max(0) as u64,
+                            (usec.clamp(0, 999_999) * 1000) as u32,
+                        ));
                     }
                 }
                 if read < EVENT_SIZE {
@@ -126,6 +139,16 @@ impl EvdevSource {
                 }
             }
         }
+    }
+
+    /// How long ago the newest key was pressed, once per key.
+    ///
+    /// The kernel stamps an event with the wall clock unless asked otherwise, and
+    /// nothing here asks, so this is how long a press took to reach us.
+    pub fn key_age(&mut self) -> Option<std::time::Duration> {
+        let then = self.stamp.take()?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some(now.saturating_sub(then))
     }
 
     /// Raw fds, for a caller that wants to block in `poll(2)` rather than spin.

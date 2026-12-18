@@ -15,7 +15,7 @@
 
 use std::ffi::CString;
 use std::io;
-use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -41,6 +41,7 @@ use wayland_protocols_wlr::screencopy::v1::client::{
 };
 
 use crate::app::Rotate;
+use flipper_sys::wake::{wait, Bell};
 
 /// How often a hosted app's own output refreshes, in Hz.
 ///
@@ -161,9 +162,9 @@ struct Frames {
     latest: Mutex<Option<(u64, Arc<Vec<u8>>)>>,
     want: Mutex<Want>,
     woken: Condvar,
-    /// Notified when a new frame has been published, so a caller can wait for one
-    /// rather than asking on a timer.
-    ready: Condvar,
+    /// Rung when a new frame has been published, so a caller can wait for one
+    /// rather than asking on a timer, and for a key at the same time.
+    ready: Bell,
     stop: AtomicBool,
     /// How many captures in a row have been the same picture.
     ///
@@ -761,7 +762,7 @@ impl Session {
             latest: Mutex::new(None),
             want: Mutex::new(Want::default()),
             woken: Condvar::new(),
-            ready: Condvar::new(),
+            ready: Bell::new()?,
             stop: AtomicBool::new(false),
             still: AtomicU64::new(0),
         });
@@ -841,27 +842,34 @@ impl Session {
         self.frames.woken.notify_all();
     }
 
-    /// Wait until there is a frame this session has not handed out, up to `timeout`.
+    /// Wait until there is a frame this session has not handed out, up to `timeout`,
+    /// or until one of `also` can be read: the keys, so a press reaches the app
+    /// without waiting out a still one.
     ///
     /// Does not take it: the caller waits here and reads it on its next turn, so the
     /// frame is committed by the one piece of code that knows how. The alternative is
     /// asking on a timer, which is what the loop used to do: a fixed sleep meant a
     /// frame could sit for that long before reaching the panel, and an app drawing
     /// nothing woke the loop anyway.
-    pub fn wait_ready(&self, timeout: Duration) -> bool {
-        let unseen = |held: &Option<(u64, Arc<Vec<u8>>)>| {
-            held.as_ref().is_some_and(|(gen, _)| *gen != self.seen)
-        };
-        let Ok(held) = self.frames.latest.lock() else {
-            return false;
-        };
-        if unseen(&held) {
+    pub fn wait_ready(&self, timeout: Duration, also: &[RawFd]) -> bool {
+        if self.unseen() {
             return true;
         }
-        match self.frames.ready.wait_timeout(held, timeout) {
-            Ok((held, _)) => unseen(&held),
-            Err(_) => false,
-        }
+        let mut fds = vec![self.frames.ready.fd()];
+        fds.extend_from_slice(also);
+        wait(&fds, Some(timeout));
+        // Cleared after the wait, not before: a frame published in between is
+        // still found by the check below, and the next one rings again.
+        self.frames.ready.clear();
+        self.unseen()
+    }
+
+    /// Whether the newest frame is one this session has not handed out.
+    fn unseen(&self) -> bool {
+        self.frames
+            .latest
+            .lock()
+            .is_ok_and(|held| held.as_ref().is_some_and(|(gen, _)| *gen != self.seen))
     }
 
     /// The newest frame, if it is one this session has not handed out before.
@@ -1156,7 +1164,7 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
                     }
                 }
                 if published {
-                    frames.ready.notify_all();
+                    frames.ready.ring();
                     frames.still.store(0, Ordering::Relaxed);
                 } else {
                     frames.still.fetch_add(1, Ordering::Relaxed);

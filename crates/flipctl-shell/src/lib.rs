@@ -17,6 +17,8 @@ mod png;
 mod screens;
 #[cfg(feature = "slint")]
 mod switcher;
+#[cfg(all(feature = "device", feature = "slint"))]
+mod turn;
 #[cfg(all(feature = "device", feature = "slint", feature = "remote"))]
 mod web;
 #[cfg(feature = "slint")]
