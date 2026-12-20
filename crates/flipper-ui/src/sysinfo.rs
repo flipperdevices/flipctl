@@ -1327,6 +1327,9 @@ pub fn sd_perf(ssr: &str) -> String {
 
 /// DISCARD_SUPPORT (313) and FULE_SUPPORT (312) in the SD Status.
 pub fn sd_discard(ssr: &str) -> String {
+    if ssr.is_empty() {
+        return "-".into();
+    }
     let discard = if reg_bits(ssr, 313, 313) == 1 { "yes" } else { "no" };
     if reg_bits(ssr, 312, 312) == 1 {
         format!("{discard}, FULE")
@@ -1884,6 +1887,7 @@ mod system_tests {
         assert_eq!(sd_au(&zero), "-");
         assert_eq!(sd_perf(&zero), "-");
         assert_eq!(sd_discard(&zero), "no");
+        assert_eq!(sd_discard(""), "-");
         ssr[14] = 0;
         let hex: String = ssr.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(sd_au(&hex), "16K");
