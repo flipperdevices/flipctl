@@ -102,7 +102,11 @@
       <canvas id="mine" class="screen" width="256" height="144"></canvas>
     </figure>
     <figure>
-      <figcaption><span class="name">prototype</span><span class="note">fake-flipctl2 via cog on the panel</span></figcaption>
+      <figcaption>
+        <span class="name">prototype</span>
+        <span class="note">fake-flipctl2 via cog on the panel</span>
+        <span id="peerStatus" role="status"></span>
+      </figcaption>
       <canvas id="peer" class="screen" width="256" height="144"></canvas>
     </figure>
   </div>
@@ -171,6 +175,7 @@ const peerCtx = document.getElementById('peer').getContext('2d');
 const overCtx = document.getElementById('over').getContext('2d');
 const stat = document.getElementById('stat');
 const diffstat = document.getElementById('diffstat');
+const peerStatus = document.getElementById('peerStatus');
 const modeSel = document.getElementById('mode');
 const mixWrap = document.getElementById('mixWrap');
 const mixInput = document.getElementById('mix');
@@ -180,7 +185,7 @@ const mineBlit = new GreyBlitter(mineCtx, W, H);
 const overImg = overCtx.createImageData(W, H);
 const overWords = new Uint32Array(overImg.data.buffer);
 
-// Latest greyscale from each side, or null until one arrives.
+// Only current frames participate in the overlay, even if a stale frame is visible.
 let mineGrey = null, peerGrey = null;
 let blinkPhase = 0;
 
@@ -269,7 +274,7 @@ flipperStream((grey, x, y, w, h) => {
   const sctx = scratch.getContext('2d', { willReadFrequently: true });
   for (;;) {
     try {
-      const res = await fetch('peer.png', { cache: 'no-store' });
+      const res = await fetch('peer.png', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
       if (res.status === 200) {
         const bmp = await createImageBitmap(await res.blob());
         peerCtx.drawImage(bmp, 0, 0, W, H);
@@ -280,10 +285,24 @@ flipperStream((grey, x, y, w, h) => {
         // The prototype only paints greys, so any channel is its value.
         for (let i = 0, j = 0; i < grey.length; i++, j += 4) grey[i] = rgba[j];
         peerGrey = grey;
+        if (peerStatus.textContent) {
+          peerStatus.textContent = '';
+          diffstat.textContent = 'waiting for both sides';
+        }
         drawOverlay();
+      } else {
+        pauseComparison();
       }
-    } catch (e) { /* keep the last frame */ }
+    } catch (e) { pauseComparison(); }
     await new Promise(r => setTimeout(r, 100));
   }
 })();
+
+function pauseComparison() {
+  if (peerStatus.textContent) return;
+  peerStatus.textContent = peerGrey ? 'stale frame' : 'no frame available';
+  peerGrey = null;
+  overCtx.clearRect(0, 0, W, H);
+  diffstat.textContent = 'comparison paused';
+}
 </script>
