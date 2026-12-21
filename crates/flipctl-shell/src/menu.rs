@@ -997,7 +997,7 @@ impl crate::panel::Shell {
                 // take the session away from whoever opened it. The
                 // standalone boot menu keeps it.
                 let menu = flipper_ui::boot_menu::BootMenu::open(
-                    flipper_ui::theme::count::BOOT_VISIBLE_ROWS as i32,
+                    flipper_ui::theme::count::BOOT_VISIBLE_ROWS,
                     flipper_ui::boot_menu::AutoStart::Off,
                     kernels,
                 );

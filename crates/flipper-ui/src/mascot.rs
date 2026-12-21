@@ -124,7 +124,7 @@ impl Talk {
             sub,
             line_typed: &line[..typed.min(line.len())],
             sub_typed: &sub[..typed.saturating_sub(line.len())],
-            mouth_open: typing && (t / MOUTH_MS) % 2 == 0,
+            mouth_open: typing && (t / MOUTH_MS).is_multiple_of(2),
         }
     }
 }

@@ -259,7 +259,7 @@ pub fn channels(directory: &str) -> Vec<DirChannel> {
                     ))
                 })
                 .collect();
-            versions.sort_by(|a, b| b.0.cmp(&a.0));
+            versions.sort_by_key(|v| std::cmp::Reverse(v.0));
             let versions = versions.into_iter().map(|(_, v, b)| (v, b)).collect();
             Some(DirChannel { id: json::string(c, "id")?, versions })
         })
@@ -499,7 +499,7 @@ fn content_length(url: &str) -> Option<u64> {
         .filter_map(|l| l.split_once(':'))
         .filter(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
         .filter_map(|(_, v)| v.trim().parse().ok())
-        .last()
+        .next_back()
 }
 
 fn is_current(part: Part, target: &Target, build: &Build) -> bool {
@@ -549,7 +549,7 @@ fn carries(image: &[u8], commit: &str, branch: &str) -> bool {
 /// The bytes a UF2 container carries, its 512-byte blocks' payloads in order.
 fn uf2_payload(uf2: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(uf2.len() / 2);
-    for block in uf2.chunks_exact(512) {
+    for block in uf2.as_chunks::<512>().0 {
         let len = u32::from_le_bytes([block[16], block[17], block[18], block[19]]) as usize;
         out.extend_from_slice(&block[32..32 + len.min(476)]);
     }

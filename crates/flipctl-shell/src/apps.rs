@@ -168,7 +168,7 @@ pub(crate) fn load_icon(path: &std::path::Path) -> Option<(slint::Image, i32)> {
     let rgba: Vec<u8> = match info.color_type {
         png::ColorType::Rgba => pixels.to_vec(),
         png::ColorType::GrayscaleAlpha => {
-            pixels.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect()
+            pixels.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect()
         }
         _ => return None,
     };
@@ -177,7 +177,7 @@ pub(crate) fn load_icon(path: &std::path::Path) -> Option<(slint::Image, i32)> {
         info.width,
         info.height,
     );
-    let frames = if info.width > 0 { (info.height / info.width).max(1) } else { 1 };
+    let frames = info.height.checked_div(info.width).map_or(1, |n| n.max(1));
     Some((slint::Image::from_rgba8(buffer), frames as i32))
 }
 

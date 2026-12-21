@@ -268,6 +268,9 @@ pub(crate) enum KbFor {
     },
 }
 
+/// A dialog as it was handed to the window: its lines and its two buttons.
+pub(crate) type Shown = (Vec<String>, &'static str, &'static str);
+
 /// The dialog over the screen, if any, and what was last handed to the window.
 pub(crate) struct Modal {
     pub(crate) dialog: Option<Dialog>,
@@ -279,7 +282,7 @@ pub(crate) struct Modal {
     /// The dialog as it was last handed over, plus whether anything is covering
     /// it: the switcher's cards, or an app in front. Both hide the question
     /// without answering it, and uncovering has to bring it back.
-    pub(crate) shown: (bool, Option<(Vec<String>, &'static str, &'static str)>),
+    pub(crate) shown: (bool, Option<Shown>),
 }
 
 /// The on-screen keyboard, and what it is collecting for.

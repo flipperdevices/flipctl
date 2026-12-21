@@ -2697,10 +2697,10 @@ impl crate::panel::Shell {
                 }
             }
             // The channel, on the soft key its label sits over.
-            FlipperKey::View => {
-                if self.detail_page.live.as_mut().is_some_and(|l| l.step_channel()) {
-                    self.detail_page.dirty = true;
-                }
+            FlipperKey::View
+                if self.detail_page.live.as_mut().is_some_and(|l| l.step_channel()) =>
+            {
+                self.detail_page.dirty = true;
             }
             _ => {}
         }

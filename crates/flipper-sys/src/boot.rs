@@ -1092,7 +1092,7 @@ pub fn ram_of(options: &str) -> usize {
     let value = options
         .split_whitespace()
         .filter_map(|a| a.strip_prefix("mem="))
-        .last()
+        .next_back()
         .unwrap_or_default();
     RAM.iter().position(|(v, _)| *v == value).unwrap_or(RAM_ALL)
 }
@@ -1175,7 +1175,7 @@ pub fn swap_of(fstab: &str, zswap: &str) -> usize {
             let f: Vec<&str> = l.split_whitespace().collect();
             (f.len() == 7 && f[0] == "w" && f[1] == ZSWAP_ENABLED).then(|| f[6])
         })
-        .last()
+        .next_back()
         .is_none_or(|v| matches!(v, "Y" | "y" | "1"));
     match (on, zswap) {
         (false, _) => 0,
@@ -2378,9 +2378,9 @@ UUID=fe225468 /home btrfs subvol=@home 0 0
     /// Each choice reads back as itself from what it writes.
     #[test]
     fn every_choice_reads_back() {
-        for choice in 0..SWAP.len() {
+        for (choice, label) in SWAP.iter().enumerate() {
             let fstab = with_swap(FSTAB, choice != 0).unwrap();
-            assert_eq!(swap_of(&fstab, &zswap_conf(choice)), choice, "{}", SWAP[choice]);
+            assert_eq!(swap_of(&fstab, &zswap_conf(choice)), choice, "{label}");
         }
     }
 

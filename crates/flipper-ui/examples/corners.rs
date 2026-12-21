@@ -1,7 +1,7 @@
 //! Print the top-left and bottom-right corners of the real selector frame, for
 //! comparison against a Slint `border-radius` rectangle of the same geometry.
 
-use flipper_ui::paint::Corners;
+use flipper_ui::paint::FrameStyle;
 use flipper_ui::theme::{color, metric, radius};
 use flipper_ui::Surface;
 
@@ -13,10 +13,7 @@ fn main() {
         metric::LIST_CONTAINER_Y + metric::SELECTOR_Y_OFFSET,
         metric::SELECTOR_W_FULL,
         metric::SELECTOR_H,
-        radius::MENU,
-        Corners::default(),
-        None,
-        color::BLACK,
+        FrameStyle::outline(radius::MENU, color::BLACK),
     );
 
     let dump = |label: &str, x0: u16, y0: u16, w: u16, h: u16| {

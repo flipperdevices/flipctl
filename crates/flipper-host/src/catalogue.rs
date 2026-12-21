@@ -530,7 +530,7 @@ sha256 = "cccc"
         assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Ready(_)));
         let landed = root.join("Test Tools/thing.py");
         assert_eq!(std::fs::read(&landed).unwrap(), b"print('hi')\n");
-        assert!(app.present(&[root.clone()]));
+        assert!(app.present(std::slice::from_ref(&root)));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -578,9 +578,9 @@ sha256 = "cccc"
         let landed = root.join("Test Tools/thing-aarch64.fap.AppImage");
         std::fs::create_dir_all(landed.parent().unwrap()).unwrap();
         std::fs::write(&landed, b"").unwrap();
-        assert!(!app.present(&[root.clone()]), "empty");
+        assert!(!app.present(std::slice::from_ref(&root)), "empty");
         std::fs::write(&landed, b"ELF and").unwrap();
-        assert!(!app.present(&[root.clone()]), "cut off");
+        assert!(!app.present(std::slice::from_ref(&root)), "cut off");
         assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Ready(_)));
         assert!(app.present(&[root]), "replaced by the real one");
     }

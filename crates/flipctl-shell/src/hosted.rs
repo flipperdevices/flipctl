@@ -530,10 +530,10 @@ impl crate::panel::Shell {
                 } else {
                     flipper_ui::sway::Attention::Idle
                 };
-                if self.hosting.attention.get(&app.name) != Some(&want) {
-                    if host.attend(&app.place, want, app.size.0, app.size.1).is_ok() {
-                        self.hosting.attention.insert(app.name.clone(), want);
-                    }
+                if self.hosting.attention.get(&app.name) != Some(&want)
+                    && host.attend(&app.place, want, app.size.0, app.size.1).is_ok()
+                {
+                    self.hosting.attention.insert(app.name.clone(), want);
                 }
             }
         }

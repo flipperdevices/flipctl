@@ -140,18 +140,25 @@ pub(crate) fn apply_idle(
 /// Every modal is sized around its own content, so this is where the measuring
 /// happens: how many rows fit, how wide the longest name is, how tall the settings
 /// came out. The Slint side is given coordinates.
+/// `row_pressed` inverts the selected row of whichever modal is open.
 pub(crate) fn apply_wifi(
     screen: &flipper_ui::ui::Root,
     net: &flipper_ui::net::Net,
-    selected: i32,
-    modal: &wifi::Modal,
-    live: Option<&wifi::Live>,
-    spin: i32,
-    toast: &str,
-    busy: bool,
-    pressed: i32,
+    wifi_page: &wifi::Page,
+    row_pressed: bool,
 ) {
     use flipper_ui::theme::metric as m;
+
+    let (selected, modal, live, spin) =
+        (wifi_page.selected, &wifi_page.modal, wifi_page.live.as_ref(), wifi_page.spin);
+    let toast = wifi_page.toast.as_ref().map_or("", |(t, _)| t.as_str());
+    let busy = wifi_page.op.is_some();
+    let pressed = match modal {
+        _ if !row_pressed => -1,
+        wifi::Modal::Visible(list) | wifi::Modal::Saved(list) => list.selected,
+        wifi::Modal::Details(d) => d.selected,
+        wifi::Modal::None => -1,
+    };
 
     let page = wifi::page_rows(net);
     screen.set_wifi_rows(wifi::row_model(&page));

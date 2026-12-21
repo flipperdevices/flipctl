@@ -256,7 +256,7 @@ impl NetSource {
                 };
                 loop {
                     publish(read_net());
-                    let mut monitor = match {
+                    let spawned = {
                         let mut command = Command::new("nmcli");
                         command
                             .arg("monitor")
@@ -281,7 +281,8 @@ impl NetSource {
                             });
                         }
                         command.spawn()
-                    } {
+                    };
+                    let mut monitor = match spawned {
                         Ok(child) => child,
                         // No NetworkManager here, or no nmcli: nothing to watch and
                         // nothing to read, so wait rather than spin.

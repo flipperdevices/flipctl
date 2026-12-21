@@ -17,7 +17,7 @@ pub(crate) const EMPTY_BUTTONS: [String; 0] = [];
 pub(crate) enum PanelOut {
     Kms(flipper_ui::kms::KmsSink),
     #[cfg(feature = "wayland")]
-    Wl(flipper_ui::wl_sink::WlSink),
+    Wl(Box<flipper_ui::wl_sink::WlSink>),
 }
 
 #[cfg(all(feature = "device", feature = "slint"))]
@@ -666,19 +666,47 @@ mod flash_tests {
     }
 }
 
+/// How the panel loop is run, as the command line asked for it.
+#[derive(Default)]
+pub struct Options {
+    /// The DRM card to draw on, rather than the one the panel is found on.
+    pub kms_device: Option<String>,
+    /// Stop after this many frames.
+    pub max_frames: Option<u64>,
+    /// Walk the menu by itself, with nobody pressing keys.
+    pub auto: bool,
+    /// Draw as fast as possible and report the timings.
+    pub bench: bool,
+    /// Serve the browser view on this address.
+    pub remote: Option<String>,
+    /// The browser view's page and pictures, rather than the tree's own.
+    pub assets: Option<String>,
+    /// Leave the panel and buttons alone: the browser view is all there is.
+    pub headless: bool,
+    /// Another flipctl to compare frames with in the browser view.
+    pub peer: Option<String>,
+    /// Be a client of the compositor that owns the panel.
+    pub wayland: bool,
+    /// Which kernels the boot menu offers.
+    pub kernels: flipper_ui::boot::Kernels,
+}
+
 #[cfg(all(feature = "device", feature = "slint"))]
-pub fn panel(
-    kms_device: Option<&str>,
-    max_frames: Option<u64>,
-    auto: bool,
-    bench: bool,
-    remote: Option<String>,
-    #[cfg_attr(not(feature = "remote"), allow(unused_variables))] assets: Option<String>,
-    headless: bool,
-    #[cfg_attr(not(feature = "remote"), allow(unused_variables))] peer: Option<String>,
-    wayland: bool,
-    kernels: flipper_ui::boot::Kernels,
-) -> std::io::Result<()> {
+pub fn panel(options: Options) -> std::io::Result<()> {
+    let Options {
+        kms_device,
+        max_frames,
+        auto,
+        bench,
+        remote,
+        assets,
+        headless,
+        peer,
+        wayland,
+        kernels,
+    } = options;
+    #[cfg(not(feature = "remote"))]
+    let _ = (assets, peer);
     use std::time::{Duration, Instant};
 
     use flipper_ui::evdev::EvdevSource;
@@ -710,7 +738,7 @@ pub fn panel(
         {
             let sink = flipper_ui::wl_sink::WlSink::new(PANEL_W, PANEL_H)?;
             eprintln!("surface        {PANEL_W}x{PANEL_H} on the compositor");
-            Some(PanelOut::Wl(sink))
+            Some(PanelOut::Wl(Box::new(sink)))
         }
         #[cfg(not(feature = "wayland"))]
         return Err(std::io::Error::other("rebuild with --features wayland"));
@@ -718,7 +746,7 @@ pub fn panel(
         // A board without the panel still gets the browser view: it runs as headless
         // does, except that the buttons are still read. Only a panel that is absent;
         // one that is there and fails to open is a fault and stays fatal.
-        match KmsSink::open(kms_device.map(std::path::Path::new)) {
+        match KmsSink::open(kms_device.as_deref().map(std::path::Path::new)) {
             Err(e)
                 if e.kind() == std::io::ErrorKind::NotFound
                     && kms_device.is_none()
@@ -892,17 +920,6 @@ pub fn panel(
 }
 
 #[cfg(not(all(feature = "device", feature = "slint")))]
-pub fn panel(
-    _kms_device: Option<&str>,
-    _max_frames: Option<u64>,
-    _auto: bool,
-    _bench: bool,
-    _remote: Option<String>,
-    _assets: Option<String>,
-    _headless: bool,
-    _peer: Option<String>,
-    _wayland: bool,
-    _kernels: flipper_ui::boot::Kernels,
-) -> std::io::Result<()> {
+pub fn panel(_options: Options) -> std::io::Result<()> {
     Err(std::io::Error::other("rebuild with --features device,slint"))
 }

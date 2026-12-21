@@ -14,7 +14,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -310,7 +310,7 @@ fn serve(
     mut stream: TcpStream,
     shared: &Arc<Shared>,
     tx: &Sender<KeyEvent>,
-    assets: &PathBuf,
+    assets: &Path,
     peer: Option<&str>,
 ) -> std::io::Result<()> {
     stream.set_nodelay(true)?;

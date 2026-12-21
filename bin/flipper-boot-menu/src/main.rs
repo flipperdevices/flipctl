@@ -102,7 +102,7 @@ fn run(card: Option<&str>, kernels: Kernels, want_tui: bool) -> std::io::Result<
     let ui = Menu::new().map_err(|e| std::io::Error::other(e.to_string()))?;
     ui.show().map_err(|e| std::io::Error::other(e.to_string()))?;
 
-    let mut menu = BootMenu::open(BOOT_VISIBLE_ROWS as i32, AutoStart::Countdown, kernels);
+    let mut menu = BootMenu::open(BOOT_VISIBLE_ROWS, AutoStart::Countdown, kernels);
     // The keyboard a rename asks for, and the profile it is renaming.
     let mut kb: Option<keyboard::TextInput> = None;
     let mut kb_for = String::new();

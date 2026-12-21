@@ -398,10 +398,7 @@ pub fn battery() -> Battery {
         current: i,
         // power_now if the gauge reports it, else V*I, which is what the
         // prototype falls back to.
-        power: micro("power_now").or_else(|| match (v, i) {
-            (Some(v), Some(i)) => Some(v * i),
-            _ => None,
-        }),
+        power: micro("power_now").or(v.zip(i).map(|(v, i)| v * i)),
         charge_now: micro("charge_now"),
         charge_full: micro("charge_full"),
         time_to_empty: num("time_to_empty_now"),
@@ -602,6 +599,9 @@ fn ipv4_methods() -> Vec<(String, String)> {
     out
 }
 
+/// State, IPv4 and IPv6 addresses, IPv4 gateway and DNS servers.
+type NmDevice = (String, Vec<String>, Vec<String>, String, Vec<String>);
+
 /// Addresses, gateways and resolvers for one interface, from
 /// `nmcli -t device show <name>`.
 ///
@@ -612,7 +612,7 @@ fn ipv4_methods() -> Vec<(String, String)> {
 ///
 /// Returns (state, ipv4, ipv6, gateway4, dns). Addresses arrive with a prefix
 /// length attached and are stripped, as `stripCidr` does.
-fn nmcli_device(name: &str) -> Option<(String, Vec<String>, Vec<String>, String, Vec<String>)> {
+fn nmcli_device(name: &str) -> Option<NmDevice> {
     let text = output(&["nmcli", "-t", "device", "show", name])?;
     let mut state = String::new();
     let (mut v4, mut v6, mut dns) = (Vec::new(), Vec::new(), Vec::new());
@@ -1001,7 +1001,8 @@ fn dt_string(name: &str) -> String {
 /// The SoC, from the last entry of the board's `compatible`: `rockchip,rk3576`.
 fn soc() -> String {
     let compatible = dt_string("compatible");
-    let Some((vendor, part)) = compatible.split('\0').last().and_then(|c| c.split_once(',')) else {
+    let Some((vendor, part)) = compatible.split('\0').next_back().and_then(|c| c.split_once(','))
+    else {
         return String::new();
     };
     let mut vendor = vendor.to_string();
@@ -1155,9 +1156,11 @@ pub fn reg_size(reg: &[u8], address_cells: usize, size_cells: usize) -> u64 {
     }
     reg.chunks_exact(pair)
         .map(|entry| {
-            entry[address_cells * 4..].chunks_exact(4).fold(0u64, |acc, cell| {
-                acc << 32 | u64::from(u32::from_be_bytes(cell.try_into().expect("4 bytes")))
-            })
+            entry[address_cells * 4..]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .fold(0u64, |acc, cell| acc << 32 | u64::from(u32::from_be_bytes(*cell)))
         })
         .sum()
 }
@@ -1315,8 +1318,8 @@ pub fn sd_oem(id: u32) -> String {
 pub fn sd_kind(bytes: u64) -> &'static str {
     match bytes {
         0..=2_147_483_648 => "SD",
-        ..=34_359_738_368 => "SDHC",
-        ..=2_199_023_255_552 => "SDXC",
+        2_147_483_649..=34_359_738_368 => "SDHC",
+        34_359_738_369..=2_199_023_255_552 => "SDXC",
         _ => "SDUC",
     }
 }
@@ -1535,7 +1538,7 @@ pub fn sd_switch_of(status: &[u8; 64]) -> SdSwitch {
         // Bit 15 is set in every group and names no function.
         let supported = u16::from_be_bytes([status[14 - 2 * g], status[15 - 2 * g]]) & 0x7fff;
         let nibble = status[16 - (g - 1) / 2];
-        let selected = if g % 2 == 0 { nibble >> 4 } else { nibble & 0x0f } as usize;
+        let selected = if g.is_multiple_of(2) { nibble >> 4 } else { nibble & 0x0f } as usize;
         // A lone function is selected by having no other: no brackets for it.
         let choice = supported.count_ones() > 1;
         (0..15)
@@ -1945,7 +1948,7 @@ mod system_tests {
     /// a card rated C10 U3 V30 A2.
     #[test]
     fn an_sd_cards_ratings_come_from_its_status_register() {
-        let mut ssr = vec![0u8; 64];
+        let mut ssr = [0u8; 64];
         ssr[8] = 4;
         ssr[14] = 0x30;
         ssr[15] = 30;
@@ -1977,7 +1980,7 @@ mod system_tests {
     /// FULE.
     #[test]
     fn an_sd_cards_features_come_from_its_status_register() {
-        let mut ssr = vec![0u8; 64];
+        let mut ssr = [0u8; 64];
         ssr[10] = 0x10;
         ssr[14] = 0x09;
         ssr[22] = 0xfc;

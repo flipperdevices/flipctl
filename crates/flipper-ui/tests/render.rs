@@ -294,7 +294,7 @@ fn the_soft_button_strip_matches_the_design_export() {
     list_screen(&screen, false);
     // The export labels every slot with the 8-character budget it was drawn for.
     screen.set_menu_buttons(slint::ModelRc::new(slint::VecModel::from(
-        std::iter::repeat(slint::SharedString::from("8chartxt")).take(5).collect::<Vec<_>>(),
+        std::iter::repeat_n(slint::SharedString::from("8chartxt"), 5).collect::<Vec<_>>(),
     )));
     screen.show().expect("show");
     slint::platform::update_timers_and_animations();

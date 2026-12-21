@@ -634,7 +634,7 @@ fn the_first_entry_is_the_one_that_boots() {
         Some("900-flipperos-Desktop-7.2.0-ga0d2.conf"),
         "7.2.0 leads 6.1.172 whatever the file dates say"
     );
-    assert_eq!(boot::version_rank("7.10.0") > boot::version_rank("7.9.0"), true);
+    assert!(boot::version_rank("7.10.0") > boot::version_rank("7.9.0"));
     assert_eq!(boot::version_rank("mainline"), (0, 0, 0));
 
     // Two entries a build wrote in the same second, with keys that cannot separate them

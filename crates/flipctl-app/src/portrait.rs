@@ -57,7 +57,7 @@ use flipper_ui::Rotate;
 /// bar's own bottom rule on 12. An earlier version of this port carried 21, measured off
 /// a page that had drawn its own bar; the token is right and a page that started at 21
 /// left five rows of nothing under the bar.
-pub const STRIP: i32 = metric::STATUS_BAR_H as i32;
+pub const STRIP: i32 = metric::STATUS_BAR_H;
 
 /// The page's width, which is the panel's short side.
 pub const W: i32 = PANEL_H as i32;
@@ -83,7 +83,7 @@ pub const TOP: i32 = STRIP + 1;
 /// renderer). So a portrait app draws no labels and relies on the keys' silkscreen, which
 /// is what the hardware itself does. [`SOFT_W`] is here so a page that finds something
 /// worth putting there knows where it would go.
-pub const SOFT_W: i32 = metric::BUTTON_H as i32;
+pub const SOFT_W: i32 = metric::BUTTON_H;
 
 /// The last row a page may use.
 ///
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn the_page_keeps_out_of_the_status_bar() {
         assert_eq!(TOP, STRIP + 1, "a page has one row of air under the bar");
-        assert!(TOP < BOTTOM, "and room between them to draw in");
+        const { assert!(TOP < BOTTOM, "and room between them to draw in") };
         assert_eq!(BOTTOM, H - 1, "nothing is painted along the page's bottom edge");
     }
 
@@ -177,7 +177,7 @@ mod tests {
         // The page's left column lands on the panel's bottom row, which is where the keys are.
         assert_eq!(to_panel(0, 100).0, 100);
         assert_eq!(to_panel(0, 100).1, W - 1);
-        assert_eq!(SOFT_W, metric::BUTTON_H as i32);
+        assert_eq!(SOFT_W, metric::BUTTON_H);
     }
 
     #[test]

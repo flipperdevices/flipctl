@@ -277,7 +277,7 @@ impl FrameSink for KmsSink {
                 } else {
                     let start = usize::from(row) * pitch + usize::from(damage.x) * 4;
                     let words = &mut dst[start..start + pixels.len() * 4];
-                    for (word, px) in words.chunks_exact_mut(4).zip(pixels) {
+                    for (word, px) in words.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
                         word.copy_from_slice(&px.to_xrgb8888().to_le_bytes());
                     }
                 }

@@ -223,6 +223,23 @@ impl Default for Corners {
     }
 }
 
+/// How a selector frame is drawn: the size of its corner step, which corners
+/// are cut, and its colours.
+#[derive(Copy, Clone, Debug)]
+pub struct FrameStyle {
+    pub r: i32,
+    pub corners: Corners,
+    pub fill: Option<Gray8>,
+    pub stroke: Gray8,
+}
+
+impl FrameStyle {
+    /// A frame with every corner cut by `r` and nothing inside it.
+    pub fn outline(r: i32, stroke: Gray8) -> Self {
+        Self { r, corners: Corners::default(), fill: None, stroke }
+    }
+}
+
 impl Surface {
     /// The menu selection frame.
     ///
@@ -231,17 +248,8 @@ impl Surface {
     /// and one column right of itself plus two hand-placed pixels weighting the
     /// bottom-right. `border-radius` cannot express any of that, which is why
     /// this is built from primitives.
-    pub fn selector_frame(
-        &mut self,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        r: i32,
-        corners: Corners,
-        fill: Option<Gray8>,
-        stroke: Gray8,
-    ) {
+    pub fn selector_frame(&mut self, x: i32, y: i32, w: i32, h: i32, style: FrameStyle) {
+        let FrameStyle { r, corners, fill, stroke } = style;
         let pick = |on: bool| if r > 0 && on { r } else { 0 };
         let (tl, tr, bl, br) =
             (pick(corners.tl), pick(corners.tr), pick(corners.bl), pick(corners.br));

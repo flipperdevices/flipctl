@@ -557,10 +557,11 @@ impl Shell {
                     && self.screen.get_screen() == Screen::Menu
                 {
                     self.preview_act();
-                } else if key == FlipperKey::Ok && self.screen.get_screen() == Screen::Menu {
-                    if self.menu_act(lp.kernels) == Turn::Next {
-                        return Ok(End::Early);
-                    }
+                } else if key == FlipperKey::Ok
+                    && self.screen.get_screen() == Screen::Menu
+                    && self.menu_act(lp.kernels) == Turn::Next
+                {
+                    return Ok(End::Early);
                 }
             }
         }

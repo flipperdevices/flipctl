@@ -433,7 +433,7 @@ fn py_bool(src: &str, key: &str) -> Option<bool> {
         if k.trim() != key {
             return None;
         }
-        match v.trim().trim_end_matches(|c: char| c == ',').to_ascii_lowercase().as_str() {
+        match v.trim().trim_end_matches(',').to_ascii_lowercase().as_str() {
             "true" | "yes" | "1" => Some(true),
             "false" | "no" | "0" => Some(false),
             _ => None,
@@ -830,7 +830,7 @@ mod tests {
         assert_eq!(launcher_for(&apps, &plain), Ok(None));
         assert_eq!(launcher_for(&apps, &script).unwrap().map(|l| &l.name), Some(&python.name));
         assert_eq!(
-            launcher_for(&[script.clone()], &script),
+            launcher_for(std::slice::from_ref(&script), &script),
             Err("needs the python runtime, which is not installed".into())
         );
     }

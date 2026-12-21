@@ -410,9 +410,9 @@ impl Switcher {
             switcher.duration = ANIM_MS * 2.0;
 
             let n = switcher.cards.len();
-            for i in 2..n {
-                switcher.cards[i].anim_from = None;
-                switcher.cards[i].position = linear_position(i, 1);
+            for (i, card) in switcher.cards.iter_mut().enumerate().skip(2) {
+                card.anim_from = None;
+                card.position = linear_position(i, 1);
             }
             let deck = Deck::new(1, n as i32 - 2);
 

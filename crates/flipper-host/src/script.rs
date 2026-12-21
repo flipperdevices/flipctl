@@ -141,9 +141,7 @@ fn block_of(text: &str, comment: &str) -> Option<String> {
         if line == closes {
             return Some(out);
         }
-        let Some(rest) = line.strip_prefix(comment) else {
-            return None;
-        };
+        let rest = line.strip_prefix(comment)?;
         out.push_str(rest.strip_prefix(' ').unwrap_or(rest));
         out.push('\n');
     }
@@ -228,7 +226,7 @@ mod tests {
     fn a_launcher_can_add_a_marker() {
         assert_eq!(markers(&[]), ["#", "//", "--"]);
         let odd = AppEntry { provides: "bas".into(), comment: "REM".into(), ..Default::default() };
-        assert!(markers(&[odd.clone()]).contains(&"REM".to_string()));
+        assert!(markers(std::slice::from_ref(&odd)).contains(&"REM".to_string()));
         // Something that provides no runtime is not a launcher and teaches nothing.
         let liar = AppEntry { comment: "REM".into(), ..Default::default() };
         assert!(!markers(&[liar]).contains(&"REM".to_string()));

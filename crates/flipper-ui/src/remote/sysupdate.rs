@@ -192,8 +192,7 @@ impl Updates {
                     let mut job = job.lock().unwrap_or_else(|e| e.into_inner());
                     match p {
                         Progress::Fetching(got, total) => {
-                            job.pct =
-                                if total > 0 { (got.min(total) * 100 / total) as u8 } else { 0 };
+                            job.pct = (got.min(total) * 100).checked_div(total).unwrap_or(0) as u8;
                             job.step = match total {
                                 0 => format!("Downloading {}", update::megabytes(got)),
                                 _ => format!(

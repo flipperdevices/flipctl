@@ -110,7 +110,7 @@ impl EvdevSource {
                     // left; anything else means this device is done for now.
                     Err(_) => break,
                 };
-                for chunk in self.buf[..read].chunks_exact(EVENT_SIZE) {
+                for chunk in self.buf[..read].as_chunks::<EVENT_SIZE>().0 {
                     let kind = u16::from_ne_bytes([chunk[16], chunk[17]]);
                     let code = u16::from_ne_bytes([chunk[18], chunk[19]]);
                     let value = i32::from_ne_bytes([chunk[20], chunk[21], chunk[22], chunk[23]]);
@@ -240,7 +240,7 @@ impl TouchpadSource {
                 Ok(n) => n,
                 Err(_) => break,
             };
-            for chunk in self.buf[..read].chunks_exact(EVENT_SIZE) {
+            for chunk in self.buf[..read].as_chunks::<EVENT_SIZE>().0 {
                 let kind = u16::from_ne_bytes([chunk[16], chunk[17]]);
                 let code = u16::from_ne_bytes([chunk[18], chunk[19]]);
                 let value = i32::from_ne_bytes([chunk[20], chunk[21], chunk[22], chunk[23]]);
@@ -248,11 +248,9 @@ impl TouchpadSource {
                     (EV_ABS, ABS_X) => self.at.x = value,
                     (EV_ABS, ABS_Y) => self.at.y = value,
                     (EV_KEY, BTN_TOUCH) => self.at.down = value != 0,
-                    (EV_SYN, 0) => {
-                        if self.sent != Some(self.at) {
-                            self.sent = Some(self.at);
-                            self.queue.push_back(self.at);
-                        }
+                    (EV_SYN, 0) if self.sent != Some(self.at) => {
+                        self.sent = Some(self.at);
+                        self.queue.push_back(self.at);
                     }
                     _ => {}
                 }

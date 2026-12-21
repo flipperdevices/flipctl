@@ -128,7 +128,7 @@ pub enum Modal {
     None,
     Visible(List),
     Saved(List),
-    Details(Detail),
+    Details(Box<Detail>),
 }
 
 /// A write that is out, and what its failure means.
@@ -292,31 +292,30 @@ impl crate::panel::Shell {
                         self.wifi_page.dirty = true;
                     }
                     FlipperKey::Ok | FlipperKey::Run => {
-                        next = match act {
-                            Some(Act::Connected) => Some(Modal::Details(Detail::open(
-                                &self.net_now.ssid,
-                                &self.net_now.ssid,
-                                true,
-                            ))),
-                            Some(Act::Visible) => Some(Modal::Visible(List::default())),
-                            Some(Act::Saved) => Some(Modal::Saved(List::default())),
-                            // wifi.js has no flow behind the hidden-network
-                            // row either. Say so, as the menu does for its
-                            // unported rows: a row that swallows the key
-                            // looks like a bug.
-                            Some(Act::Hidden) => {
-                                let row = &page[self.wifi_page.selected as usize];
-                                self.modal.dialog = Some(Dialog {
-                                    lines: vec![row.text.clone().into(), "Not implemented".into()],
-                                    left: "",
-                                    right: "",
-                                    // The Wi-Fi row's icon.
-                                    act: DialogAct::Notice(12),
-                                });
-                                None
-                            }
-                            _ => None,
-                        };
+                        next =
+                            match act {
+                                Some(Act::Connected) => Some(Modal::Details(Box::new(
+                                    Detail::open(&self.net_now.ssid, &self.net_now.ssid, true),
+                                ))),
+                                Some(Act::Visible) => Some(Modal::Visible(List::default())),
+                                Some(Act::Saved) => Some(Modal::Saved(List::default())),
+                                // wifi.js has no flow behind the hidden-network
+                                // row either. Say so, as the menu does for its
+                                // unported rows: a row that swallows the key
+                                // looks like a bug.
+                                Some(Act::Hidden) => {
+                                    let row = &page[self.wifi_page.selected as usize];
+                                    self.modal.dialog = Some(Dialog {
+                                        lines: vec![row.text.clone(), "Not implemented".into()],
+                                        left: "",
+                                        right: "",
+                                        // The Wi-Fi row's icon.
+                                        act: DialogAct::Notice(12),
+                                    });
+                                    None
+                                }
+                                _ => None,
+                            };
                         self.wifi_page.dirty = true;
                     }
                     _ if leaving => {
@@ -503,7 +502,8 @@ impl crate::panel::Shell {
                 if let Some(profile) = saved.get(list.selected as usize) {
                     let title = if profile.ssid.is_empty() { &profile.name } else { &profile.ssid };
                     let active = self.net_now.wifi_connected && self.net_now.ssid == profile.name;
-                    next = Some(Modal::Details(Detail::open(&profile.name, title, active)));
+                    next =
+                        Some(Modal::Details(Box::new(Detail::open(&profile.name, title, active))));
                 }
                 self.wifi_page.dirty = true;
             }
@@ -683,25 +683,7 @@ impl crate::panel::Shell {
                 let page = page_rows(&self.net_now);
                 self.wifi_page.selected =
                     self.wifi_page.selected.clamp(0, (page.len() as i32 - 1).max(0));
-                apply_wifi(
-                    &self.screen,
-                    &self.net_now,
-                    self.wifi_page.selected,
-                    &self.wifi_page.modal,
-                    self.wifi_page.live.as_ref(),
-                    self.wifi_page.spin,
-                    self.wifi_page.toast.as_ref().map(|(t, _)| t.as_str()).unwrap_or(""),
-                    self.wifi_page.op.is_some(),
-                    if self.press.row_pressed() {
-                        match &self.wifi_page.modal {
-                            Modal::Visible(list) | Modal::Saved(list) => list.selected,
-                            Modal::Details(d) => d.selected,
-                            Modal::None => -1,
-                        }
-                    } else {
-                        -1
-                    },
-                );
+                apply_wifi(&self.screen, &self.net_now, &self.wifi_page, self.press.row_pressed());
             }
         }
     }

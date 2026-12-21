@@ -329,7 +329,11 @@ impl Converter {
                 unsafe extern "C" fn(i32, i32, i32, i32, u32, u32, *mut c_void)
             ),
             get_error: sym!(lib, "glGetError", unsafe extern "C" fn() -> u32),
-            image_target_texture_2d: unsafe { std::mem::transmute(image_target) },
+            image_target_texture_2d: unsafe {
+                std::mem::transmute::<extern "system" fn(), unsafe extern "C" fn(u32, *mut c_void)>(
+                    image_target,
+                )
+            },
             _lib: lib,
         };
 

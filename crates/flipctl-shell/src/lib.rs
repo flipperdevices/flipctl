@@ -26,5 +26,5 @@ mod web;
 #[cfg(feature = "slint")]
 mod wifi;
 
-pub use panel::panel;
+pub use panel::{panel, Options};
 pub use png::png;

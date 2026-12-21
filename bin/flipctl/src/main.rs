@@ -10,7 +10,7 @@
 
 use std::process::ExitCode;
 
-use flipctl_shell::{panel, png};
+use flipctl_shell::{panel, png, Options};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -42,23 +42,23 @@ fn main() -> ExitCode {
         if let Some(node) = value("--render-node") {
             std::env::set_var("FLIPCTL_RENDER_NODE", node);
         }
-        panel(
-            value("--kms-device").as_deref(),
-            frames,
-            has("--auto") || has("--bench"),
-            has("--bench"),
-            value("--remote"),
-            value("--assets"),
-            has("--headless"),
-            value("--peer"),
-            has("--wayland"),
+        panel(Options {
+            kms_device: value("--kms-device"),
+            max_frames: frames,
+            auto: has("--auto") || has("--bench"),
+            bench: has("--bench"),
+            remote: value("--remote"),
+            assets: value("--assets"),
+            headless: has("--headless"),
+            peer: value("--peer"),
+            wayland: has("--wayland"),
             // Old kernels are hidden unless asked for: see the boot menu.
-            if has("--all-kernels") {
+            kernels: if has("--all-kernels") {
                 flipper_ui::boot::Kernels::All
             } else {
                 flipper_ui::boot::Kernels::Modern
             },
-        )
+        })
     } else if let Some(path) = value("--png") {
         png(
             &path,
