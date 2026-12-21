@@ -163,6 +163,8 @@ pub(crate) struct Shell {
     pub(crate) deck: crate::switcher::Deck,
     pub(crate) mgr: crate::apps::Manager,
     pub(crate) nav: crate::menu::Nav,
+    /// Which screen is showing: decided here, and only told to the window.
+    pub(crate) router: crate::router::Router,
     pub(crate) modal: crate::dialog::Modal,
     pub(crate) detail_page: crate::detail::Page,
     pub(crate) deps_view: crate::apps::DepsView,
@@ -349,6 +351,7 @@ impl Shell {
                 pickable: false,
                 installing: None,
             },
+            router: crate::router::Router::new(),
             nav: menu::Nav {
                 stack: vec![(&menu::MAIN, 0, 0)],
                 selected: 0i32,
@@ -858,7 +861,7 @@ pub fn panel(options: Options) -> std::io::Result<()> {
     // menu: on the idle dashboard the selection is not drawn, nothing is damaged, and
     // the run committed two frames and then waited out its timeout.
     if bench {
-        shell.screen.set_screen(Screen::Menu);
+        shell.router.show(&shell.screen, Screen::Menu);
     }
     shell.home.link_scroll = apply_idle(&shell.screen, &shell.home.idle, 0);
 

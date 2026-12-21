@@ -57,6 +57,16 @@ cargo fmt --all --check
 echo "== no raw colours or panel dimensions =="
 ./ci/no-raw-colours.sh
 
+echo "== the screen showing is the router's =="
+# A screen set past the router leaves it naming one screen while the window shows
+# another, and nothing fails: the next key goes to the wrong screen. png.rs renders
+# single frames with no shell, so it has no router to go through.
+if grep -rn 'get_screen\|set_screen' crates/flipctl-shell/src | grep -v 'src/router.rs:\|src/png.rs:'; then
+    echo "the screen is read or set past crate::router"
+    exit 1
+fi
+echo "router: the only way to the screen"
+
 # Both of these need a tool that is not part of the build, so they say what is
 # missing rather than failing the suite on a machine that has not installed it.
 # CI installs both, so there they are checks and not notices.

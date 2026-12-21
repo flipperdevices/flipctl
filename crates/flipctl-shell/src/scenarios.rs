@@ -81,7 +81,7 @@ impl Run {
     }
 
     fn screen(&self) -> Screen {
-        self.shell.screen.get_screen()
+        self.shell.router.at()
     }
 
     fn depth(&self) -> usize {

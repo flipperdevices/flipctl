@@ -463,13 +463,13 @@ impl crate::panel::Shell {
                         self.deck.dirty = true;
                         if sw.is_empty() {
                             self.deck.switcher = None;
-                            self.screen.set_screen(self.deck.launched_from);
+                            self.router.show(&self.screen, self.deck.launched_from);
                         }
                     }
                 }
                 if self.hosting.wl_front.as_deref() == Some(gone.name.as_str()) {
                     self.hosting.wl_front = None;
-                    self.screen.set_screen(self.deck.launched_from);
+                    self.router.show(&self.screen, self.deck.launched_from);
                     self.window.request_redraw();
                 }
             }
@@ -554,7 +554,7 @@ impl crate::panel::Shell {
             self.hosting.host = None;
             if self.hosting.wl_front.is_some() {
                 self.hosting.wl_front = None;
-                self.screen.set_screen(self.deck.launched_from);
+                self.router.show(&self.screen, self.deck.launched_from);
                 self.window.request_redraw();
             }
         }
@@ -810,7 +810,7 @@ impl crate::panel::Shell {
                     }
                 }
                 self.hosting.wl_front = None;
-                self.screen.set_screen(self.deck.launched_from);
+                self.router.show(&self.screen, self.deck.launched_from);
                 self.window.request_redraw();
             }
 
@@ -838,9 +838,9 @@ impl crate::panel::Shell {
                         self.deck.switcher =
                             Some(flipper_ui::switcher::Switcher::open(&self.deck.recents, true));
                         self.deck.dirty = true;
-                        self.screen.set_screen(Screen::Switcher);
+                        self.router.show(&self.screen, Screen::Switcher);
                     }
-                    Away::Back => self.screen.set_screen(self.deck.launched_from),
+                    Away::Back => self.router.show(&self.screen, self.deck.launched_from),
                     Away::Home => self.go_home(),
                 }
             }

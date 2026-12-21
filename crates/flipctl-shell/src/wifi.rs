@@ -476,7 +476,7 @@ impl crate::panel::Shell {
                         ));
                         self.keyboard.purpose = KbFor::Passphrase { ssid, error: String::new() };
                         self.keyboard.dirty = true;
-                        self.screen.set_screen(Screen::TextInput);
+                        self.router.show(&self.screen, Screen::TextInput);
                     }
                 }
                 self.wifi_page.dirty = true;
@@ -552,7 +552,7 @@ impl crate::panel::Shell {
     /// The Wi-Fi page, while it is the screen: what landed since the last frame,
     /// and then the frame.
     pub(crate) fn wifi_tick(&mut self, started: Instant) {
-        if self.screen.get_screen() == Screen::Wifi {
+        if self.router.at() == Screen::Wifi {
             // A profile's settings arrived.
             if let Modal::Details(d) = &mut self.wifi_page.modal {
                 if let Some(rx) = d.rx.as_ref() {
@@ -611,7 +611,7 @@ impl crate::panel::Shell {
                                     });
                                 }
                                 self.keyboard.dirty = true;
-                                self.screen.set_screen(Screen::TextInput);
+                                self.router.show(&self.screen, Screen::TextInput);
                             }
                             // An open network has no passphrase to ask for, so
                             // there is nowhere to go but back to the list.

@@ -2492,7 +2492,7 @@ impl crate::panel::Shell {
                 self.detail_page.offset = 0;
                 let trail = menu::crumb(&self.nav.stack, &format!("5G Modem > {}", page.title()));
                 self.screen.set_breadcrumb(trail.as_str().into());
-                self.screen.set_screen(Screen::Detail);
+                self.router.show(&self.screen, Screen::Detail);
                 self.detail_page.dirty = true;
                 eprintln!("modem          page {}", page.title());
             }
@@ -2544,7 +2544,7 @@ impl crate::panel::Shell {
                 }
                 let trail = menu::crumb(&self.nav.stack, menu::Detail::Modem.title());
                 self.screen.set_breadcrumb(trail.as_str().into());
-                self.screen.set_screen(Screen::Modem);
+                self.router.show(&self.screen, Screen::Modem);
                 self.detail_page.dirty = true;
             }
             FlipperKey::Escape if self.detail_page.parked.is_some() => {

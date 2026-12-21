@@ -616,10 +616,8 @@ impl crate::panel::Shell {
         } else if let Some(entry) = self.app_list.apps.get(at as usize).cloned() {
             let for_check = entry.clone();
             let job = Job::once("dep-check", move || flipper_ui::app::missing(&for_check));
-            let front = front_card(
-                self.pending_front(),
-                open_screen(self.screen.get_screen(), &self.nav.stack),
-            );
+            let front =
+                front_card(self.pending_front(), open_screen(self.router.at(), &self.nav.stack));
             stash_front(&mut self.deck.recents, front, &self.frame);
             // In the stack from the moment it is started, not from the moment it
             // succeeds: an app waiting on an install is something the user set
@@ -627,7 +625,7 @@ impl crate::panel::Shell {
             self.deck.recents.open(&entry.name, flipper_ui::switcher::Kind::App);
             // Where Back from the app, or from its install, comes back to: the
             // step it was started from, which in the manager is the info page.
-            self.deck.launched_from = match self.screen.get_screen() {
+            self.deck.launched_from = match self.router.at() {
                 from @ (Screen::Manager | Screen::ManagerInfo) => from,
                 _ => Screen::Apps,
             };
@@ -652,7 +650,7 @@ impl crate::panel::Shell {
             self.hosting.wl_since = Instant::now();
             self.hosting.wl_drawn = false;
             self.hosting.wl_fresh = true;
-            self.screen.set_screen(Screen::Apps);
+            self.router.show(&self.screen, Screen::Apps);
             self.deck.launched_from = Screen::Apps;
             self.deck.recents.open(&name, flipper_ui::switcher::Kind::App);
             eprintln!("app            front is {name} (opened {})", why);
@@ -676,7 +674,7 @@ impl crate::panel::Shell {
             self.app_list.scroll,
             &self.app_list.path,
         );
-        self.screen.set_screen(Screen::Apps);
+        self.router.show(&self.screen, Screen::Apps);
         eprintln!("app            {name} opened {}", why);
         if self.begin_app(at as i32) {
             crate::panel::Opened::Starting
@@ -751,7 +749,7 @@ impl crate::panel::Shell {
             }
             _ => {}
         }
-        if self.screen.get_screen() == Screen::Manager {
+        if self.router.at() == Screen::Manager {
             // Recounted: a tab key has just changed which list this is.
             let count = match (self.mgr.install, self.mgr.pickable) {
                 (true, true) => self.mgr.offers.len() as i32,
@@ -825,7 +823,7 @@ impl crate::panel::Shell {
                     self.app_list.selected = 0;
                     self.app_list.scroll = 0;
                 } else {
-                    self.screen.set_screen(Screen::Menu);
+                    self.router.show(&self.screen, Screen::Menu);
                 }
             }
             _ => {}
@@ -879,7 +877,7 @@ impl crate::panel::Shell {
                         let front = self.pending_app().map(str::to_string);
                         stash_front(&mut self.deck.recents, front, &self.frame);
                         self.deps_view.detached = true;
-                        self.screen.set_screen(self.deck.launched_from);
+                        self.router.show(&self.screen, self.deck.launched_from);
                         eprintln!("app            left the install log; it keeps going");
                     }
                     _ => {}
@@ -908,7 +906,7 @@ impl crate::panel::Shell {
                             // than guess at what was needed.
                             _ => {
                                 self.deps_view.stage = None;
-                                self.screen.set_screen(self.deck.launched_from);
+                                self.router.show(&self.screen, self.deck.launched_from);
                             }
                         }
                     }
@@ -923,7 +921,7 @@ impl crate::panel::Shell {
                                 self.deck.recents.close(&entry.name);
                             }
                         }
-                        self.screen.set_screen(self.deck.launched_from);
+                        self.router.show(&self.screen, self.deck.launched_from);
                     }
                     // A successful install runs the app it was for.
                     FlipperKey::Ok | FlipperKey::Run if ok => {
@@ -1091,7 +1089,7 @@ impl crate::panel::Shell {
             let remove = if app.shipped() { "" } else { "Uninstall" };
             self.screen.set_detail_buttons(menu::labels(&["", "", "", "Run", remove]));
             self.screen.set_breadcrumb(manager_info_trail(app).as_str().into());
-            self.screen.set_screen(Screen::ManagerInfo);
+            self.router.show(&self.screen, Screen::ManagerInfo);
             eprintln!("screen         app manager: {}", app.name);
         }
     }
@@ -1115,7 +1113,7 @@ impl crate::panel::Shell {
                     self.mgr.selected,
                     self.mgr.scroll,
                 );
-                self.screen.set_screen(Screen::Manager);
+                self.router.show(&self.screen, Screen::Manager);
             }
             FlipperKey::Run => {
                 if let Some((at, app)) = self
@@ -1425,11 +1423,11 @@ impl crate::panel::Shell {
                             self.keyboard.purpose = KbFor::App {
                                 name: app.name.clone(),
                                 asked: req,
-                                over: self.screen.get_screen(),
+                                over: self.router.at(),
                             };
                             self.keyboard.dirty = true;
                             self.press.cancel();
-                            self.screen.set_screen(Screen::TextInput);
+                            self.router.show(&self.screen, Screen::TextInput);
                             self.window.request_redraw();
                         } else {
                             req.refused("only the app in front can ask, one at a time");
@@ -1546,7 +1544,7 @@ impl crate::panel::Shell {
 
     /// The Apps list, drawn again once it is the screen and something changed.
     pub(crate) fn app_list_tick(&mut self) {
-        if self.app_list.dirty && self.screen.get_screen() == Screen::Apps {
+        if self.app_list.dirty && self.router.at() == Screen::Apps {
             self.app_list.dirty = false;
             let rows = app_rows(&self.app_list.apps, &self.app_list.path);
             self.app_list.selected = self.app_list.selected.min((rows.len() as i32 - 1).max(0));
@@ -1564,7 +1562,7 @@ impl crate::panel::Shell {
 
     /// The manager's list, drawn again once it is the screen and something changed.
     pub(crate) fn manager_tick(&mut self) {
-        if self.mgr.dirty && self.screen.get_screen() == Screen::Manager {
+        if self.mgr.dirty && self.router.at() == Screen::Manager {
             self.mgr.dirty = false;
             apply_manager(
                 &self.screen,
@@ -1630,7 +1628,7 @@ impl crate::panel::Shell {
             } else {
                 ["", "", "", "", ""]
             }));
-            self.screen.set_screen(Screen::AppLog);
+            self.router.show(&self.screen, Screen::AppLog);
         }
     }
 }

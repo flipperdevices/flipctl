@@ -660,7 +660,7 @@ impl crate::panel::Shell {
         let menu = self.nav.stack.last().unwrap().0;
         apply_menu(&self.screen, menu, &self.net_now);
         self.screen.set_breadcrumb(menu_trail(menu).as_str().into());
-        self.screen.set_screen(Screen::Menu);
+        self.router.show(&self.screen, Screen::Menu);
     }
 
     /// Open one of the detail screens from the menu row under the cursor.
@@ -689,11 +689,14 @@ impl crate::panel::Shell {
         self.nav.stack.last_mut().unwrap().2 = self.nav.scroll;
         let trail = crumb(&self.nav.stack, which.title());
         self.screen.set_breadcrumb(trail.as_str().into());
-        self.screen.set_screen(match which {
-            Detail::Ethernet => Screen::Ethernet,
-            Detail::Modem => Screen::Modem,
-            _ => Screen::Detail,
-        });
+        self.router.show(
+            &self.screen,
+            match which {
+                Detail::Ethernet => Screen::Ethernet,
+                Detail::Modem => Screen::Modem,
+                _ => Screen::Detail,
+            },
+        );
         eprintln!("detail         {}", which.title());
     }
 
@@ -790,7 +793,7 @@ impl crate::panel::Shell {
                         if menu.title.is_empty() { "main" } else { menu.title }
                     );
                 } else {
-                    self.screen.set_screen(Screen::Idle);
+                    self.router.show(&self.screen, Screen::Idle);
                     eprintln!("screen         idle");
                 }
             }
@@ -914,7 +917,7 @@ impl crate::panel::Shell {
                     self.mgr.selected,
                     self.mgr.scroll,
                 );
-                self.screen.set_screen(Screen::Manager);
+                self.router.show(&self.screen, Screen::Manager);
                 self.press.cancel();
                 eprintln!("screen         app manager");
             }
@@ -944,7 +947,7 @@ impl crate::panel::Shell {
                     self.app_list.scroll,
                     &self.app_list.path,
                 );
-                self.screen.set_screen(Screen::Apps);
+                self.router.show(&self.screen, Screen::Apps);
                 // `pressed` is shared by both lists, so a flash still
                 // running here would land on whichever app row is
                 // selected on arrival.
@@ -981,7 +984,7 @@ impl crate::panel::Shell {
                 self.nav.stack.last_mut().unwrap().2 = self.nav.scroll;
                 let trail = crumb(&self.nav.stack, "Wi-Fi");
                 self.screen.set_breadcrumb(trail.as_str().into());
-                self.screen.set_screen(Screen::Wifi);
+                self.router.show(&self.screen, Screen::Wifi);
                 // `pressed` is shared, so a flash still running here
                 // would land on whichever row is selected on arrival.
                 self.press.cancel();
@@ -1006,7 +1009,7 @@ impl crate::panel::Shell {
                 apply_boot(&self.screen, &menu);
                 self.boot_screen.menu = Some(menu);
                 self.screen.set_breadcrumb("".into());
-                self.screen.set_screen(Screen::Boot);
+                self.router.show(&self.screen, Screen::Boot);
                 eprintln!("screen         boot menu");
             }
             Act::Boot => {}
@@ -1062,7 +1065,7 @@ impl crate::panel::Shell {
     /// The Network menu's modem rows, when a modem came, went or changed.
     pub(crate) fn modem_rows_tick(&mut self) {
         if std::ptr::eq(self.nav.stack.last().unwrap().0, &NETWORK)
-            && self.screen.get_screen() == Screen::Menu
+            && self.router.at() == Screen::Menu
         {
             let fresh = modem_entries();
             if fresh != self.nav.modem_entries {
@@ -1138,7 +1141,7 @@ impl crate::panel::Shell {
 
     /// The Desktop card's HDMI line, while the card is up.
     pub(crate) fn hdmi_tick(&mut self) {
-        match self.screen.get_screen() {
+        match self.router.at() {
             Screen::Menu if self.screen.get_menu_head_card() => {
                 let w = self.home.hdmi_live.get_or_insert_with(|| {
                     flipper_ui::watch::Watch::spawn(

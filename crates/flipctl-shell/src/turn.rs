@@ -377,7 +377,7 @@ impl Shell {
                     "key            {:?} down={} screen={:?} switcher={} front={:?}",
                     event.key,
                     event.down,
-                    self.screen.get_screen(),
+                    self.router.at(),
                     self.deck.switcher.is_some(),
                     {
                         #[cfg(feature = "wayland")]
@@ -437,13 +437,13 @@ impl Shell {
             }
             eprintln!(
                 "  handled on   screen={:?} switcher={} stack={}",
-                self.screen.get_screen(),
+                self.router.at(),
                 if self.deck.switcher.is_some() { "open" } else { "closed" },
                 self.nav.stack.len()
             );
 
             // A labelled soft key must do something, or the label is a lie.
-            let on_menu_now = self.screen.get_screen() == Screen::Menu;
+            let on_menu_now = self.router.at() == Screen::Menu;
             let labels: &[&str; 5] = if on_menu_now { &menu_labels } else { &menu::IDLE_LABELS };
             let labelled_soft = slot.is_some_and(|i| !labels[i].is_empty());
 
@@ -466,7 +466,7 @@ impl Shell {
             if event.key == FlipperKey::Escape
                 && self.modal.dialog.is_none()
                 && matches!(
-                    self.screen.get_screen(),
+                    self.router.at(),
                     Screen::Menu
                         | Screen::Detail
                         | Screen::Ethernet
@@ -483,7 +483,7 @@ impl Shell {
                     self.deps_view.stage.as_ref().filter(|_| !self.deps_view.detached),
                     Some(Deps::Checking(..))
                 )
-                && (self.screen.get_screen() != Screen::Boot
+                && (self.router.at() != Screen::Boot
                     || self.boot_screen.menu.as_ref().is_some_and(|m| m.can_leave()))
             {
                 self.go_home();
@@ -503,13 +503,11 @@ impl Shell {
                 continue;
             }
 
-            if self.screen.get_screen() == Screen::Wifi && self.wifi_key(event) == Key::Taken {
+            if self.router.at() == Screen::Wifi && self.wifi_key(event) == Key::Taken {
                 continue;
             }
 
-            if self.screen.get_screen() == Screen::Idle
-                && self.idle_key(event, lp.started) == Key::Taken
-            {
+            if self.router.at() == Screen::Idle && self.idle_key(event, lp.started) == Key::Taken {
                 continue;
             }
 
@@ -517,7 +515,7 @@ impl Shell {
                 continue;
             }
 
-            let took = match self.screen.get_screen() {
+            let took = match self.router.at() {
                 Screen::Manager => self.manager_key(event),
                 Screen::ManagerInfo => self.manager_info_key(event),
                 Screen::Apps => self.app_list_key(event),
@@ -546,37 +544,37 @@ impl Shell {
                     self.usb_act(slot, choice, port);
                 } else if let Some(d) = self.modal.dialog.take().filter(|_| !covered) {
                     self.dialog_act(slot, d);
-                } else if self.screen.get_screen() == Screen::Wifi {
+                } else if self.router.at() == Screen::Wifi {
                     self.wifi_act();
-                } else if self.screen.get_screen() == Screen::Modem {
+                } else if self.router.at() == Screen::Modem {
                     self.modem_act(key);
-                } else if matches!(self.screen.get_screen(), Screen::Detail | Screen::Ethernet) {
+                } else if matches!(self.router.at(), Screen::Detail | Screen::Ethernet) {
                     self.detail_act(key);
-                } else if key == FlipperKey::Ok && self.screen.get_screen() == Screen::Apps {
+                } else if key == FlipperKey::Ok && self.router.at() == Screen::Apps {
                     if self.apps_act() == Turn::Next {
                         return Ok(End::Early);
                     }
                 } else if (key == FlipperKey::Ok || key == FlipperKey::Run)
-                    && self.screen.get_screen() == Screen::Manager
+                    && self.router.at() == Screen::Manager
                     && self.mgr.install
                 {
                     self.shop_act();
                 } else if (key == FlipperKey::Ok || key == FlipperKey::Run)
-                    && self.screen.get_screen() == Screen::Manager
+                    && self.router.at() == Screen::Manager
                 {
                     self.manager_act();
-                } else if self.screen.get_screen() == Screen::ManagerInfo {
+                } else if self.router.at() == Screen::ManagerInfo {
                     self.manager_info_act(key);
-                } else if key == FlipperKey::Ok && self.screen.get_screen() == Screen::Idle {
-                    self.screen.set_screen(Screen::Menu);
+                } else if key == FlipperKey::Ok && self.router.at() == Screen::Idle {
+                    self.router.show(&self.screen, Screen::Menu);
                     eprintln!("screen         menu");
                 } else if key == FlipperKey::Run
                     && slot == Some(4)
-                    && self.screen.get_screen() == Screen::Menu
+                    && self.router.at() == Screen::Menu
                 {
                     self.preview_act();
                 } else if key == FlipperKey::Ok
-                    && self.screen.get_screen() == Screen::Menu
+                    && self.router.at() == Screen::Menu
                     && self.menu_act(lp.kernels) == Turn::Next
                 {
                     return Ok(End::Early);
@@ -669,7 +667,7 @@ impl Shell {
         // for it to be. A page whose app was launched over it keeps polling.
         if self.detail_page.live.is_some()
             && !matches!(
-                self.screen.get_screen(),
+                self.router.at(),
                 Screen::Detail | Screen::Ethernet | Screen::Modem | Screen::Switcher
             )
         {
@@ -683,17 +681,17 @@ impl Shell {
         // is an overlay the user returns from, and a rename is this menu's own
         // keyboard with its list still behind it.
         if self.boot_screen.menu.is_some()
-            && !matches!(self.screen.get_screen(), Screen::Boot | Screen::Switcher)
-            && !(self.screen.get_screen() == Screen::TextInput
+            && !matches!(self.router.at(), Screen::Boot | Screen::Switcher)
+            && !(self.router.at() == Screen::TextInput
                 && matches!(self.keyboard.purpose, KbFor::Profile(_)))
         {
             self.close_boot();
         }
         if self.wifi_page.live.is_some()
-            && !matches!(self.screen.get_screen(), Screen::Wifi | Screen::Switcher)
+            && !matches!(self.router.at(), Screen::Wifi | Screen::Switcher)
             // The passphrase keyboard is this page's own: the scan list is still
             // open behind it and the join it is collecting for needs the watcher.
-            && !(self.screen.get_screen() == Screen::TextInput
+            && !(self.router.at() == Screen::TextInput
                 && matches!(self.keyboard.purpose, KbFor::Passphrase { .. }))
         {
             self.wifi_page.live = None;
@@ -740,15 +738,14 @@ impl Shell {
         // dialog had gone.
         self.dialog_view_tick();
 
-        self.screen.set_detail_pressed_slot(if self.screen.get_screen() == Screen::Detail {
+        self.screen.set_detail_pressed_slot(if self.router.at() == Screen::Detail {
             self.press.soft_slot()
         } else {
             -1
         });
-        self.screen.set_detail_row_pressed(
-            self.screen.get_screen() == Screen::Detail && self.press.row_pressed(),
-        );
-        let on_modem = self.screen.get_screen() == Screen::Modem;
+        self.screen
+            .set_detail_row_pressed(self.router.at() == Screen::Detail && self.press.row_pressed());
+        let on_modem = self.router.at() == Screen::Modem;
         self.screen.set_modem_pressed_slot(if on_modem { self.press.soft_slot() } else { -1 });
         self.screen.set_modem_pressed(on_modem && self.press.row_pressed());
         self.screen.set_idle_pressed_slot(self.press.soft_slot());

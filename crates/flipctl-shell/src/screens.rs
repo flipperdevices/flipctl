@@ -338,7 +338,7 @@ impl crate::panel::Shell {
     /// The boot menu, while it is the screen: what landed on its own, and the
     /// view it produces.
     pub(crate) fn boot_tick(&mut self) {
-        if self.screen.get_screen() == Screen::Boot {
+        if self.router.at() == Screen::Boot {
             if let Some(menu) = self.boot_screen.menu.as_mut() {
                 if menu.tick() {
                     apply_boot(&self.screen, menu);
@@ -377,7 +377,7 @@ impl crate::panel::Shell {
             }
         }
         // Started on the idle screen, kept under the deck, dropped anywhere else.
-        match self.screen.get_screen() {
+        match self.router.at() {
             Screen::Idle if self.home.power_live.is_none() => {
                 self.home.power_live = Some(flipper_ui::watch::Watch::spawn(
                     "watch-power",
@@ -406,16 +406,14 @@ impl crate::panel::Shell {
 
     /// The home screen's dolphin and its animation.
     pub(crate) fn mascot_tick(&mut self, started: Instant) {
-        if self.screen.get_screen() != Screen::Idle
-            && !self.home.talk_fresh
-            && self.screen.get_idle_talk()
+        if self.router.at() != Screen::Idle && !self.home.talk_fresh && self.screen.get_idle_talk()
         {
             let now = started.elapsed();
             self.home.talk.close(now.as_millis() as u64, now.as_nanos() as u64 / 1000);
             self.screen.set_idle_talk(false);
             self.screen.set_idle_mouth(false);
         }
-        if self.screen.get_idle_mascot() && self.screen.get_screen() == Screen::Idle {
+        if self.screen.get_idle_mascot() && self.router.at() == Screen::Idle {
             let now = started.elapsed();
             // The first arrival on the home screen after start opens with a greeting.
             if self.home.talk_fresh {
@@ -441,7 +439,7 @@ impl crate::panel::Shell {
                 self.screen.set_idle_mouth(v.mouth_open);
             }
         }
-        if self.screen.get_idle_anim() && self.screen.get_screen() == Screen::Idle {
+        if self.screen.get_idle_anim() && self.router.at() == Screen::Idle {
             let frame = flipper_ui::anim::LINUX_HOME_SCREEN_ANIMATION
                 .frame_at(started.elapsed().as_millis());
             if frame != self.screen.get_idle_anim_frame() {
@@ -462,7 +460,7 @@ impl crate::panel::Shell {
             apply_status(&self.screen, now);
             // The Ethernet row follows the bar: no watcher says when a cable goes in.
             if std::ptr::eq(self.nav.stack.last().unwrap().0, &menu::NETWORK)
-                && self.screen.get_screen() == Screen::Menu
+                && self.router.at() == Screen::Menu
             {
                 menu::apply_menu(&self.screen, &menu::NETWORK, &self.net_now);
             }
@@ -512,7 +510,7 @@ impl crate::panel::Shell {
         (_, self.nav.selected, self.nav.scroll) = self.nav.stack[0];
         menu::apply_menu(&self.screen, self.nav.stack[0].0, &self.net_now);
         self.screen.set_breadcrumb("".into());
-        self.screen.set_screen(Screen::Idle);
+        self.router.show(&self.screen, Screen::Idle);
         self.window.request_redraw();
     }
 
@@ -536,7 +534,7 @@ impl crate::panel::Shell {
                 self.close_boot();
                 let menu = self.nav.stack.last().unwrap().0;
                 menu::apply_menu(&self.screen, menu, &self.net_now);
-                self.screen.set_screen(Screen::Menu);
+                self.router.show(&self.screen, Screen::Menu);
             }
             // A rename needs a name, and the keyboard is this program's.
             flipper_ui::boot_menu::Outcome::Rename { name, label } => {
@@ -544,7 +542,7 @@ impl crate::panel::Shell {
                     Some(flipper_ui::keyboard::TextInput::new("Profile name", &label));
                 self.keyboard.purpose = KbFor::Profile(name);
                 self.keyboard.dirty = true;
-                self.screen.set_screen(Screen::TextInput);
+                self.router.show(&self.screen, Screen::TextInput);
             }
         }
         Key::Taken
