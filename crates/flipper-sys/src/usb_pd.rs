@@ -12,13 +12,13 @@
 //! Flipper to the source role and back in to the sink role, so it holds only while
 //! the partner stays plugged in: the next one starts out charging the Flipper.
 
+use crate::source::Source;
+use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::netlink::{Socket, Stop, Stopper, Wake};
+use crate::netlink::Subscription;
 
 const TYPEC: &str = "/sys/class/typec";
 /// Where the capability sets live, by the names `select_usb_power_delivery` lists.
@@ -399,75 +399,45 @@ fn concerns_port(message: &[u8]) -> bool {
         .any(|field| field == b"SUBSYSTEM=typec" || field == b"SUBSYSTEM=usb_power_delivery")
 }
 
-/// Raised whenever the kernel says something about the port. The port itself is
-/// read by whoever takes the flag, since one event or a dozen mean the same: what
+/// Told whenever the kernel says something about the port. The port itself is
+/// read by whoever takes the news, since one event or a dozen mean the same: what
 /// was last read is no longer current.
 ///
 /// Lives as long as the program: a device plugged in is news whatever is on the
-/// panel. Dropping it ends the thread.
+/// panel. No thread: the uevent socket is the descriptor the loop waits on.
 pub struct Watch {
-    dirty: Arc<AtomicBool>,
-    stopper: Option<Stopper>,
-    thread: Option<thread::JoinHandle<()>>,
+    told: Option<Subscription>,
 }
 
 impl Watch {
     /// A watch that hears nothing.
     pub fn inert() -> Self {
-        Self { dirty: Arc::new(AtomicBool::new(false)), stopper: None, thread: None }
+        Self { told: None }
     }
 
-    pub fn spawn() -> Self {
-        let dirty = Arc::new(AtomicBool::new(false));
-        let none = |dirty| Self { dirty, stopper: None, thread: None };
-        let (waiter, stopper) = match Stop::new() {
-            Ok(stop) => stop.split(),
-            Err(e) => {
-                eprintln!("usb power      no eventfd, not following: {e}");
-                return none(dirty);
-            }
-        };
-        let socket = match Socket::subscribe(KOBJECT_UEVENT, UEVENT_KERNEL) {
-            Ok(socket) => socket,
-            Err(e) => {
-                eprintln!("usb power      no uevents, not following: {e}");
-                return none(dirty);
-            }
-        };
-        let raised = Arc::clone(&dirty);
-        let thread = thread::Builder::new()
-            .name("watch-usb-pd".into())
-            .spawn(move || {
-                let mut buf = vec![0u8; 8192];
-                loop {
-                    match waiter.wait(&socket) {
-                        Ok(Wake::Ready) => {}
-                        Ok(Wake::Stopped) | Err(_) => return,
-                    }
-                    let Ok(got) = socket.recv(&mut buf) else { return };
-                    if concerns_port(&buf[..got]) {
-                        raised.store(true, Ordering::Relaxed);
-                    }
-                }
-            })
+    pub fn open() -> Self {
+        let told = Subscription::new(KOBJECT_UEVENT, UEVENT_KERNEL)
+            .map_err(|e| eprintln!("usb power      no uevents, not following: {e}"))
             .ok();
-        Self { dirty, stopper: Some(stopper), thread }
-    }
-
-    /// True once per burst of events.
-    pub fn take_dirty(&self) -> bool {
-        self.dirty.swap(false, Ordering::Relaxed)
+        Self { told }
     }
 }
 
-impl Drop for Watch {
-    fn drop(&mut self) {
-        if let Some(stopper) = self.stopper.as_ref() {
-            stopper.stop();
+/// True once per burst of events.
+impl Source for Watch {
+    fn fd(&self) -> Option<RawFd> {
+        self.told.as_ref().map(Subscription::fd)
+    }
+
+    fn woken(&self) {
+        if let Some(told) = &self.told {
+            told.drain(concerns_port);
         }
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+    }
+
+    fn take_dirty(&self) -> bool {
+        self.woken();
+        self.told.as_ref().is_some_and(Subscription::take)
     }
 }
 

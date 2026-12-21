@@ -17,8 +17,6 @@
 //! `@progress <percent> <step>` lines, and ends with a `result` line per profile.
 //! Rollback is the booted profile's alone: the tool defaults to it.
 
-use std::sync::mpsc::Sender;
-
 use crate::component::{self, Build, DirChannel, Part};
 
 /// A build some profile could move to.
@@ -194,11 +192,11 @@ pub fn list(all: bool) -> Result<Listing, String> {
     parse_list(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// Update every profile to `build`, or with `only` that one, reporting on `tx` until
+/// Update every profile to `build`, or with `only` that one, reporting to `say` until
 /// it ends with `Done` or `Failed`. `force` updates a profile whose packages or system
 /// files changed too, dropping those changes, and takes a build that is not newer or is
 /// only on the artifact server; the rest carries as ever. Blocks for the whole update: call it from a thread.
-pub fn update(build: u32, force: bool, only: Option<&Profile>, tx: &Sender<Step>) {
+pub fn update(build: u32, force: bool, only: Option<&Profile>, say: &mut dyn FnMut(Step)) {
     let number = build.to_string();
     let mut args = vec!["update-profile", "--progress"];
     if only.is_none() {
@@ -215,11 +213,11 @@ pub fn update(build: u32, force: bool, only: Option<&Profile>, tx: &Sender<Step>
     if let Some(p) = only {
         args.push(&p.name);
     }
-    run(&args, done, tx);
+    run(&args, done, say);
 }
 
-/// Update the profiles to `offer`, if there is one, then write `parts`, reporting on
-/// `tx` until it ends with `Done` or `Failed`. A failure of the profiles ends it there;
+/// Update the profiles to `offer`, if there is one, then write `parts`, reporting to
+/// `say` until it ends with `Done` or `Failed`. A failure of the profiles ends it there;
 /// a part that fails is a line of the result and the next part goes on. Blocks for
 /// the whole run: call it from a thread.
 pub fn update_all(
@@ -227,41 +225,29 @@ pub fn update_all(
     force: bool,
     only: Option<Profile>,
     parts: Vec<(Part, Build)>,
-    tx: &Sender<Step>,
+    say: &mut dyn FnMut(Step),
 ) {
     let _claim = match crate::update::claim() {
         Ok(claim) => claim,
-        Err(e) => {
-            let _ = tx.send(Step::Failed(e));
-            return;
-        }
+        Err(e) => return say(Step::Failed(e)),
     };
     let mut said = Vec::new();
     if let Some(offer) = offer {
         // The profiles' reports pass through. Their end is ours only when it is a
         // failure: the parts come after a success.
-        let (ptx, prx) = std::sync::mpsc::channel();
-        let run = std::thread::spawn(move || update(offer.number, force, only.as_ref(), &ptx));
-        for step in prx {
-            match step {
-                Step::Done(results) => said.extend(results),
-                Step::Failed(e) => {
-                    let _ = tx.send(Step::Failed(e));
-                    return;
-                }
-                working => {
-                    let _ = tx.send(working);
-                }
-            }
+        let mut failed = None;
+        update(offer.number, force, only.as_ref(), &mut |step| match step {
+            Step::Done(results) => said.extend(results),
+            Step::Failed(e) => failed = Some(e),
+            working => say(working),
+        });
+        if let Some(e) = failed {
+            return say(Step::Failed(e));
         }
-        let _ = run.join();
     }
     for (part, build) in parts {
-        let _ = tx.send(Step::Working(0, part.doing().into()));
-        let mut say = |pct, step| {
-            let _ = tx.send(Step::Working(pct, step));
-        };
-        match component::apply(part, &build, &mut say) {
+        say(Step::Working(0, part.doing().into()));
+        match component::apply(part, &build, &mut |pct, step| say(Step::Working(pct, step))) {
             Ok(line) => said.push(line),
             Err(e) => {
                 eprintln!("component: {} failed: {e}", part.key());
@@ -269,40 +255,37 @@ pub fn update_all(
             }
         }
     }
-    let _ = tx.send(Step::Done(said));
+    say(Step::Done(said));
 }
 
-/// Put back the version the booted profile's last update kept, reporting on `tx`.
-pub fn rollback(tx: &Sender<Step>) {
+/// Put back the version the booted profile's last update kept, reporting to `say`.
+pub fn rollback(say: &mut dyn FnMut(Step)) {
     let _claim = match crate::update::claim() {
         Ok(claim) => claim,
-        Err(e) => {
-            let _ = tx.send(Step::Failed(e));
-            return;
-        }
+        Err(e) => return say(Step::Failed(e)),
     };
-    let _ = tx.send(Step::Working(0, "Rolling back".into()));
-    run(&["update-profile", "--rollback"], None, tx);
+    say(Step::Working(0, "Rolling back".into()));
+    run(&["update-profile", "--rollback"], None, say);
 }
 
 /// Run the tool, turning its progress lines into steps, each named after the profile
 /// under way, and ending with what became of each profile, or `done` when it said
 /// nothing of them. A run that failed on some profile and not others is done all the
 /// same, the failure being one of its lines.
-fn run(args: &[&str], done: Option<String>, tx: &Sender<Step>) {
+fn run(args: &[&str], done: Option<String>, say: &mut dyn FnMut(Step)) {
     let mut profile = String::new();
     let mut results = Vec::new();
     let result = crate::cmd::run_logged(&mut command(args), &mut |line: String| {
         if let Some((pct, step)) = parse_progress(&line) {
             let step = if profile.is_empty() { step } else { format!("{profile}: {step}") };
-            let _ = tx.send(Step::Working(pct, step));
+            say(Step::Working(pct, step));
         } else if let Some(name) = line.strip_prefix("@profile ") {
             profile = crate::boot::display_name(name.trim());
         } else if let Some(said) = parse_result(&line) {
             results.push(said);
         }
     });
-    let _ = tx.send(match result {
+    say(match result {
         Err(e) if results.is_empty() => Step::Failed(e),
         Ok(()) if results.is_empty() => Step::Done(done.into_iter().collect()),
         _ => Step::Done(results),
@@ -376,10 +359,10 @@ mod tests {
 
     #[test]
     fn a_second_run_is_refused_while_one_holds_the_claim() {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let mut steps = Vec::new();
         let held = crate::update::claim().unwrap();
-        rollback(&tx);
-        assert_eq!(rx.recv().unwrap(), Step::Failed(crate::update::BUSY.into()));
+        rollback(&mut |step| steps.push(step));
+        assert_eq!(steps, [Step::Failed(crate::update::BUSY.into())]);
         drop(held);
         assert!(!crate::update::running());
     }

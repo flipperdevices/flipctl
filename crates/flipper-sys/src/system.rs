@@ -8,10 +8,9 @@
 //! and a reboot is not a network operation. What they had in common was only the
 //! helper that spawns them.
 
+use crate::job::Job;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
-use std::thread;
 
 /// Start a command and do not wait for it.
 ///
@@ -40,11 +39,10 @@ pub fn spawn_detached(args: &[&str]) {
 /// A refusal is logged rather than dropped. It went to /dev/null before, which is
 /// why a Reboot row that never rebooted looked like a dead key.
 ///
-/// It is also sent to the receiver, for a caller with something on screen that a
-/// refusal makes untrue. Only a refusal is sent: a unit that was queued says nothing
-/// and closes the channel, so nothing has to guess at a timeout.
-pub fn spawn_transient(script: &str) -> Receiver<String> {
-    let (tx, rx) = mpsc::channel();
+/// It is also the job's answer, for a caller with something on screen that a
+/// refusal makes untrue. Only a refusal is said: a unit that was queued ends the
+/// job with nothing, so nothing has to guess at a timeout.
+pub fn spawn_transient(script: &str) -> Job<String> {
     let mut args = vec!["systemd-run", "--collect", "--no-block", "sh", "-c", script];
     if unsafe { libc::geteuid() } != 0 {
         args.insert(0, "sudo");
@@ -59,13 +57,12 @@ pub fn spawn_transient(script: &str) -> Receiver<String> {
         Ok(child) => child,
         Err(e) => {
             flipper_log::logline!("transient      cannot run {}: {e}", args[0]);
-            let _ = tx.send(format!("cannot run {}", args[0]));
-            return rx;
+            return Job::ready(format!("cannot run {}", args[0]));
         }
     };
     // --no-block means this returns as soon as the unit is queued, so waiting for it
     // costs nothing and is the only way to find out it was refused.
-    thread::spawn(move || {
+    Job::stream("transient", move |tell| {
         let mut said = String::new();
         if let Some(mut err) = child.stderr.take() {
             use std::io::Read;
@@ -83,21 +80,20 @@ pub fn spawn_transient(script: &str) -> Receiver<String> {
                 e.to_string()
             }
         };
-        let _ = tx.send(reason);
-    });
-    rx
+        tell.send(reason);
+    })
 }
 
 /// Reboot, the way the prototype's `/api/system/reboot` does it.
 ///
-/// The receiver is `spawn_transient`'s: a reason if the machine is staying up after
+/// The job is `spawn_transient`'s: a reason if the machine is staying up after
 /// all, and otherwise nothing.
-pub fn reboot() -> Receiver<String> {
+pub fn reboot() -> Job<String> {
     spawn_transient("systemctl reboot")
 }
 
 /// Turn the machine off, the same way and with the same answer.
-pub fn shutdown() -> Receiver<String> {
+pub fn shutdown() -> Job<String> {
     spawn_transient("systemctl poweroff")
 }
 

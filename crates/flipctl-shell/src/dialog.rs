@@ -14,6 +14,8 @@ use crate::switcher::grey_image;
 #[cfg(feature = "device")]
 use crate::wifi;
 #[cfg(feature = "device")]
+use flipper_ui::source::Source;
+#[cfg(feature = "device")]
 use flipper_ui::theme::timing;
 #[cfg(feature = "device")]
 use flipper_ui::ui::Screen;
@@ -316,7 +318,7 @@ pub(crate) struct UsbAsk {
     pub(crate) asked: bool,
     pub(crate) question: Option<(flipper_ui::popup::Choice, flipper_ui::usb_pd::Port)>,
     pub(crate) dirty: bool,
-    pub(crate) applying: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    pub(crate) applying: Option<flipper_ui::job::Job<Result<(), String>>>,
 }
 
 #[cfg(feature = "device")]
@@ -357,9 +359,9 @@ impl crate::panel::Shell {
                 }
             }
         }
-        if let Some(rx) = self.usb.applying.as_ref() {
-            match rx.try_recv() {
-                Ok(result) => {
+        if let Some(job) = self.usb.applying.as_ref() {
+            match job.poll() {
+                flipper_ui::job::Poll::Ready(result) => {
                     self.usb.applying = None;
                     self.usb.settle = Some(Instant::now());
                     if let Err(e) = result {
@@ -372,8 +374,8 @@ impl crate::panel::Shell {
                         });
                     }
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.usb.applying = None,
+                flipper_ui::job::Poll::Pending => {}
+                flipper_ui::job::Poll::Lost => self.usb.applying = None,
             }
         }
     }
@@ -747,9 +749,8 @@ impl crate::panel::Shell {
                 .filter(|pick| self.effects.allow(format!("usb power {pick:?}")))
             {
                 eprintln!("usb power      {pick:?}");
-                let (tx, rx) = std::sync::mpsc::channel();
                 let charging = self.usb.charging.handle();
-                std::thread::spawn(move || {
+                self.usb.applying = Some(flipper_ui::job::Job::once("usb-power", move || {
                     // Past two PD requests, each of which may take 10s.
                     let applied = if charging.pause(Duration::from_secs(25)) {
                         flipper_ui::usb_pd::apply(&port, &pick)
@@ -757,9 +758,8 @@ impl crate::panel::Shell {
                         Err("the charging policy did not hand the port back".into())
                     };
                     charging.resume();
-                    let _ = tx.send(applied);
-                });
-                self.usb.applying = Some(rx);
+                    applied
+                }));
             }
         }
     }
@@ -873,31 +873,30 @@ impl crate::panel::Shell {
                 let total: u64 = queue.iter().map(|q| q.size).sum();
                 let of = queue.len();
                 let first = queue[0].name.clone();
-                let (tx, rx) = std::sync::mpsc::channel();
                 let root = flipper_ui::app::root();
-                std::thread::spawn(move || {
+                let job = flipper_ui::job::Job::stream("app-install", move |tell| {
                     for (i, item) in queue.iter().enumerate() {
-                        let _ = tx.send(Step::Begin(item.name.clone(), i, of));
+                        tell.send(Step::Begin(item.name.clone(), i, of));
                         let mut failed = None;
                         flipper_ui::catalogue::install(item, &root, |p| {
                             match p {
                                 flipper_ui::fetch::Progress::Fetching(so_far, all) => {
-                                    let _ = tx.send(Step::Fetching(so_far, all));
+                                    tell.send(Step::Fetching(so_far, all));
                                 }
                                 flipper_ui::fetch::Progress::Failed(e) => failed = Some(e),
                                 flipper_ui::fetch::Progress::Ready(_) => {}
                             };
                         });
                         if let Some(e) = failed {
-                            let _ = tx.send(Step::Failed(e));
+                            tell.send(Step::Failed(e));
                             return;
                         }
                     }
-                    let _ = tx.send(Step::Done);
+                    tell.send(Step::Done);
                 });
                 eprintln!("apps           installing {first}");
                 self.mgr.installing =
-                    Some(Installing { name: first.clone(), at: 0, of, so_far: 0, total, rx });
+                    Some(Installing { name: first.clone(), at: 0, of, so_far: 0, total, job });
                 // The same dialog frame carries the progress, so the
                 // question becomes the answer in place rather than
                 // closing and reopening under the person's hands.

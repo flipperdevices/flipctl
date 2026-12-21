@@ -9,7 +9,8 @@
 //! is already a dependency of this crate for `getifaddrs`, for the same reason.
 
 use std::io;
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// `NETLINK_ROUTE`: links, addresses and routes.
@@ -202,89 +203,52 @@ pub fn each_message(buf: &[u8], mut visit: impl FnMut(u16, &[u8])) -> bool {
     true
 }
 
-/// A way to wake a thread that is blocked waiting on a socket.
-///
-/// An eventfd, so the waiting is a `poll` over two descriptors and there is no
-/// timeout to wake up for. The alternative was a short receive timeout and a flag,
-/// which is a wakeup several times a second to discover that nothing has happened:
-/// the whole point of listening for events rather than polling.
-pub struct Stop {
-    /// Held by the waiter.
-    reader: OwnedFd,
-    /// Held by whoever wants it to stop.
-    writer: OwnedFd,
+/// A subscription the loop waits on: the socket is the descriptor, and reading it
+/// says whether anything that matters arrived. The messages themselves are only a
+/// signal, so they are read and dropped.
+pub struct Subscription {
+    socket: Socket,
+    told: AtomicBool,
 }
 
-impl Stop {
-    pub fn new() -> io::Result<Self> {
-        // SAFETY: constant arguments, checked before ownership is taken.
-        let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: a fresh descriptor this call owns.
-        let reader = unsafe { OwnedFd::from_raw_fd(fd) };
-        let writer = reader.try_clone()?;
-        Ok(Self { reader, writer })
+impl Subscription {
+    pub fn new(protocol: libc::c_int, groups: u32) -> io::Result<Self> {
+        Ok(Self { socket: Socket::subscribe(protocol, groups)?, told: AtomicBool::new(false) })
     }
 
-    /// Split into the half the waiter keeps and the half that ends the wait.
-    pub fn split(self) -> (Waiter, Stopper) {
-        (Waiter(self.reader), Stopper(self.writer))
+    pub fn fd(&self) -> RawFd {
+        self.socket.0.as_raw_fd()
     }
-}
 
-pub struct Waiter(OwnedFd);
-pub struct Stopper(OwnedFd);
-
-/// What woke the waiter.
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub enum Wake {
-    /// The socket has something to read.
-    Ready,
-    /// Somebody asked for the wait to end.
-    Stopped,
-}
-
-impl Waiter {
-    /// Sleep until the socket speaks or the wait is ended. No timeout: a thread in
-    /// here costs nothing until one of the two happens.
-    pub fn wait(&self, socket: &Socket) -> io::Result<Wake> {
-        let mut fds = [
-            libc::pollfd { fd: socket.as_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLIN, revents: 0 },
-        ];
+    /// Read everything waiting, without blocking, noting whether any of it
+    /// `matters`. An overrun lost messages nobody saw, so it counts as one that did.
+    pub fn drain(&self, matters: impl Fn(&[u8]) -> bool) {
+        let mut buf = [0u8; 8192];
         loop {
-            // SAFETY: the array and its length describe the same two entries, and
-            // both descriptors are owned for the duration.
-            let rc = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
-            if rc < 0 {
-                let err = io::Error::last_os_error();
-                // A signal delivered mid-poll is not an answer to the question.
-                if err.kind() == io::ErrorKind::Interrupted {
-                    continue;
+            // SAFETY: writing into a buffer this call owns for its duration.
+            let got = unsafe {
+                libc::recv(self.fd(), buf.as_mut_ptr().cast(), buf.len(), libc::MSG_DONTWAIT)
+            };
+            if got > 0 {
+                if matters(&buf[..got as usize]) {
+                    self.told.store(true, Ordering::Relaxed);
                 }
-                return Err(err);
+                continue;
             }
-            if fds[1].revents != 0 {
-                return Ok(Wake::Stopped);
+            if got == 0 {
+                return;
             }
-            if fds[0].revents != 0 {
-                return Ok(Wake::Ready);
+            match io::Error::last_os_error().raw_os_error() {
+                Some(libc::ENOBUFS) => self.told.store(true, Ordering::Relaxed),
+                Some(libc::EINTR) => {}
+                _ => return,
             }
         }
     }
-}
 
-impl Stopper {
-    /// End the wait. Best effort: a full counter already means "stop".
-    pub fn stop(&self) {
-        let one = 1u64.to_ne_bytes();
-        // SAFETY: writing eight bytes from a local buffer to an eventfd, which is
-        // exactly what it reads.
-        unsafe {
-            libc::write(self.0.as_raw_fd(), one.as_ptr().cast(), one.len());
-        }
+    /// Whether anything that mattered was read since the last call.
+    pub fn take(&self) -> bool {
+        self.told.swap(false, Ordering::Relaxed)
     }
 }
 
@@ -350,13 +314,12 @@ mod tests {
         assert_eq!(seen, [(3, 1u32.to_ne_bytes().to_vec())]);
     }
 
-    /// The wait ends when it is told to, rather than on a timeout.
+    /// Nothing waiting is nothing told, and the drain returns rather than blocking.
     #[test]
-    fn a_waiter_can_be_stopped() {
-        let socket = Socket::open(ROUTE).expect("a netlink socket");
-        let (waiter, stopper) = Stop::new().expect("an eventfd").split();
-        stopper.stop();
-        assert_eq!(waiter.wait(&socket).expect("poll"), Wake::Stopped);
+    fn an_empty_subscription_drains_at_once() {
+        let sub = Subscription::new(ROUTE, 0x40).expect("a netlink socket");
+        sub.drain(|_| true);
+        assert!(!sub.take());
     }
 
     /// The kernel puts NLA_F_NESTED in the type field, so a nested attribute

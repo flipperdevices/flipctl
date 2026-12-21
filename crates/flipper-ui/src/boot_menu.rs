@@ -11,8 +11,8 @@
 //! Nothing here mentions Slint. `view()` returns plain data, which each binary maps
 //! onto its own compiled components.
 
+use crate::job::{Job, Poll};
 use std::collections::HashMap;
-use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use crate::boot::{self, Kernels, Listing, Profile, Space};
@@ -96,7 +96,7 @@ enum Popup {
     /// An action is running; the string is what to call it while it does. No
     /// receiver means there is nothing left to wait for: the device is on its way
     /// down, so the message stays up until it goes.
-    Busy(String, Option<Receiver<Result<bool, String>>>),
+    Busy(String, Option<Job<Result<bool, String>>>),
     /// Finished: what to say. The message is the tool's own words either way.
     Said(String),
 }
@@ -433,7 +433,7 @@ pub struct BootMenu {
     profiles: Vec<Profile>,
     /// Which profile boots when nobody presses anything, as `boot::listing` decides.
     first: Option<usize>,
-    pending: Option<Receiver<Listing>>,
+    pending: Option<Job<Listing>>,
     /// Which kernels have rows, as the caller was told on its command line.
     kernels: Kernels,
     selected: i32,
@@ -441,11 +441,11 @@ pub struct BootMenu {
     started: Option<Instant>,
     cancelled: bool,
     auto_start: AutoStart,
-    booting: Option<(String, Receiver<Result<bool, String>>)>,
+    booting: Option<(String, Job<Result<bool, String>>)>,
     /// An arm in flight: an image being loaded ahead of the boot that would ask for it.
     /// Carries nothing but its finish, since what was loaded is recorded by the tool and
     /// checked there.
-    arming: Option<Receiver<Result<bool, String>>>,
+    arming: Option<Job<Result<bool, String>>>,
     /// Which image that load is for, so a boot knows whether it is worth waiting for.
     arming_for: Option<Aim>,
     /// When it started, so the first one can be timed.
@@ -497,7 +497,7 @@ pub struct BootMenu {
     /// entry applies. One flag per row of `boot::GPIO_HEADER`.
     gpio_pick: Option<Vec<bool>>,
     space: Option<Space>,
-    space_rx: Option<Receiver<Option<Space>>>,
+    space_job: Option<Job<Option<Space>>>,
     space_done: bool,
     /// Sizes already measured, by drive and profile: the same profile name exists on
     /// more than one drive and they are different sizes. Kept because the measurement
@@ -509,7 +509,7 @@ pub struct BootMenu {
     space_key: Option<(String, String)>,
     /// A reboot this menu asked for, holding the answer only a refused one gives.
     /// While it is here the machine is on its way down and the popup says so.
-    rebooting: Option<Receiver<String>>,
+    rebooting: Option<Job<String>>,
     /// Where the spinners count their frames from.
     spin_at: Instant,
     /// How many rows the list can show at once, from the caller's own metrics.
@@ -520,17 +520,10 @@ impl BootMenu {
     /// Open the menu: the read starts now, on a thread, because listing the profiles
     /// walks every subvolume on every filesystem and the screen has to appear first.
     pub fn open(visible: i32, auto_start: AutoStart, kernels: Kernels) -> Self {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let started = std::thread::Builder::new()
-            .name("boot-listing".into())
-            .spawn(move || {
-                let _ = tx.send(boot::listing(kernels));
-            })
-            .is_ok();
         Self {
             profiles: Vec::new(),
             first: None,
-            pending: started.then_some(rx),
+            pending: Some(Job::once("boot-listing", move || boot::listing(kernels))),
             kernels,
             selected: 0,
             started: None,
@@ -556,7 +549,7 @@ impl BootMenu {
             swap_pick: None,
             gpio_pick: None,
             space: None,
-            space_rx: None,
+            space_job: None,
             space_done: false,
             measured: HashMap::new(),
             space_key: None,
@@ -635,20 +628,11 @@ impl BootMenu {
         if self.arming.is_some() || self.asked.as_ref() == Some(&next) {
             return;
         }
-        let (tx, rx) = std::sync::mpsc::channel();
         let loading = p.clone();
-        if std::thread::Builder::new()
-            .name("boot-arm".into())
-            .spawn(move || {
-                let _ = tx.send(boot::arm(&loading));
-            })
-            .is_ok()
-        {
-            self.arming = Some(rx);
-            self.arming_for = Some(next.clone());
-            self.arm_started = Some(Instant::now());
-            self.asked = Some(next);
-        }
+        self.arming = Some(Job::once("boot-arm", move || boot::arm(&loading)));
+        self.arming_for = Some(next.clone());
+        self.arm_started = Some(Instant::now());
+        self.asked = Some(next);
     }
 
     /// Throw away whatever is loaded, and let the next tick load what is wanted now.
@@ -1071,19 +1055,16 @@ impl BootMenu {
         if let Some(e) = &entry {
             crate::logline!("boot menu      {} is to boot {}", p.name, e.id);
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.popup = match std::thread::Builder::new().name("boot-config".into()).spawn(move || {
+        let job = Job::once("boot-config", move || {
             let done = video
                 .map_or(Ok(()), |at| boot::set_video_out(&p, at))
                 .and_then(|()| gpio.map_or(Ok(()), |on| boot::set_gpio_header(&p, &on)))
                 .and_then(|()| ram.map_or(Ok(()), |at| boot::set_ram(&p, at)))
                 .and_then(|()| swap.map_or(Ok(()), |at| boot::set_swap(&p, at)))
                 .and_then(|()| entry.map_or(Ok(()), |e| boot::set_kernel(&p.dev, &e.id)));
-            let _ = tx.send(done.map(|()| false));
-        }) {
-            Ok(_) => Some(Popup::Busy("Saving".into(), Some(rx))),
-            Err(_) => Some(Popup::Said("could not start the change".into())),
-        };
+            done.map(|()| false)
+        });
+        self.popup = Some(Popup::Busy("Saving".into(), Some(job)));
     }
 
     /// What the kernel line shows: the spinner's kernel while one is picked, else the
@@ -1119,15 +1100,10 @@ impl BootMenu {
             .map(|p| p.dev.clone())
             .unwrap_or_default();
 
-        let (tx, rx) = std::sync::mpsc::channel();
         let from = name.to_string();
         let to = dest.clone();
-        self.popup = match std::thread::Builder::new().name("boot-rename".into()).spawn(move || {
-            let _ = tx.send(boot::rename(&dev, &from, &to).map(|()| false));
-        }) {
-            Ok(_) => Some(Popup::Busy("Renaming".into(), Some(rx))),
-            Err(_) => Some(Popup::Said("could not start rename".into())),
-        };
+        let job = Job::once("boot-rename", move || boot::rename(&dev, &from, &to).map(|()| false));
+        self.popup = Some(Popup::Busy("Renaming".into(), Some(job)));
     }
 
     /// Open View, and start the read its size line needs.
@@ -1152,32 +1128,27 @@ impl BootMenu {
             self.space = Some(space.clone());
             self.space_done = true;
         } else {
-            let (tx, rx) = std::sync::mpsc::channel();
             let name = p.name.clone();
             let dev = p.dev.clone();
             self.space_key = Some(key);
-            self.space_rx = std::thread::Builder::new()
-                .name("boot-space".into())
-                .spawn(move || {
-                    let at = Instant::now();
-                    let space = boot::space(&dev, &name);
-                    // Both numbers, each said to be what it is. The screen shows the
-                    // exclusive one, so a line reporting only the apparent size under
-                    // the same name as the row invites the reader to conclude the menu
-                    // is wrong: 8.0GB in the log against 4.2GB on the panel is one
-                    // subvolume sharing half its extents with the profile it was
-                    // stamped from, not a bug.
-                    crate::logline!(
-                        "boot           size {} in {:.3}s: {} exclusive, {} apparent",
-                        name,
-                        at.elapsed().as_secs_f64(),
-                        space.as_ref().map_or("unknown", |s| s.unique.as_str()),
-                        space.as_ref().map_or("unknown", |s| s.total.as_str())
-                    );
-                    let _ = tx.send(space);
-                })
-                .ok()
-                .map(|_| rx);
+            self.space_job = Some(Job::once("boot-space", move || {
+                let at = Instant::now();
+                let space = boot::space(&dev, &name);
+                // Both numbers, each said to be what it is. The screen shows the
+                // exclusive one, so a line reporting only the apparent size under
+                // the same name as the row invites the reader to conclude the menu
+                // is wrong: 8.0GB in the log against 4.2GB on the panel is one
+                // subvolume sharing half its extents with the profile it was
+                // stamped from, not a bug.
+                crate::logline!(
+                    "boot           size {} in {:.3}s: {} exclusive, {} apparent",
+                    name,
+                    at.elapsed().as_secs_f64(),
+                    space.as_ref().map_or("unknown", |s| s.unique.as_str()),
+                    space.as_ref().map_or("unknown", |s| s.total.as_str())
+                );
+                space
+            }));
         }
     }
 
@@ -1223,14 +1194,7 @@ impl BootMenu {
             // Rename is not started here: it needs a name first.
             _ => return Some(Popup::Edit),
         };
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::Builder::new()
-            .name("boot-action".into())
-            .spawn(move || {
-                let _ = tx.send(work());
-            })
-            .ok()?;
-        Some(Popup::Busy(busy.to_string(), Some(rx)))
+        Some(Popup::Busy(busy.to_string(), Some(Job::once("boot-action", work))))
     }
 
     /// Boot the profile under the cursor, and give the panel over to saying so.
@@ -1242,7 +1206,7 @@ impl BootMenu {
         // new starts and no spinner outlives the boot; boot-profile unmounts what
         // the tools still hold before it jumps.
         self.popup = None;
-        self.space_rx = None;
+        self.space_job = None;
         self.space_key = None;
         crate::logline!(
             "boot menu      boot {} ({}) on {}",
@@ -1250,7 +1214,6 @@ impl BootMenu {
             p.entries.first().map_or("no kernel", |e| e.id.as_str()),
             if p.dev.is_empty() { "the booted filesystem" } else { p.dev.as_str() }
         );
-        let (tx, rx) = std::sync::mpsc::channel();
         let label = boot::display_name(&p.name);
         // An arm still loading for this same entry is this boot's own image being made
         // ready, and the kernel takes one caller at a time: starting the boot now means
@@ -1269,22 +1232,15 @@ impl BootMenu {
             (Some(want), Some(loading)) if want == *loading => self.arming.take(),
             _ => None,
         };
-        if std::thread::Builder::new()
-            .name("boot-now".into())
-            .spawn(move || {
-                if let Some(rx) = arming {
-                    if rx.recv_timeout(ARM_WAIT).is_err() {
-                        crate::logline!(
-                            "boot menu      gave up waiting for the arm, booting anyway"
-                        );
-                    }
+        let job = Job::once("boot-now", move || {
+            if let Some(arm) = arming {
+                if !matches!(arm.wait(ARM_WAIT), Poll::Ready(_)) {
+                    crate::logline!("boot menu      gave up waiting for the arm, booting anyway");
                 }
-                let _ = tx.send(boot::boot_now(&p));
-            })
-            .is_ok()
-        {
-            self.booting = Some((label, rx));
-        }
+            }
+            boot::boot_now(&p)
+        });
+        self.booting = Some((label, job));
     }
 }
 
@@ -1313,9 +1269,9 @@ impl BootMenu {
             }
         }
 
-        if let Some(rx) = self.pending.as_ref() {
-            match rx.try_recv() {
-                Ok(listing) => {
+        if let Some(job) = self.pending.as_ref() {
+            match job.poll() {
+                Poll::Ready(listing) => {
                     crate::logline!(
                         "boot menu      {} profiles, {} entries{}",
                         listing.profiles.len(),
@@ -1378,29 +1334,29 @@ impl BootMenu {
                     // it runs waits out the kexec lock either way.
                     self.arm_marked();
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                Poll::Pending => {
                     // The load spinner picks its frame from the clock, so it needs a
                     // repaint asked for while the read runs.
                     moved = true;
                 }
-                Err(_) => self.pending = None,
+                Poll::Lost => self.pending = None,
             }
         }
 
-        if let Some(rx) = self.space_rx.as_ref() {
-            match rx.try_recv() {
-                Ok(space) => {
+        if let Some(job) = self.space_job.as_ref() {
+            match job.poll() {
+                Poll::Ready(space) => {
                     if let (Some(key), Some(measured)) = (self.space_key.take(), space.as_ref()) {
                         self.measured.insert(key, measured.clone());
                     }
                     self.space = space;
                     self.space_done = true;
-                    self.space_rx = None;
+                    self.space_job = None;
                     moved = true;
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => moved = true,
-                Err(_) => {
-                    self.space_rx = None;
+                Poll::Pending => moved = true,
+                Poll::Lost => {
+                    self.space_job = None;
                     self.space_key = None;
                 }
             }
@@ -1408,9 +1364,9 @@ impl BootMenu {
         // Nothing on screen turns on this: an arm is a boot made faster, not an answer.
         // It is collected only so a failure is said out loud, and so the thread's end is
         // noticed rather than left in flight for the life of the menu.
-        if let Some(rx) = self.arming.as_ref() {
-            match rx.try_recv() {
-                Ok(res) => {
+        if let Some(job) = self.arming.as_ref() {
+            match job.poll() {
+                Poll::Ready(res) => {
                     self.arming = None;
                     let for_what = self.arming_for.take();
                     let took = self.arm_started.take().map(|at| at.elapsed());
@@ -1443,11 +1399,11 @@ impl BootMenu {
                         }
                     }
                 }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Poll::Lost => {
                     self.arming = None;
                     self.arming_for = None;
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Poll::Pending => {}
             }
         }
         // And then keep whatever the cursor has settled on loaded, where that is cheap.
@@ -1461,9 +1417,9 @@ impl BootMenu {
         // got part of the way, so what is loaded is no more trustworthy than after one
         // that worked.
         let mut acted = false;
-        if let Some(Popup::Busy(what, Some(rx))) = self.popup.as_ref() {
-            match rx.try_recv() {
-                Ok(Ok(rebooting)) => {
+        if let Some(Popup::Busy(what, Some(job))) = self.popup.as_ref() {
+            match job.poll() {
+                Poll::Ready(Ok(rebooting)) => {
                     crate::logline!("boot action    {what} done, rebooting={rebooting}");
                     acted = true;
                     self.popup = if rebooting {
@@ -1478,14 +1434,14 @@ impl BootMenu {
                     };
                     moved = true;
                 }
-                Ok(Err(e)) => {
+                Poll::Ready(Err(e)) => {
                     crate::logline!("boot action    {what} failed: {e}");
                     acted = true;
                     self.popup = Some(Popup::Said(e));
                     moved = true;
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => moved = true,
-                Err(_) => {
+                Poll::Pending => moved = true,
+                Poll::Lost => {
                     self.popup = Some(Popup::Said("action stopped".into()));
                     moved = true;
                 }
@@ -1495,17 +1451,17 @@ impl BootMenu {
         // going down is then the one thing on screen that is not true. The list is read
         // again with it: the reset itself worked, so the fresh profile is there to be
         // booted by hand. Nothing is drawn while the answer is only "not yet".
-        if let Some(rx) = self.rebooting.as_ref() {
-            match rx.try_recv() {
-                Ok(reason) => {
+        if let Some(job) = self.rebooting.as_ref() {
+            match job.poll() {
+                Poll::Ready(reason) => {
                     crate::logline!("boot action    reboot refused: {reason}");
                     self.rebooting = None;
                     self.popup = Some(Popup::Said("Reboot refused".into()));
                     restart_read = true;
                     moved = true;
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                Err(_) => self.rebooting = None,
+                Poll::Pending => {}
+                Poll::Lost => self.rebooting = None,
             }
         }
         if acted {
@@ -1545,23 +1501,23 @@ impl BootMenu {
         // loaded the image and unloaded it again. Both have to say so, or the panel
         // stands still on a boot that never happened.
         let said = match self.booting.as_ref() {
-            Some((label, rx)) => match rx.try_recv() {
-                Ok(Err(e)) => {
+            Some((label, job)) => match job.poll() {
+                Poll::Ready(Err(e)) => {
                     crate::logline!("boot menu      boot refused: {e}");
                     Some(e)
                 }
-                Ok(Ok(true)) => {
+                Poll::Ready(Ok(true)) => {
                     crate::logline!("boot menu      dry run: {label} loaded and unloaded");
                     Some(format!("{label}: loaded OK (dry run)"))
                 }
                 // Handing over, or the thread is gone: nothing left to say.
-                Ok(Ok(false)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+                Poll::Ready(Ok(false)) | Poll::Lost => None,
                 // Still loading the kernel, and nothing is asked to change while it
                 // does: a frame committed now is an SPI transfer that leaves the DMA
                 // controller armed for the next kernel to trip over, which is a panic
                 // it cannot even report. The panel stands still on the menu. The boot
                 // itself is on its own thread and waits for none of it.
-                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Poll::Pending => None,
             },
             None => None,
         };

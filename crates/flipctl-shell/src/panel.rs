@@ -232,7 +232,7 @@ impl Shell {
         let outside = Outside {
             window: flipper_ui::slint_render::FlipperSlintPlatform::install(),
             net: flipper_ui::net::NetSource::spawn(),
-            usb_watch: flipper_ui::usb_pd::Watch::spawn(),
+            usb_watch: flipper_ui::usb_pd::Watch::open(),
             charging: flipper_ui::charging::Charging::spawn(),
             usb_settle: Some(std::time::Instant::now()),
             app_roots: flipper_ui::app::roots(),
@@ -369,7 +369,7 @@ impl Shell {
                 eth_content_h: 0.0f32,
                 dirty: true,
                 applying: detail::Applying::No,
-                apply_rx: None,
+                apply_job: None,
             },
             deps_view: DepsView {
                 stage: None,
@@ -727,9 +727,7 @@ pub fn panel(options: Options) -> std::io::Result<()> {
     // it aside and reboots; the copy is only dead weight once the fresh root is the
     // one running, which is now. On its own thread because it shells out to the tools
     // and the panel is not waiting for it.
-    let _ = std::thread::Builder::new()
-        .name("reap-old".into())
-        .spawn(flipper_ui::boot::reap_old_backups);
+    flipper_ui::job::detach("reap-old", flipper_ui::boot::reap_old_backups);
 
     let sink = if headless {
         None
@@ -794,7 +792,7 @@ pub fn panel(options: Options) -> std::io::Result<()> {
     // On a thread: the saved settings are in the metadata partition, which takes
     // sudo and a fifth of a second to read, and at boot waits for udev.
     if !headless && !wayland {
-        let _ = std::thread::Builder::new().name("leds-restore".into()).spawn(|| {
+        flipper_ui::job::detach("leds-restore", || {
             flipper_ui::leds::restore();
             flipper_ui::net_leds::start();
         });

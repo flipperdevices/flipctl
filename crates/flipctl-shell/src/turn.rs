@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use flipper_ui::evdev::EvdevSource;
 use flipper_ui::slint_render::render_into;
+use flipper_ui::source::Source;
 use flipper_ui::theme::timing;
 use flipper_ui::ui::Screen;
 #[cfg(feature = "remote")]
@@ -124,6 +125,16 @@ impl Loop {
 }
 
 impl Shell {
+    /// What the system tells the loop about, for the wait at the end of a turn: the
+    /// radios and the USB-C port always, the routing table while its page is open.
+    fn sources(&self) -> Vec<&dyn Source> {
+        let mut all: Vec<&dyn Source> = vec![&self.net, &self.usb.watch];
+        if let Some(detail::Live::Routing(routes)) = self.detail_page.live.as_ref() {
+            all.push(routes);
+        }
+        all
+    }
+
     pub(crate) fn turn(&mut self, lp: &mut Loop) -> std::io::Result<End> {
         // The app in front asked for the background: for Back on its first step, or,
         // when true, for an Esc it left, which lands on the home screen.
@@ -221,6 +232,13 @@ impl Shell {
             .collect();
         lp.keys.extend(self.pad.as_ref().map(|p| std::os::fd::AsRawFd::as_raw_fd(&p.fd())));
         lp.keys.extend(self.sink.as_ref().and_then(PanelOut::key_fd));
+        // And what the system tells us about, so news ends the wait as a press does.
+        // Woken here, at the top of the turn: news that comes in during it still ends
+        // this turn's wait, and news left for a later turn does not end every one.
+        for source in self.sources() {
+            source.woken();
+            lp.keys.extend(source.fd());
+        }
 
         // An app that has just started has no window yet, so the compositor cannot be
         // told which one is the app's until it draws. Asked every turn until it takes,

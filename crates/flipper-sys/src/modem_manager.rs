@@ -906,7 +906,7 @@ mod watch {
     /// `reset`, once `after` has passed.
     pub fn reset_after(physdev: &str, after: Duration) {
         let physdev = physdev.to_string();
-        let started = thread::Builder::new().name("mm-reset".into()).spawn(move || {
+        crate::job::detach("mm-reset", move || {
             thread::sleep(after);
             let asked = Connection::system().and_then(|conn| {
                 let managed: Managed =
@@ -931,9 +931,6 @@ mod watch {
                 Err(e) => flipper_log::logline!("modem          reset refused: {e}"),
             }
         });
-        if let Err(e) = started {
-            flipper_log::logline!("modem          cannot start a reset: {e}");
-        }
     }
 
     /// Restart the module in `physdev` over QMI, as root, through its own control

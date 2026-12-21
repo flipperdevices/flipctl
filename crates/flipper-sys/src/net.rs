@@ -20,7 +20,8 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
 use crate::cmd::output;
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::source::{Flag, Source};
+use std::os::fd::RawFd;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -219,7 +220,7 @@ pub struct NetSource {
     poke: std::sync::mpsc::Sender<Wake>,
     /// Set whenever the poller or a write changes the state, so the loop knows to
     /// repaint without diffing.
-    dirty: Arc<AtomicBool>,
+    dirty: Arc<Flag>,
     /// Whether a write reaches the radios, or only the state, as in a test.
     live: bool,
 }
@@ -229,7 +230,7 @@ impl NetSource {
     pub fn inert(net: Net) -> Self {
         Self {
             state: Arc::new(Mutex::new(net)),
-            dirty: Arc::new(AtomicBool::new(false)),
+            dirty: Arc::new(Flag::new()),
             poke: std::sync::mpsc::channel().0,
             live: false,
         }
@@ -237,7 +238,7 @@ impl NetSource {
 
     pub fn spawn() -> Self {
         let state = Arc::new(Mutex::new(Net::default()));
-        let dirty = Arc::new(AtomicBool::new(false));
+        let dirty = Arc::new(Flag::new());
         // One channel for the life of the watcher: the monitor's lines and our own
         // writes both arrive on it, and it is what the watcher blocks on.
         let (poke, wakes) = std::sync::mpsc::channel::<Wake>();
@@ -251,7 +252,7 @@ impl NetSource {
                     let mut cur = s.lock().unwrap();
                     if *cur != fresh {
                         *cur = fresh;
-                        d.store(true, Ordering::Relaxed);
+                        d.raise();
                     }
                 };
                 loop {
@@ -353,11 +354,6 @@ impl NetSource {
         self.state.lock().unwrap().clone()
     }
 
-    /// True once per change, so the caller can repaint only when something moved.
-    pub fn take_dirty(&self) -> bool {
-        self.dirty.swap(false, Ordering::Relaxed)
-    }
-
     /// Turn the Wi-Fi radio on or off.
     ///
     /// Not the same control as airplane mode, which is both radios at once: this is
@@ -379,7 +375,7 @@ impl NetSource {
                 cur.ssid.clear();
             }
         }
-        self.dirty.store(true, Ordering::Relaxed);
+        self.dirty.raise();
         if self.live {
             crate::system::spawn_detached(&[
                 "nmcli",
@@ -406,7 +402,7 @@ impl NetSource {
                 cur.ssid.clear();
             }
         }
-        self.dirty.store(true, Ordering::Relaxed);
+        self.dirty.raise();
         if self.live {
             crate::system::spawn_detached(&[
                 "nmcli",
@@ -418,6 +414,21 @@ impl NetSource {
         // The row is showing what we asked for, not what happened: have the watcher
         // look again once the radio has had time to refuse.
         let _ = self.poke.send(Wake::Ours);
+    }
+}
+
+/// Raised whenever the watcher or a write changes the state.
+impl Source for NetSource {
+    fn fd(&self) -> Option<RawFd> {
+        self.dirty.fd()
+    }
+
+    fn woken(&self) {
+        self.dirty.woken()
+    }
+
+    fn take_dirty(&self) -> bool {
+        self.dirty.take_dirty()
     }
 }
 

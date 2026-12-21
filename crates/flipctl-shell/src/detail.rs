@@ -22,7 +22,9 @@ use std::time::Instant;
 
 use flipper_ui::boot;
 use flipper_ui::component;
+use flipper_ui::job::{Job, Poll};
 use flipper_ui::profile_update::{self, Listing, Offer, Profile, Step};
+use flipper_ui::source::Source;
 use flipper_ui::sysinfo::{self, Battery, Disk, Route, System};
 use flipper_ui::ui::DetailRow;
 use flipper_ui::update::{self, Image};
@@ -250,7 +252,7 @@ pub enum Live {
     Update(UpdateScreen),
     /// Like Update: what update-profile offers is read once, and a run reports
     /// on a channel of its own.
-    Profile(ProfileScreen),
+    Profile(Box<ProfileScreen>),
     /// Not a poller: the installer's record is written once, at install.
     Revisions(sysinfo::Install),
 }
@@ -299,38 +301,33 @@ impl Taps {
 /// A list read on a thread: the answer once it is in, and the thread until then.
 struct Pending<T> {
     got: std::cell::RefCell<Option<Result<T, String>>>,
-    rx: std::cell::RefCell<Option<std::sync::mpsc::Receiver<Result<T, String>>>>,
+    job: std::cell::RefCell<Option<Job<Result<T, String>>>>,
 }
 
 impl<T: Send + 'static> Pending<T> {
     fn spawn(name: &str, read: impl FnOnce() -> Result<T, String> + Send + 'static) -> Self {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let started =
-            std::thread::Builder::new().name(name.into()).spawn(move || drop(tx.send(read())));
         Self {
-            got: std::cell::RefCell::new(
-                started.is_err().then(|| Err("cannot start a thread".to_string())),
-            ),
-            rx: std::cell::RefCell::new(started.is_ok().then_some(rx)),
+            got: std::cell::RefCell::new(None),
+            job: std::cell::RefCell::new(Some(Job::once(name, read))),
         }
     }
 
     /// Take the answer if the thread has one; whether it did.
     fn collect(&self) -> bool {
-        let mut rx = self.rx.borrow_mut();
-        let Some(r) = rx.as_ref() else { return false };
-        let got = match r.try_recv() {
-            Ok(found) => found,
-            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
-            Err(_) => Err("the server did not answer".into()),
+        let mut job = self.job.borrow_mut();
+        let Some(j) = job.as_ref() else { return false };
+        let got = match j.poll() {
+            Poll::Ready(found) => found,
+            Poll::Pending => return false,
+            Poll::Lost => Err("the server did not answer".into()),
         };
         *self.got.borrow_mut() = Some(got);
-        *rx = None;
+        *job = None;
         true
     }
 
     fn waiting(&self) -> bool {
-        self.rx.borrow().is_some()
+        self.job.borrow().is_some()
     }
 }
 
@@ -470,14 +467,13 @@ impl UpdateScreen {
 
     /// Fetch the chosen image and boot it, on a thread: a download is seconds and
     /// the panel has to keep drawing what it is doing.
-    pub fn start(&self) -> Option<std::sync::mpsc::Receiver<update::Progress>> {
+    pub fn start(&self) -> Option<Job<update::Progress>> {
         let image = self.chosen()?;
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::Builder::new()
-            .name("update-fetch".into())
-            .spawn(move || update::install(&image, |p| drop(tx.send(p))))
-            .ok()?;
-        Some(rx)
+        Some(Job::stream("update-fetch", move |tell| {
+            update::install(&image, |p| {
+                tell.send(p);
+            })
+        }))
     }
 }
 
@@ -488,17 +484,17 @@ pub struct ProfileScreen {
     pub channel: String,
     /// The directory's channels, read once on a thread; empty when it did not answer.
     channels: std::cell::RefCell<Vec<component::DirChannel>>,
-    channels_rx: std::cell::RefCell<Option<std::sync::mpsc::Receiver<Vec<component::DirChannel>>>>,
+    channels_job: std::cell::RefCell<Option<Job<Vec<component::DirChannel>>>>,
     /// Which of `offers()` is chosen, an index into that filtered list.
     pub at: usize,
     listing: std::cell::RefCell<Option<Result<Listing, String>>>,
-    loading: std::cell::RefCell<Option<std::sync::mpsc::Receiver<Result<Listing, String>>>>,
+    loading: std::cell::RefCell<Option<Job<Result<Listing, String>>>>,
     /// The newest report of the run started here, if one was.
     step: std::cell::RefCell<Option<Step>>,
     /// What a rollback started here does, said the way the screen says it once it
     /// has: the tool's own line names subvolumes and says to reboot.
     goal: std::cell::RefCell<String>,
-    running: std::cell::RefCell<Option<std::sync::mpsc::Receiver<Step>>>,
+    running: std::cell::RefCell<Option<Job<Step>>>,
     /// Modified profiles, unlocked for a forced update by five PTT taps.
     force: std::cell::Cell<bool>,
     /// Unlocked, the one profile the update is narrowed to; `None` is every one.
@@ -508,7 +504,7 @@ pub struct ProfileScreen {
     /// Boot Menu, Recovery and MCU Firmware against the channel, each read on a
     /// thread of its own.
     parts: std::cell::RefCell<Vec<component::Status>>,
-    parts_rx: std::cell::RefCell<Option<std::sync::mpsc::Receiver<component::Status>>>,
+    parts_job: std::cell::RefCell<Option<Job<component::Status>>>,
     dirty: std::cell::Cell<bool>,
 }
 
@@ -521,15 +517,8 @@ const FORCE_WINDOW: Duration = Duration::from_secs(3);
 
 impl ProfileScreen {
     /// Read the listing on a thread: the newer builds, or with `all` every one.
-    fn spawn_list(all: bool) -> Option<std::sync::mpsc::Receiver<Result<Listing, String>>> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::Builder::new()
-            .name("profile-list".into())
-            .spawn(move || {
-                let _ = tx.send(profile_update::list(all));
-            })
-            .ok()
-            .map(|_| rx)
+    fn spawn_list(all: bool) -> Job<Result<Listing, String>> {
+        Job::once("profile-list", move || profile_update::list(all))
     }
 
     /// The parts from the update directory's channel, or unlocked by PTT, from the
@@ -542,33 +531,22 @@ impl ProfileScreen {
         };
         *self.parts.borrow_mut() =
             component::Part::ALL.iter().map(|p| component::Status::checking(*p)).collect();
-        *self.parts_rx.borrow_mut() = Some(component::spawn_checks(source));
+        *self.parts_job.borrow_mut() = Some(component::spawn_checks(source));
     }
 
     /// Read the update directory's channels on a thread.
-    fn spawn_channels() -> Option<std::sync::mpsc::Receiver<Vec<component::DirChannel>>> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::Builder::new()
-            .name("profile-channels".into())
-            .spawn(move || {
-                let _ = tx.send(component::channels(&component::directory()));
-            })
-            .ok()
-            .map(|_| rx)
+    fn spawn_channels() -> Job<Vec<component::DirChannel>> {
+        Job::once("profile-channels", || component::channels(&component::directory()))
     }
 
     fn open() -> Self {
-        let listing = Self::spawn_list(false);
-        let started = listing.is_some();
         let screen = Self {
             channel: DEFAULT_CHANNEL.into(),
             channels: std::cell::RefCell::new(Vec::new()),
-            channels_rx: std::cell::RefCell::new(Self::spawn_channels()),
+            channels_job: std::cell::RefCell::new(Some(Self::spawn_channels())),
             at: 0,
-            listing: std::cell::RefCell::new(
-                (!started).then(|| Err("cannot ask update-profile".to_string())),
-            ),
-            loading: std::cell::RefCell::new(listing),
+            listing: std::cell::RefCell::new(None),
+            loading: std::cell::RefCell::new(Some(Self::spawn_list(false))),
             step: std::cell::RefCell::new(None),
             goal: std::cell::RefCell::new(String::new()),
             running: std::cell::RefCell::new(None),
@@ -576,7 +554,7 @@ impl ProfileScreen {
             only: None,
             taps: Taps::default(),
             parts: std::cell::RefCell::new(Vec::new()),
-            parts_rx: std::cell::RefCell::new(None),
+            parts_job: std::cell::RefCell::new(None),
             dirty: std::cell::Cell::new(true),
         };
         screen.check_parts();
@@ -586,24 +564,24 @@ impl ProfileScreen {
     /// Take the listing once it is read, and every report the run has made since
     /// the last frame, keeping the newest.
     fn collect(&self) {
-        let mut channels_rx = self.channels_rx.borrow_mut();
-        if let Some(rx) = channels_rx.as_ref() {
-            match rx.try_recv() {
-                Ok(found) => {
+        let mut channels_job = self.channels_job.borrow_mut();
+        if let Some(job) = channels_job.as_ref() {
+            match job.poll() {
+                Poll::Ready(found) => {
                     *self.channels.borrow_mut() = found;
-                    *channels_rx = None;
+                    *channels_job = None;
                     self.dirty.set(true);
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                Err(_) => {
-                    *channels_rx = None;
+                Poll::Pending => {}
+                Poll::Lost => {
+                    *channels_job = None;
                     self.dirty.set(true);
                 }
             }
         }
-        drop(channels_rx);
-        if let Some(rx) = self.parts_rx.borrow().as_ref() {
-            while let Ok(status) = rx.try_recv() {
+        drop(channels_job);
+        if let Some(job) = self.parts_job.borrow().as_ref() {
+            for status in job.drain() {
                 let mut parts = self.parts.borrow_mut();
                 if let Some(slot) = parts.iter_mut().find(|s| s.part == status.part) {
                     *slot = status;
@@ -612,15 +590,15 @@ impl ProfileScreen {
             }
         }
         let mut loading = self.loading.borrow_mut();
-        if let Some(rx) = loading.as_ref() {
-            match rx.try_recv() {
-                Ok(found) => {
+        if let Some(job) = loading.as_ref() {
+            match job.poll() {
+                Poll::Ready(found) => {
                     *self.listing.borrow_mut() = Some(found);
                     *loading = None;
                     self.dirty.set(true);
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                Err(_) => {
+                Poll::Pending => {}
+                Poll::Lost => {
                     *self.listing.borrow_mut() = Some(Err("update-profile did not answer".into()));
                     *loading = None;
                     self.dirty.set(true);
@@ -628,10 +606,10 @@ impl ProfileScreen {
             }
         }
         let mut running = self.running.borrow_mut();
-        let Some(rx) = running.as_ref() else { return };
+        let Some(job) = running.as_ref() else { return };
         loop {
-            match rx.try_recv() {
-                Ok(step) => {
+            match job.poll() {
+                Poll::Ready(step) => {
                     let end = !matches!(step, Step::Working(..));
                     *self.step.borrow_mut() = Some(step);
                     self.dirty.set(true);
@@ -640,8 +618,8 @@ impl ProfileScreen {
                         return;
                     }
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => return,
-                Err(_) => {
+                Poll::Pending => return,
+                Poll::Lost => {
                     *self.step.borrow_mut() =
                         Some(Step::Failed("update-profile stopped without a word".into()));
                     *running = None;
@@ -653,7 +631,7 @@ impl ProfileScreen {
     }
 
     pub fn loading(&self) -> bool {
-        self.loading.borrow().is_some() || self.channels_rx.borrow().is_some()
+        self.loading.borrow().is_some() || self.channels_job.borrow().is_some()
     }
 
     /// The channel showing, as the directory lists it, once it is read.
@@ -777,8 +755,7 @@ impl ProfileScreen {
         if !self.taps.tap(now) {
             return false;
         }
-        let Some(rx) = Self::spawn_list(true) else { return false };
-        *self.loading.borrow_mut() = Some(rx);
+        *self.loading.borrow_mut() = Some(Self::spawn_list(true));
         self.force.set(true);
         self.check_parts();
         self.dirty.set(true);
@@ -830,14 +807,15 @@ impl ProfileScreen {
     }
 
     /// Run `job` on a thread, its reports going to this screen.
-    fn spawn(&self, job: impl FnOnce(&std::sync::mpsc::Sender<Step>) + Send + 'static) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        if std::thread::Builder::new().name("profile-update".into()).spawn(move || job(&tx)).is_ok()
-        {
-            *self.step.borrow_mut() = Some(Step::Working(0, "Starting".into()));
-            *self.running.borrow_mut() = Some(rx);
-            self.dirty.set(true);
-        }
+    fn spawn(&self, job: impl FnOnce(&mut dyn FnMut(Step)) + Send + 'static) {
+        *self.step.borrow_mut() = Some(Step::Working(0, "Starting".into()));
+        let run = Job::stream("profile-update", move |tell| {
+            job(&mut |step| {
+                tell.send(step);
+            })
+        });
+        *self.running.borrow_mut() = Some(run);
+        self.dirty.set(true);
     }
 
     /// Update every profile that goes to the chosen build, or the one it is
@@ -851,7 +829,7 @@ impl ProfileScreen {
         self.goal.borrow_mut().clear();
         let force = self.forced();
         let only = self.only_profile();
-        self.spawn(move |tx| profile_update::update_all(offer, force, only, parts, tx));
+        self.spawn(move |say| profile_update::update_all(offer, force, only, parts, say));
         true
     }
 
@@ -1246,7 +1224,7 @@ impl Live {
             // rtnetlink announces a route changing, which is the only time the
             // table can differ, and the page then updates at once rather than
             // up to a second later.
-            Detail::Routing => Live::Routing(flipper_ui::route_watch::RouteWatch::spawn()),
+            Detail::Routing => Live::Routing(flipper_ui::route_watch::RouteWatch::open()),
             // diskspace.js fetches once on enter; a slow re-read costs nothing
             // and picks up a card inserted while the screen is open.
             Detail::Disk => Live::Disk(Watch::spawn(
@@ -1266,7 +1244,7 @@ impl Live {
             // modem. Opened by name, the first modem.
             Detail::Modem => Live::modem(super::menu::modem_key(&[], 0)),
             Detail::Update => Live::Update(UpdateScreen::open()),
-            Detail::Profile => Live::Profile(ProfileScreen::open()),
+            Detail::Profile => Live::Profile(Box::new(ProfileScreen::open())),
             Detail::Revisions => Live::Revisions(sysinfo::install()),
         }
     }
@@ -1379,7 +1357,7 @@ impl Live {
     }
 
     /// Start the update, if this is the screen that has one to start.
-    pub fn start_update(&self) -> Option<std::sync::mpsc::Receiver<update::Progress>> {
+    pub fn start_update(&self) -> Option<Job<update::Progress>> {
         let Live::Update(u) = self else { return None };
         u.start()
     }
@@ -2248,7 +2226,7 @@ pub(crate) struct Page {
     /// even though the poller has nothing new.
     pub(crate) dirty: bool,
     pub(crate) applying: Applying,
-    pub(crate) apply_rx: Option<std::sync::mpsc::Receiver<flipper_ui::update::Progress>>,
+    pub(crate) apply_job: Option<Job<flipper_ui::update::Progress>>,
 }
 
 #[cfg(feature = "device")]
@@ -2684,7 +2662,7 @@ impl crate::panel::Shell {
                 }
             }
             FlipperKey::Run => {
-                if let Some(rx) = self
+                if let Some(job) = self
                     .detail_page
                     .live
                     .as_ref()
@@ -2692,7 +2670,7 @@ impl crate::panel::Shell {
                     .and_then(|l| l.start_update())
                 {
                     self.detail_page.applying = Applying::Fetching(0, 0);
-                    self.detail_page.apply_rx = Some(rx);
+                    self.detail_page.apply_job = Some(job);
                     eprintln!("action         update starting");
                 }
             }
@@ -2758,34 +2736,34 @@ impl crate::panel::Shell {
                 self.screen.set_detail_at_start(at_start);
                 self.screen.set_detail_at_end(at_end);
             }
-            if let Some(rx) = self.detail_page.apply_rx.as_ref() {
+            if let Some(job) = self.detail_page.apply_job.as_ref() {
                 // Every report the fetch thread has made since the last frame, so a
                 // download that outruns the panel shows its newest number rather
                 // than working through a queue one frame at a time.
                 loop {
-                    match rx.try_recv() {
-                        Ok(flipper_ui::update::Progress::Fetching(so_far, total)) => {
+                    match job.poll() {
+                        Poll::Ready(flipper_ui::update::Progress::Fetching(so_far, total)) => {
                             self.detail_page.applying = Applying::Fetching(so_far, total);
                             self.detail_page.dirty = true;
                         }
                         // On disk. What follows is the kexec, which does not return.
-                        Ok(flipper_ui::update::Progress::Ready(path)) => {
+                        Poll::Ready(flipper_ui::update::Progress::Ready(path)) => {
                             eprintln!("action         update fetched to {}", path.display());
                             self.detail_page.applying = Applying::Booting;
                             self.detail_page.dirty = true;
                         }
-                        Ok(flipper_ui::update::Progress::Failed(e)) => {
+                        Poll::Ready(flipper_ui::update::Progress::Failed(e)) => {
                             eprintln!("action         update failed: {e}");
                             self.detail_page.applying = Applying::Failed(e);
-                            self.detail_page.apply_rx = None;
+                            self.detail_page.apply_job = None;
                             self.detail_page.dirty = true;
                             break;
                         }
-                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                        Poll::Pending => break,
                         // The thread is gone. On a real update this is the kexec
                         // having happened, and nothing after it runs.
-                        Err(_) => {
-                            self.detail_page.apply_rx = None;
+                        Poll::Lost => {
+                            self.detail_page.apply_job = None;
                             break;
                         }
                     }

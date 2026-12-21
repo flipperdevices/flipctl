@@ -12,6 +12,7 @@ pub mod component;
 pub mod fetch;
 #[cfg(feature = "device")]
 pub mod haptic;
+pub mod job;
 pub mod json;
 pub mod leds;
 pub mod modem_manager;
@@ -24,6 +25,7 @@ pub mod route_watch;
 pub mod rundir;
 pub mod settings;
 pub mod simsel;
+pub mod source;
 pub mod status;
 pub mod sysinfo;
 pub mod system;

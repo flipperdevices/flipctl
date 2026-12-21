@@ -755,7 +755,7 @@ pub fn recover() {
     }
     let locks: BTreeSet<String> = left.iter().map(Resource::lock).collect();
     OUT.lock().unwrap().extend(locks.iter().cloned());
-    std::thread::spawn(move || {
+    flipper_sys::job::detach("claim-release", move || {
         for resource in left {
             let name = resource.name();
             flipper_log::logline!("claim          {name} left held, giving it back");

@@ -27,6 +27,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::job::Job;
 use crate::json;
 
 /// Where the build server publishes its artefacts.
@@ -409,23 +410,23 @@ pub fn pending(statuses: &[Status]) -> Vec<(Part, Build)> {
 }
 
 /// Read where every part stands against `source`, a thread per part once the update
-/// directory is read. Each status arrives on the receiver as its part is read.
-pub fn spawn_checks(source: Source) -> std::sync::mpsc::Receiver<Status> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _ = std::thread::Builder::new().name("part-check".into()).spawn(move || {
+/// directory is read. Each status is a report of the job as its part is read.
+pub fn spawn_checks(source: Source) -> Job<Status> {
+    Job::stream("part-check", move |tell| {
         let directory = match source {
             Source::Directory(_) => directory(),
             Source::Builders(_) => String::new(),
         };
         let directory = std::sync::Arc::new(directory);
         for part in Part::ALL {
-            let (tx, source, directory) = (tx.clone(), source.clone(), directory.clone());
-            let _ = std::thread::Builder::new().name("part-check".into()).spawn(move || {
-                let _ = tx.send(check(part, &source, &directory));
+            let (tell, source, directory) = (tell.clone(), source.clone(), directory.clone());
+            crate::job::detach("part-check", move || {
+                if tell.wanted() {
+                    tell.send(check(part, &source, &directory));
+                }
             });
         }
-    });
-    rx
+    })
 }
 
 /// The update directory, read once for every part. Empty when it did not answer,

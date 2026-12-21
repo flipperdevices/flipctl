@@ -13,6 +13,9 @@ use crate::dialog::{DIALOG_MAX_LINES, DIALOG_TEXT_W, KB_WARNING_W};
 use crate::panel::Key;
 #[cfg(feature = "device")]
 use crate::screens::apply_wifi;
+use flipper_ui::job::Job;
+#[cfg(feature = "device")]
+use flipper_ui::job::Poll;
 #[cfg(feature = "device")]
 use flipper_ui::theme::timing;
 #[cfg(feature = "device")]
@@ -73,7 +76,7 @@ pub struct Detail {
     pub scroll: i32,
     pub details: Option<Details>,
     /// The read, while it is out.
-    pub rx: Option<std::sync::mpsc::Receiver<Details>>,
+    pub rx: Option<Job<Details>>,
     /// Whether this profile is the live connection, which is what puts
     /// Disconnect at the top of it.
     pub active: bool,
@@ -150,30 +153,16 @@ pub enum Op {
 }
 
 /// Read one profile's settings off the render loop.
-pub fn read_details(name: &str) -> std::sync::mpsc::Receiver<Details> {
-    let (tx, rx) = std::sync::mpsc::channel();
+pub fn read_details(name: &str) -> Job<Details> {
     let name = name.to_string();
-    std::thread::Builder::new()
-        .name("wifi-details".into())
-        .spawn(move || {
-            let _ = tx.send(flipper_ui::wifi::details(&name));
-        })
-        .ok();
-    rx
+    Job::once("wifi-details", move || flipper_ui::wifi::details(&name))
 }
 
 /// Run one nmcli write off the render loop.
 pub fn spawn_op(
     work: impl FnOnce() -> Result<(), String> + Send + 'static,
-) -> std::sync::mpsc::Receiver<Result<(), String>> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("wifi-op".into())
-        .spawn(move || {
-            let _ = tx.send(work());
-        })
-        .ok();
-    rx
+) -> Job<Result<(), String>> {
+    Job::once("wifi-op", work)
 }
 
 /// The page's rows, as Slint's own struct.
@@ -235,7 +224,7 @@ pub(crate) struct Page {
     pub(crate) modal: Modal,
     pub(crate) dirty: bool,
     /// The nmcli write that is out, and what its failure means.
-    pub(crate) op: Option<(Op, std::sync::mpsc::Receiver<Result<(), String>>)>,
+    pub(crate) op: Option<(Op, Job<Result<(), String>>)>,
     /// A pill at the foot of the open modal, and when it goes.
     pub(crate) toast: Option<(String, std::time::Instant)>,
     pub(crate) spin: i32,
@@ -567,14 +556,14 @@ impl crate::panel::Shell {
             // A profile's settings arrived.
             if let Modal::Details(d) = &mut self.wifi_page.modal {
                 if let Some(rx) = d.rx.as_ref() {
-                    match rx.try_recv() {
-                        Ok(details) => {
+                    match rx.poll() {
+                        Poll::Ready(details) => {
                             d.details = Some(details);
                             d.rx = None;
                             self.wifi_page.dirty = true;
                         }
-                        Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                        Err(_) => d.rx = None,
+                        Poll::Pending => {}
+                        Poll::Lost => d.rx = None,
                     }
                 }
             }
@@ -583,15 +572,15 @@ impl crate::panel::Shell {
             // for, which is why the op is remembered alongside the receiver.
             if let Some((op, rx)) = self.wifi_page.op.take() {
                 let toast_for = Duration::from_millis(timing::TOAST_MS as u64);
-                match rx.try_recv() {
+                match rx.poll() {
                     // Joined, left or deleted. Either way the modal was about a
                     // state that has just changed, so it closes and the page behind
                     // it reports the new one; its own poller picks the rest up.
-                    Ok(Ok(())) => {
+                    Poll::Ready(Ok(())) => {
                         self.wifi_page.modal = Modal::None;
                         self.wifi_page.dirty = true;
                     }
-                    Ok(Err(e)) => {
+                    Poll::Ready(Err(e)) => {
                         eprintln!("wifi           {e}");
                         match &op {
                             // The saved passphrase is not the right one any more,
@@ -644,8 +633,8 @@ impl crate::panel::Shell {
                         self.wifi_page.dirty = true;
                     }
                     // Still out: put it back and look again next frame.
-                    Err(std::sync::mpsc::TryRecvError::Empty) => self.wifi_page.op = Some((op, rx)),
-                    Err(_) => {}
+                    Poll::Pending => self.wifi_page.op = Some((op, rx)),
+                    Poll::Lost => {}
                 }
             }
 

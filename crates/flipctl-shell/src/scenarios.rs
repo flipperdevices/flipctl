@@ -136,6 +136,25 @@ impl Run {
     }
 }
 
+/// Whether a wait on the turn's descriptors runs its full time.
+fn quiet(lp: &Loop) -> bool {
+    let wait = Duration::from_millis(50);
+    let t = std::time::Instant::now();
+    flipper_ui::wake::wait(&lp.keys, Some(wait));
+    t.elapsed() >= wait
+}
+
+#[test]
+fn news_ends_the_wait_until_a_turn_takes_it() {
+    let mut run = Run::new();
+    assert!(quiet(&run.lp), "nothing to wake for");
+    run.shell.net.set_airplane(true);
+    assert!(!quiet(&run.lp), "the radios moving ends the wait");
+    run.turn();
+    assert!(quiet(&run.lp), "and the turn that took it ends that");
+    assert!(run.shell.net_now.airplane);
+}
+
 #[test]
 fn the_shell_starts_on_the_home_screen_and_ok_opens_the_menu() {
     let mut run = Run::new();

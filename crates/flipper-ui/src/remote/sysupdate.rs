@@ -75,17 +75,17 @@ impl Updates {
     /// Read what an update on `channel` would do. Blocks for as long as the tool
     /// checks the profiles and the servers answer, which is seconds.
     pub(super) fn profiles_json(&self, channel: Option<&str>) -> String {
-        let listing = std::thread::spawn(|| profile_update::list(false));
+        let listing = crate::job::Job::once("web-profiles", || profile_update::list(false));
         let channels = component::channels(&component::directory());
         let channel = channel
             .filter(|want| channels.iter().any(|c| c.id == *want))
             .unwrap_or(DEFAULT_CHANNEL)
             .to_string();
         let mut parts: Vec<Status> =
-            component::spawn_checks(Source::Directory(channel.clone())).iter().collect();
+            component::spawn_checks(Source::Directory(channel.clone())).finish();
         parts.sort_by_key(|s| component::Part::ALL.iter().position(|p| *p == s.part));
         let listing =
-            listing.join().unwrap_or_else(|_| Err("update-profile did not answer".into()));
+            (listing.finish().pop()).unwrap_or_else(|| Err("update-profile did not answer".into()));
         let reading = Reading { channel, listing, channels, parts };
         let json = reading_json(&reading);
         if let Ok(mut slot) = self.reading.lock() {
@@ -151,7 +151,7 @@ impl Updates {
             Some(o) => format!("Updating to build {}", o.number),
             None => "Updating".into(),
         };
-        self.run("update", move |tx| profile_update::update_all(offer, false, None, parts, tx))?;
+        self.run("update", move |say| profile_update::update_all(offer, false, None, parts, say))?;
         Ok(said)
     }
 
@@ -224,41 +224,40 @@ impl Updates {
     fn run(
         &self,
         kind: &'static str,
-        work: impl FnOnce(&std::sync::mpsc::Sender<Step>) + Send + 'static,
+        work: impl FnOnce(&mut dyn FnMut(Step)) + Send + 'static,
     ) -> Result<(), String> {
         self.begin(kind)?;
         let job = self.job.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::Builder::new()
-            .name("web-update".into())
-            .spawn(move || {
-                let worker = std::thread::spawn(move || work(&tx));
-                let mut ended = false;
-                for step in rx {
-                    let mut job = job.lock().unwrap_or_else(|e| e.into_inner());
-                    match step {
-                        Step::Working(pct, step) => {
-                            job.pct = pct;
-                            job.step = step;
-                        }
-                        Step::Done(said) => {
-                            job.done = Some(said);
-                            ended = true;
-                        }
-                        Step::Failed(e) => {
-                            job.failed = Some(e);
-                            ended = true;
-                        }
+        let started = crate::job::detach("web-update", move || {
+            let mut ended = false;
+            let mut report = |step| {
+                let mut job = job.lock().unwrap_or_else(|e| e.into_inner());
+                match step {
+                    Step::Working(pct, step) => {
+                        job.pct = pct;
+                        job.step = step;
+                    }
+                    Step::Done(said) => {
+                        job.done = Some(said);
+                        ended = true;
+                    }
+                    Step::Failed(e) => {
+                        job.failed = Some(e);
+                        ended = true;
                     }
                 }
-                let _ = worker.join();
-                let mut job = job.lock().unwrap_or_else(|e| e.into_inner());
-                if !ended {
-                    job.failed = Some("update-profile stopped without a word".into());
-                }
-                job.running = false;
-            })
-            .map_err(|e| e.to_string())?;
+            };
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut report)));
+            let mut job = job.lock().unwrap_or_else(|e| e.into_inner());
+            if !ended {
+                job.failed = Some("update-profile stopped without a word".into());
+            }
+            job.running = false;
+        });
+        if !started {
+            self.job.lock().unwrap_or_else(|e| e.into_inner()).running = false;
+            return Err("cannot start a thread".into());
+        }
         Ok(())
     }
 

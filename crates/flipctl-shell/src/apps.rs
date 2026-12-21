@@ -11,6 +11,9 @@ use crate::menu;
 use crate::panel::{Key, Opened, Turn, EMPTY_BUTTONS};
 #[cfg(feature = "device")]
 use crate::switcher::{front_card, open_screen, stash_front};
+use flipper_ui::job::Job;
+#[cfg(feature = "device")]
+use flipper_ui::job::Poll;
 #[cfg(feature = "device")]
 use flipper_ui::theme::timing;
 #[cfg(feature = "device")]
@@ -420,11 +423,7 @@ pub(crate) enum Shop {
     /// Nobody has opened the tab yet.
     Closed,
     /// A thread is fetching the index.
-    Opening(
-        std::sync::mpsc::Receiver<
-            Result<Vec<flipper_ui::catalogue::Listing>, flipper_ui::catalogue::Unavailable>,
-        >,
-    ),
+    Opening(Job<Result<Vec<flipper_ui::catalogue::Listing>, flipper_ui::catalogue::Unavailable>>),
     /// What is on offer.
     Open(Vec<flipper_ui::catalogue::Listing>),
     /// Asked, and the answer was no. Why is on the notice row that replaced the
@@ -454,7 +453,7 @@ pub(crate) struct Installing {
     pub(crate) of: usize,
     pub(crate) so_far: u64,
     pub(crate) total: u64,
-    pub(crate) rx: std::sync::mpsc::Receiver<Step>,
+    pub(crate) job: Job<Step>,
 }
 
 /// Installing an app's dependencies.
@@ -464,17 +463,20 @@ pub(crate) struct Installing {
 /// user, then the install itself with its output on a log screen.
 pub(crate) enum Deps {
     /// A check is running for the app at this index.
-    Checking(i32, std::sync::mpsc::Receiver<flipper_ui::app::Missing>),
+    Checking(i32, Job<flipper_ui::app::Missing>),
     /// The dialog is up, waiting for an answer.
     Asking(i32, flipper_ui::app::Missing),
     /// Installing, with output arriving and a result at the end.
-    Installing(
-        i32,
-        std::sync::mpsc::Receiver<String>,
-        std::sync::mpsc::Receiver<Result<(), String>>,
-    ),
+    Installing(i32, Job<DepStep>),
     /// Finished, with the log left on screen.
     Done(i32, Result<(), String>),
+}
+
+/// What a dependency install sends back: its output a line at a time, then how
+/// it ended.
+pub(crate) enum DepStep {
+    Line(String),
+    Done(Result<(), String>),
 }
 
 /// The Apps screen: what is in the folder, and where the list is.
@@ -551,24 +553,19 @@ impl crate::panel::Shell {
         if !self.effects.allow(format!("install what app {idx} needs")) {
             return;
         }
-        let (log_tx, log_rx) = std::sync::mpsc::channel();
-        let (done_tx, done_rx) = std::sync::mpsc::channel();
         let mine = m.clone();
-        std::thread::Builder::new()
-            .name("dep-install".into())
-            .spawn(move || {
-                let r = flipper_ui::app::install(&m, |line| {
-                    let _ = log_tx.send(line);
-                });
-                let _ = done_tx.send(r);
-            })
-            .ok();
+        let job = Job::stream("dep-install", move |tell| {
+            let r = flipper_ui::app::install(&m, |line| {
+                tell.send(DepStep::Line(line));
+            });
+            tell.send(DepStep::Done(r));
+        });
         self.deps_view.log.clear();
         self.deps_view.offset = 0;
         self.deps_view.follow = true;
         self.deps_view.detached = false;
         self.deps_view.missing = Some(mine);
-        self.deps_view.stage = Some(Deps::Installing(idx, log_rx, done_rx));
+        self.deps_view.stage = Some(Deps::Installing(idx, job));
     }
 
     /// The pending install, but only while its log is what the panel is showing. An
@@ -617,14 +614,8 @@ impl crate::panel::Shell {
             self.modal.dialog =
                 Some(Dialog { lines, left: "Back", right: "", act: DialogAct::None });
         } else if let Some(entry) = self.app_list.apps.get(at as usize).cloned() {
-            let (tx, rx) = std::sync::mpsc::channel();
             let for_check = entry.clone();
-            std::thread::Builder::new()
-                .name("dep-check".into())
-                .spawn(move || {
-                    let _ = tx.send(flipper_ui::app::missing(&for_check));
-                })
-                .ok();
+            let job = Job::once("dep-check", move || flipper_ui::app::missing(&for_check));
             let front = front_card(
                 self.pending_front(),
                 open_screen(self.screen.get_screen(), &self.nav.stack),
@@ -640,7 +631,7 @@ impl crate::panel::Shell {
                 from @ (Screen::Manager | Screen::ManagerInfo) => from,
                 _ => Screen::Apps,
             };
-            self.deps_view.stage = Some(Deps::Checking(at, rx));
+            self.deps_view.stage = Some(Deps::Checking(at, job));
             self.deps_view.log.clear();
             self.deps_view.offset = 0;
         }
@@ -728,11 +719,8 @@ impl crate::panel::Shell {
                 // that has since moved. A thread already running is left alone
                 // rather than joined by a second one.
                 if !matches!(self.mgr.shop, Shop::Opening(_)) {
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    std::thread::spawn(move || {
-                        let _ = tx.send(flipper_ui::catalogue::fetch_index());
-                    });
-                    self.mgr.shop = Shop::Opening(rx);
+                    self.mgr.shop =
+                        Shop::Opening(Job::once("catalogue", flipper_ui::catalogue::fetch_index));
                     self.mgr.offers = offer_notice("Looking for apps");
                     self.mgr.pickable = false;
                 }
@@ -1152,8 +1140,8 @@ impl crate::panel::Shell {
     /// is missing, ask when something is, and follow the install's log.
     pub(crate) fn deps_tick(&mut self) -> Turn {
         match self.deps_view.stage.take() {
-            Some(Deps::Checking(idx, rx)) => match rx.try_recv() {
-                Ok(m) if m.is_empty() => {
+            Some(Deps::Checking(idx, job)) => match job.poll() {
+                Poll::Ready(m) if m.is_empty() => {
                     // Nothing missing: start it, no questions.
                     if let Some(entry) = self.app_list.apps.get(idx as usize) {
                         {
@@ -1197,7 +1185,7 @@ impl crate::panel::Shell {
                         }
                     }
                 }
-                Ok(m) => {
+                Poll::Ready(m) => {
                     eprintln!(
                         "app            {} needs {}",
                         self.app_list.apps.get(idx as usize).map_or("?", |a| a.name.as_str()),
@@ -1219,17 +1207,24 @@ impl crate::panel::Shell {
                     });
                     self.deps_view.stage = Some(Deps::Asking(idx, m));
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    self.deps_view.stage = Some(Deps::Checking(idx, rx));
+                Poll::Pending => {
+                    self.deps_view.stage = Some(Deps::Checking(idx, job));
                 }
-                Err(_) => {}
+                Poll::Lost => {}
             },
-            Some(Deps::Installing(idx, log_rx, done_rx)) => {
-                while let Ok(line) = log_rx.try_recv() {
-                    self.deps_view.log.extend(wrap_log(&line));
-                }
-                match done_rx.try_recv() {
-                    Ok(result) => {
+            Some(Deps::Installing(idx, job)) => {
+                let ended = loop {
+                    match job.poll() {
+                        Poll::Ready(DepStep::Line(line)) => {
+                            self.deps_view.log.extend(wrap_log(&line))
+                        }
+                        Poll::Ready(DepStep::Done(result)) => break Some(result),
+                        Poll::Pending => break None,
+                        Poll::Lost => break Some(Err("install thread died".into())),
+                    }
+                };
+                match ended {
+                    Some(result) => {
                         if let Err(e) = &result {
                             eprintln!("app            install failed: {e}");
                             // Only when it is not already there: stderr is
@@ -1263,13 +1258,7 @@ impl crate::panel::Shell {
                         }
                         self.deps_view.stage = Some(Deps::Done(idx, result));
                     }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {
-                        self.deps_view.stage = Some(Deps::Installing(idx, log_rx, done_rx));
-                    }
-                    Err(_) => {
-                        self.deps_view.stage =
-                            Some(Deps::Done(idx, Err("install thread died".into())))
-                    }
+                    None => self.deps_view.stage = Some(Deps::Installing(idx, job)),
                 }
             }
             other => self.deps_view.stage = other,
@@ -1279,25 +1268,24 @@ impl crate::panel::Shell {
 
     /// The catalogue, once the thread that asked for it has an answer.
     pub(crate) fn shop_tick(&mut self) {
-        if let Shop::Opening(rx) = &self.mgr.shop {
-            use std::sync::mpsc::TryRecvError;
-            match rx.try_recv() {
-                Ok(Ok(offers)) => {
+        if let Shop::Opening(job) = &self.mgr.shop {
+            match job.poll() {
+                Poll::Ready(Ok(offers)) => {
                     eprintln!("apps           catalogue: {} on offer", offers.len());
                     self.mgr.offers = offer_labels(&offers, &self.app_roots);
                     self.mgr.pickable = true;
                     self.mgr.shop = Shop::Open(offers);
                     self.mgr.dirty = true;
                 }
-                Ok(Err(e)) => {
+                Poll::Ready(Err(e)) => {
                     eprintln!("apps           catalogue: {e:?}");
                     self.mgr.offers = offer_notice(&e.short());
                     self.mgr.pickable = false;
                     self.mgr.shop = Shop::Shut;
                     self.mgr.dirty = true;
                 }
-                Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => {
+                Poll::Pending => {}
+                Poll::Lost => {
                     self.mgr.offers = offer_notice("the app catalogue did not answer");
                     self.mgr.pickable = false;
                     self.mgr.shop = Shop::Shut;
@@ -1311,30 +1299,29 @@ impl crate::panel::Shell {
     pub(crate) fn install_tick(&mut self) {
         if let Some(inst) = &mut self.mgr.installing {
             use flipper_ui::app::human_size;
-            use std::sync::mpsc::TryRecvError;
             let mut ended = None;
             loop {
-                match inst.rx.try_recv() {
-                    Ok(Step::Begin(name, at, of)) => {
+                match inst.job.poll() {
+                    Poll::Ready(Step::Begin(name, at, of)) => {
                         inst.name = name;
                         inst.at = at;
                         inst.of = of;
                         inst.so_far = 0;
                     }
-                    Ok(Step::Fetching(so_far, total)) => {
+                    Poll::Ready(Step::Fetching(so_far, total)) => {
                         inst.so_far = so_far;
                         inst.total = total;
                     }
-                    Ok(Step::Failed(e)) => {
+                    Poll::Ready(Step::Failed(e)) => {
                         ended = Some(Err(e));
                         break;
                     }
-                    Ok(Step::Done) => {
+                    Poll::Ready(Step::Done) => {
                         ended = Some(Ok(()));
                         break;
                     }
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => {
+                    Poll::Pending => break,
+                    Poll::Lost => {
                         ended = Some(Err("the install stopped".into()));
                         break;
                     }
