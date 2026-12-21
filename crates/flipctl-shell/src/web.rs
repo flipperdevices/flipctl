@@ -52,10 +52,10 @@ impl crate::panel::Shell {
             #[cfg(not(feature = "wayland"))]
             view.set_running(Vec::new());
             if view.take_apps_changed() {
-                self.app_list.apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
+                self.app_list.apps = flipper_ui::bundle::discover_all(&self.app_roots);
                 self.app_list.dirty = true;
                 if let Shop::Open(offers) = &self.mgr.shop {
-                    self.mgr.offers = offer_labels(offers, &flipper_ui::app::roots());
+                    self.mgr.offers = offer_labels(offers, &self.app_roots);
                 }
                 self.mgr.dirty = true;
                 eprintln!(

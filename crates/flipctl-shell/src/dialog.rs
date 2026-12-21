@@ -603,10 +603,14 @@ impl crate::panel::Shell {
                     if let Some(password) = text {
                         let ssid = ssid.clone();
                         let joining = ssid.clone();
-                        self.wifi_page.op = Some((
-                            wifi::Op::JoinKeyed(ssid),
-                            wifi::spawn_op(move || flipper_ui::wifi::connect(&joining, &password)),
-                        ));
+                        if self.effects.allow(format!("wifi join {joining}")) {
+                            self.wifi_page.op = Some((
+                                wifi::Op::JoinKeyed(ssid),
+                                wifi::spawn_op(move || {
+                                    flipper_ui::wifi::connect(&joining, &password)
+                                }),
+                            ));
+                        }
                     }
                     self.keyboard.input = None;
                     self.press.cancel();
@@ -736,7 +740,9 @@ impl crate::panel::Shell {
             self.hosting.wl_fresh = true;
         }
         if slot == Some(4) {
-            if let Some(pick) = flipper_ui::usb_power::pick(&port, choice.selected) {
+            if let Some(pick) = flipper_ui::usb_power::pick(&port, choice.selected)
+                .filter(|pick| self.effects.allow(format!("usb power {pick:?}")))
+            {
                 eprintln!("usb power      {pick:?}");
                 let (tx, rx) = std::sync::mpsc::channel();
                 let charging = self.usb.charging.handle();
@@ -783,7 +789,7 @@ impl crate::panel::Shell {
             if let Some(detail::Live::Profile(p)) =
                 self.detail_page.live.as_ref().filter(|_| slot == Some(4))
             {
-                if p.start_update() {
+                if self.effects.allow("forced profile update") && p.start_update() {
                     eprintln!("action         forced profile update starting");
                     self.detail_page.dirty = true;
                 }
@@ -796,13 +802,19 @@ impl crate::panel::Shell {
                 self.detail_page.live.as_mut().filter(|_| slot == Some(4))
             {
                 if let Some(card) = m.card() {
-                    let switched = flipper_ui::simsel::set(card.other());
+                    let switched = if self.effects.allow(format!("sim {}", card.other().name())) {
+                        flipper_ui::simsel::set(card.other())
+                    } else {
+                        Ok(())
+                    };
                     m.forget_card();
                     match switched {
                         Ok(()) => {
                             eprintln!("modem          sim {}", card.other().name());
                             m.switched();
-                            if let Some(dev) = m.physdev() {
+                            if let Some(dev) =
+                                m.physdev().filter(|_| self.effects.allow("modem reset"))
+                            {
                                 flipper_ui::modem_manager::reset(&dev);
                             }
                             m.page = flipper_ui::modem::Page::Main;
@@ -819,14 +831,16 @@ impl crate::panel::Shell {
             if let Some(detail::Live::Profile(p)) =
                 self.detail_page.live.as_ref().filter(|_| slot == Some(4))
             {
-                if p.start_rollback() {
+                if self.effects.allow("profile rollback") && p.start_rollback() {
                     eprintln!("action         profile rollback starting");
                     self.detail_page.dirty = true;
                 }
             }
         } else if slot == Some(4) && d.act == DialogAct::ClearAirplane {
             self.net.set_airplane(false);
-            flipper_ui::modem_manager::reset_all_after(flipper_ui::modem_manager::RADIO_SETTLE);
+            if self.effects.allow("modem reset all") {
+                flipper_ui::modem_manager::reset_all_after(flipper_ui::modem_manager::RADIO_SETTLE);
+            }
             // menu.js proceeds to the action the dialog interrupted.
             self.open_detail(menu::Detail::Modem);
             if let Some(detail::Live::Modem(m)) = self.detail_page.live.as_ref() {
@@ -840,8 +854,9 @@ impl crate::panel::Shell {
                 Shop::Open(o) => o.get(idx),
                 _ => None,
             }
-            .filter(|_| slot == Some(4))
-            {
+            .filter(|offer| {
+                slot == Some(4) && self.effects.allow(format!("install {}", offer.name))
+            }) {
                 use flipper_ui::catalogue::{needs, Needs};
                 let offers = match &self.mgr.shop {
                     Shop::Open(offers) => offers.as_slice(),
@@ -907,19 +922,23 @@ impl crate::panel::Shell {
                         act: DialogAct::None,
                     });
                 } else {
-                    match app.uninstall() {
+                    let removed = if self.effects.allow(format!("uninstall {}", app.name)) {
+                        app.uninstall()
+                    } else {
+                        Ok(())
+                    };
+                    match removed {
                         Ok(()) => {
                             eprintln!("apps           {} uninstalled", app.name);
                             self.deck.recents.close(&app.name);
-                            self.app_list.apps =
-                                flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
+                            self.app_list.apps = flipper_ui::bundle::discover_all(&self.app_roots);
                             self.app_list.dirty = true;
                             // The Install tab marks what is already here,
                             // so removing something makes its rows wrong:
                             // the app would still read as installed, with
                             // no way offered to get it back.
                             if let Shop::Open(offers) = &self.mgr.shop {
-                                self.mgr.offers = offer_labels(offers, &flipper_ui::app::roots());
+                                self.mgr.offers = offer_labels(offers, &self.app_roots);
                             }
                             self.mgr.info = None;
                             self.mgr.selected =

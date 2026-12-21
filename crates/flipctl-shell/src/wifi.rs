@@ -107,12 +107,15 @@ impl Detail {
     /// `nmcli connection modify` takes long enough that waiting for it would
     /// show as a stuck row. wifi.js only flips its own copy and leaves the
     /// write for later, so this is the row doing what it says.
-    pub fn set_autoconnect(&mut self) {
+    /// `write` false flips the row and leaves the profile alone, as in a test.
+    pub fn set_autoconnect(&mut self, write: bool) {
         let Some(details) = self.details.as_mut() else {
             return;
         };
         details.autoconnect = !details.autoconnect;
-        flipper_ui::wifi::set_autoconnect(&self.name, details.autoconnect);
+        if write {
+            flipper_ui::wifi::set_autoconnect(&self.name, details.autoconnect);
+        }
     }
 
     /// The rows as they stand, for both the key handler and the frame.
@@ -408,7 +411,7 @@ impl crate::panel::Shell {
                         self.wifi_page.dirty = true;
                     }
                     FlipperKey::Left | FlipperKey::Right if act == DetailAct::AutoJoin => {
-                        d.set_autoconnect();
+                        d.set_autoconnect(self.effects.allow(format!("wifi autojoin {}", d.name)));
                         self.wifi_page.dirty = true;
                     }
                     FlipperKey::Ok | FlipperKey::Run => match act {
@@ -463,17 +466,21 @@ impl crate::panel::Shell {
                         // A profile for it already exists, so nmcli has
                         // the passphrase and there is nothing to ask.
                         let name = profile.clone();
-                        self.wifi_page.op = Some((
-                            Op::JoinSaved(ssid),
-                            spawn_op(move || flipper_ui::wifi::connect(&name, "")),
-                        ));
+                        if self.effects.allow(format!("wifi join {name}")) {
+                            self.wifi_page.op = Some((
+                                Op::JoinSaved(ssid),
+                                spawn_op(move || flipper_ui::wifi::connect(&name, "")),
+                            ));
+                        }
                     } else if picked.security.is_empty() {
                         // An open network has no passphrase to collect.
                         let name = ssid.clone();
-                        self.wifi_page.op = Some((
-                            Op::JoinOpen,
-                            spawn_op(move || flipper_ui::wifi::connect(&name, "")),
-                        ));
+                        if self.effects.allow(format!("wifi join {name}")) {
+                            self.wifi_page.op = Some((
+                                Op::JoinOpen,
+                                spawn_op(move || flipper_ui::wifi::connect(&name, "")),
+                            ));
+                        }
                     } else {
                         self.keyboard.input = Some(flipper_ui::keyboard::TextInput::new(
                             &format!("Password for {ssid}"),
@@ -505,18 +512,26 @@ impl crate::panel::Shell {
                 let name = d.name.clone();
                 match view.rows.get(d.selected as usize).map(|r| r.act) {
                     Some(DetailAct::Disconnect) => {
-                        self.wifi_page.op = Some((
-                            Op::Profile,
-                            spawn_op(move || flipper_ui::wifi::disconnect(&name)),
-                        ));
+                        if self.effects.allow(format!("wifi disconnect {name}")) {
+                            self.wifi_page.op = Some((
+                                Op::Profile,
+                                spawn_op(move || flipper_ui::wifi::disconnect(&name)),
+                            ));
+                        }
                     }
                     Some(DetailAct::Forget) => {
-                        self.wifi_page.op =
-                            Some((Op::Profile, spawn_op(move || flipper_ui::wifi::forget(&name))));
+                        if self.effects.allow(format!("wifi forget {name}")) {
+                            self.wifi_page.op = Some((
+                                Op::Profile,
+                                spawn_op(move || flipper_ui::wifi::forget(&name)),
+                            ));
+                        }
                     }
                     // A toggle flips on ok as well as on left and right,
                     // matching the onToggle branch there.
-                    Some(DetailAct::AutoJoin) => d.set_autoconnect(),
+                    Some(DetailAct::AutoJoin) => {
+                        d.set_autoconnect(self.effects.allow(format!("wifi autojoin {name}")))
+                    }
                     // The address editor behind a card is not written
                     // yet, there or here.
                     Some(DetailAct::Card) => {

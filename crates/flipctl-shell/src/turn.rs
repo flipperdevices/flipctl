@@ -77,6 +77,38 @@ pub(crate) struct Loop {
 }
 
 impl Loop {
+    /// A loop with no buttons, no socket and a status bar that never changes.
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self {
+            auto: false,
+            bench: false,
+            max_frames: None,
+            kernels: flipper_ui::boot::Kernels::default(),
+            keylog: false,
+            input: None,
+            look_for_input: false,
+            looked_for_input: Instant::now(),
+            ipc: None,
+            tick: 0,
+            icon_tick: Instant::now(),
+            last_selected: -1,
+            key_at: None,
+            key_waited: None,
+            frames: 0,
+            render_total: Duration::ZERO,
+            commit_total: Duration::ZERO,
+            commit_worst: Duration::ZERO,
+            started: Instant::now(),
+            last_auto: Instant::now(),
+            status: flipper_ui::StatusSource::fixed(flipper_ui::status::Status::default()),
+            pending_input: Vec::new(),
+            pending_remote: Vec::new(),
+            was_app_panel: false,
+            keys: Vec::new(),
+        }
+    }
+
     pub(crate) fn report(&self) {
         let elapsed = self.started.elapsed();
         eprintln!("frames        {}", self.frames);

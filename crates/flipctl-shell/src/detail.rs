@@ -2469,7 +2469,13 @@ impl crate::panel::Shell {
                 if let Some(Live::Modem(m)) = self.detail_page.live.as_ref() {
                     if m.has_switch() {
                         let block = !flipper_ui::modem_manager::m2_blocked();
-                        match flipper_ui::modem_manager::set_m2_blocked(block) {
+                        let switched = if self.effects.allow(format!("modem radio blocked {block}"))
+                        {
+                            flipper_ui::modem_manager::set_m2_blocked(block)
+                        } else {
+                            Ok(())
+                        };
+                        match switched {
                             Ok(()) => {
                                 eprintln!(
                                     "modem          radio {}",
@@ -2478,10 +2484,12 @@ impl crate::panel::Shell {
                                 // Back on, it searches for a network afresh.
                                 if let Some(dev) = (!block).then(|| m.physdev()).flatten() {
                                     m.switched();
-                                    flipper_ui::modem_manager::reset_after(
-                                        &dev,
-                                        flipper_ui::modem_manager::RADIO_SETTLE,
-                                    );
+                                    if self.effects.allow("modem reset") {
+                                        flipper_ui::modem_manager::reset_after(
+                                            &dev,
+                                            flipper_ui::modem_manager::RADIO_SETTLE,
+                                        );
+                                    }
                                 }
                             }
                             Err(e) => eprintln!("modem          radio switch: {e}"),
@@ -2631,7 +2639,9 @@ impl crate::panel::Shell {
                 if let Some(Live::Profile(p)) = self.detail_page.live.as_ref() {
                     if matches!(p.finished(), Some(flipper_ui::profile_update::Step::Done(_))) {
                         eprintln!("action         reboot after profile update");
-                        flipper_ui::system::reboot();
+                        if self.effects.allow("reboot") {
+                            flipper_ui::system::reboot();
+                        }
                     } else if p.forced() {
                         if let Some(n) = p.chosen_number() {
                             self.modal.dialog =
@@ -2646,7 +2656,7 @@ impl crate::panel::Shell {
                                     act: DialogAct::ForceUpdate,
                                 });
                         }
-                    } else if p.start_update() {
+                    } else if self.effects.allow("profile update") && p.start_update() {
                         eprintln!("action         profile update starting");
                         self.detail_page.dirty = true;
                     }
@@ -2674,7 +2684,13 @@ impl crate::panel::Shell {
                 }
             }
             FlipperKey::Run => {
-                if let Some(rx) = self.detail_page.live.as_ref().and_then(|l| l.start_update()) {
+                if let Some(rx) = self
+                    .detail_page
+                    .live
+                    .as_ref()
+                    .filter(|_| self.effects.allow("component update"))
+                    .and_then(|l| l.start_update())
+                {
                     self.detail_page.applying = Applying::Fetching(0, 0);
                     self.detail_page.apply_rx = Some(rx);
                     eprintln!("action         update starting");
@@ -2776,5 +2792,97 @@ impl crate::panel::Shell {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flipper_ui::font::ROW;
+    use flipper_ui::theme::metric::MARGIN_H;
+
+    fn room() -> i32 {
+        i32::from(flipper_ui::PANEL_W) - 2 * MARGIN_H
+    }
+
+    fn width(text: &str) -> i32 {
+        i32::from(ROW.text_width(text))
+    }
+
+    #[test]
+    fn version_steps_stop_at_the_ends() {
+        assert_eq!(step_index(0, 0, true), 0);
+        assert_eq!(step_index(0, 0, false), 0);
+        assert_eq!(step_index(0, 3, true), 0);
+        assert_eq!(step_index(2, 3, false), 2);
+        assert_eq!(step_index(2, 3, true), 1);
+        assert_eq!(step_index(0, 3, false), 1);
+    }
+
+    #[test]
+    fn a_gauge_stays_in_range() {
+        assert_eq!(gauge("Battery", 140).percent, 100);
+        assert_eq!(gauge("Battery", -5).percent, 0);
+    }
+
+    #[test]
+    fn a_short_value_shares_its_row_and_an_empty_one_is_a_dash() {
+        let rows = long("Kernel", "");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].value, "-");
+        let rows = long("Kernel", "7.4.0");
+        assert_eq!((rows.len(), rows[0].value.as_str()), (1, "7.4.0"));
+    }
+
+    #[test]
+    fn a_long_value_wraps_under_its_label() {
+        let value = "a value with many words that cannot all fit on one row of the panel";
+        let rows = long("Description", value);
+        assert!(rows.len() > 2);
+        assert_eq!((rows[0].label.as_str(), rows[0].value.as_str()), ("Description", ""));
+        let lines: Vec<&str> = rows[1..].iter().map(|r| r.label.as_str()).collect();
+        assert!(rows[1..].iter().all(|r| r.kind == 3));
+        assert!(lines.iter().all(|l| width(l) <= room()), "{lines:?}");
+        assert_eq!(lines.join(" "), value);
+    }
+
+    #[test]
+    fn a_word_wider_than_a_line_is_broken_inside() {
+        let hash = "0123456789abcdef".repeat(6);
+        let rows = wrapped(&hash);
+        assert!(rows.len() > 1);
+        assert!(rows.iter().all(|r| width(&r.label) <= room()));
+        assert_eq!(rows.iter().map(|r| r.label.as_str()).collect::<String>(), hash);
+    }
+
+    #[test]
+    fn cut_keeps_what_fits_and_marks_the_rest() {
+        assert_eq!(cut("short", 200, ".."), "short");
+        let name = cut("a very long name that does not fit", 60, "..");
+        assert!(name.ends_with("..") && width(&name) <= 60, "{name}");
+        let hash = cut("0123456789abcdef0123", 40, "");
+        assert!("0123456789abcdef0123".starts_with(&hash) && width(&hash) <= 40, "{hash}");
+    }
+
+    #[test]
+    fn cells_break_after_a_separator() {
+        let chars = |t: &str| t.chars().count() as i32;
+        let lines = cell_lines("feature/long-branch-name", 12, chars);
+        assert_eq!(lines, ["feature/", "long-branch-", "name"]);
+        let lines = cell_lines("abcdefghijklmnop", 5, chars);
+        assert_eq!(lines, ["abcde", "fghij", "klmno", "p"]);
+        assert_eq!(cell_lines("fits", 12, chars), ["fits"]);
+    }
+
+    #[test]
+    fn a_table_row_wraps_its_cell_and_keeps_the_aside_on_top() {
+        let one = table_row("kernel", "7.4.0", "abc123");
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].0.kind, 7);
+        let many = table_row("kernel", &"feature/".repeat(8), "abc123");
+        assert!(many.len() > 1);
+        assert_eq!(many[0].0.kind, 6);
+        assert!(!many[0].1.is_empty());
+        assert!(many[1..].iter().all(|(r, aside)| r.kind == 8 && aside.is_empty()));
     }
 }

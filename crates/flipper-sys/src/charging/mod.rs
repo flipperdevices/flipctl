@@ -54,6 +54,8 @@ struct Control {
 struct Shared {
     control: Mutex<Control>,
     wake: Condvar,
+    /// Whether a policy thread holds the port, so a pause has something to wait for.
+    running: bool,
 }
 
 /// The policy thread. Lives as long as the program.
@@ -63,8 +65,13 @@ pub struct Charging {
 }
 
 impl Charging {
+    /// No policy: the port is left alone and a pause has nothing to wait for.
+    pub fn inert() -> Self {
+        Self { handle: Handle { shared: Arc::new(Shared::default()) }, thread: None }
+    }
+
     pub fn spawn() -> Self {
-        let shared = Arc::new(Shared::default());
+        let shared = Arc::new(Shared { running: true, ..Shared::default() });
         let s = Arc::clone(&shared);
         let thread = thread::Builder::new()
             .name("charging".into())
@@ -93,6 +100,9 @@ impl Handle {
     /// False if that took longer than `timeout`, as a PD request may block for
     /// up to 10s: the port is then still the policy's for now.
     pub fn pause(&self, timeout: Duration) -> bool {
+        if !self.shared.running {
+            return true;
+        }
         let mut c = self.shared.control.lock().unwrap();
         c.pauses += 1;
         if c.pauses == 1 {
@@ -417,6 +427,15 @@ fn set_for(port: &Port, mv: i32, base: Option<&str>) -> Option<String> {
 mod tests {
     use super::sysfs::{Contract, Offer, Set};
     use super::*;
+
+    #[test]
+    fn an_inert_policy_pauses_at_once() {
+        let charging = Charging::inert();
+        let t = Instant::now();
+        assert!(charging.handle().pause(Duration::from_secs(5)));
+        assert!(t.elapsed() < Duration::from_secs(1));
+        charging.handle().resume();
+    }
 
     fn port(selected: usize) -> Port {
         let set = |name: &str, mv| Set { name: name.into(), sink_max_mv: mv };

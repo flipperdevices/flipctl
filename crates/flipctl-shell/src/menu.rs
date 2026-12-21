@@ -707,7 +707,11 @@ impl crate::panel::Shell {
             .iter()
             .map(|(menu, sel, _)| rows(menu).get(*sel as usize).copied())
             .collect();
-        flipper_ui::settings::set_debug_mode(on);
+        if self.effects.allow(format!("save debug mode {on}")) {
+            flipper_ui::settings::set_debug_mode(on);
+        } else {
+            flipper_ui::settings::hold_debug_mode(on);
+        }
         eprintln!("settings       debug mode {}", if on { "on" } else { "off" });
         for ((menu, sel, scroll), row) in self.nav.stack.iter_mut().zip(held) {
             let Some(row) = row else { continue };
@@ -730,7 +734,7 @@ impl crate::panel::Shell {
             _ => {
                 self.net.set_airplane(!self.net_now.airplane);
                 // Back on, every modem starts its search afresh.
-                if self.net_now.airplane {
+                if self.net_now.airplane && self.effects.allow("modem reset all") {
                     flipper_ui::modem_manager::reset_all_after(
                         flipper_ui::modem_manager::RADIO_SETTLE,
                     );
@@ -809,7 +813,7 @@ impl crate::panel::Shell {
                 let up = event.key == FlipperKey::Right;
                 if let Some(now) = flipper_ui::leds::read(group) {
                     let next = flipper_ui::leds::step(now, up);
-                    if next != now {
+                    if next != now && self.effects.allow(format!("led {group:?} {next}")) {
                         flipper_ui::leds::set(group, next);
                         self.nav.arrow = Some((
                             if up { 2 } else { 1 },
@@ -822,7 +826,9 @@ impl crate::panel::Shell {
             (true, FlipperKey::Ok) | (true, FlipperKey::Run) if led.is_some() => {}
             (true, FlipperKey::Left) | (true, FlipperKey::Right) if anim.is_some() => {
                 let up = event.key == FlipperKey::Right;
-                if flipper_ui::net_leds::step(anim.unwrap(), up) {
+                if self.effects.allow(format!("led animation {} step", anim.unwrap().label()))
+                    && flipper_ui::net_leds::step(anim.unwrap(), up)
+                {
                     self.nav.arrow = Some((
                         if up { 2 } else { 1 },
                         Instant::now() + Duration::from_millis(timing::CHEVRON_FLASH_MS as u64),
@@ -857,7 +863,9 @@ impl crate::panel::Shell {
         let visible = rows(self.nav.stack.last().unwrap().0);
         if let Some(Act::Anim(p)) = visible.get(self.nav.selected as usize).map(|r| &r.act) {
             eprintln!("action         led preview {}", p.label());
-            flipper_ui::net_leds::preview(*p);
+            if self.effects.allow(format!("led preview {}", p.label())) {
+                flipper_ui::net_leds::preview(*p);
+            }
         }
     }
 
@@ -889,7 +897,7 @@ impl crate::panel::Shell {
                 // is what earns a card. It stays in the stack until Close
                 // or Kill, the same as a tracked submenu.
                 self.deck.recents.open(MANAGER_TITLE, flipper_ui::switcher::Kind::Screen);
-                self.app_list.apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
+                self.app_list.apps = flipper_ui::bundle::discover_all(&self.app_roots);
                 self.app_list.dirty = true;
                 self.mgr.install = false;
                 self.mgr.selected = 0;
@@ -912,7 +920,7 @@ impl crate::panel::Shell {
                 // Read the folder again: a bundle copied onto the
                 // device between two visits belongs in this list.
                 let scan = Instant::now();
-                self.app_list.apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
+                self.app_list.apps = flipper_ui::bundle::discover_all(&self.app_roots);
                 self.app_list.dirty = true;
                 eprintln!(
                     "apps           {} found in {:.1}ms",
@@ -977,7 +985,9 @@ impl crate::panel::Shell {
                 self.press.cancel();
                 eprintln!("screen         wi-fi");
             }
-            Act::Boot => {
+            // The boot menu arms and boots on threads of its own, so a test never
+            // opens it.
+            Act::Boot if self.effects.allow("boot menu") => {
                 // The menu owns its own state, including the read it
                 // starts here.
                 //
@@ -997,20 +1007,27 @@ impl crate::panel::Shell {
                 self.screen.set_screen(Screen::Boot);
                 eprintln!("screen         boot menu");
             }
+            Act::Boot => {}
             Act::Reboot => {
                 eprintln!("action         reboot");
-                flipper_ui::system::reboot();
+                if self.effects.allow("reboot") {
+                    flipper_ui::system::reboot();
+                }
             }
             Act::Shutdown => {
                 eprintln!("action         shutdown");
-                flipper_ui::system::shutdown();
+                if self.effects.allow("shutdown") {
+                    flipper_ui::system::shutdown();
+                }
             }
             // Nothing to draw while this happens: the handover stops
             // us, so the last frame on the panel is this menu until
             // cog takes over.
             Act::Flipctl2 => {
                 eprintln!("action         flipctl2");
-                flipper_ui::old_flipctl_loader::start();
+                if self.effects.allow("flipctl2") {
+                    flipper_ui::old_flipctl_loader::start();
+                }
             }
             // Say so rather than doing nothing: a row that swallows
             // the key looks like a bug.
@@ -1030,7 +1047,9 @@ impl crate::panel::Shell {
             // Changed in place by the key itself, with no flash to wait out.
             Act::Airplane | Act::DebugMode | Act::Led(_) | Act::Anim(_) => {}
             Act::AnimReset => {
-                flipper_ui::net_leds::reset();
+                if self.effects.allow("led animation defaults") {
+                    flipper_ui::net_leds::reset();
+                }
                 eprintln!("action         led animation defaults");
                 apply_menu(&self.screen, self.nav.stack.last().unwrap().0, &self.net_now);
             }
@@ -1064,7 +1083,7 @@ impl crate::panel::Shell {
             // over.
             #[cfg(feature = "wayland")]
             if self.net_now.portal && !was {
-                self.app_list.apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
+                self.app_list.apps = flipper_ui::bundle::discover_all(&self.app_roots);
                 self.app_list.dirty = true;
                 let browser = self
                     .app_list
@@ -1134,5 +1153,175 @@ impl crate::panel::Shell {
             Screen::Switcher => {}
             _ => self.home.hdmi_live = None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    /// Every menu, walked from the main one.
+    fn all_menus() -> Vec<&'static Menu> {
+        let mut out = vec![&MAIN];
+        let mut at = 0;
+        while at < out.len() {
+            for row in out[at].rows {
+                if let Act::Sub(next) = row.act {
+                    if !out.iter().any(|m| std::ptr::eq(*m, next)) {
+                        out.push(next);
+                    }
+                }
+            }
+            at += 1;
+        }
+        out
+    }
+
+    fn all_rows() -> impl Iterator<Item = &'static Row> {
+        all_menus().into_iter().flat_map(|m| m.rows.iter())
+    }
+
+    /// list.slint's icon table: index to file.
+    fn icon_table() -> std::collections::HashMap<i32, PathBuf> {
+        let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../flipper-ui/ui");
+        let src = std::fs::read_to_string(ui.join("list.slint")).expect("list.slint");
+        src.lines()
+            .filter_map(|line| {
+                let (_, rest) = line.split_once("i == ")?;
+                let (n, rest) = rest.split_once(' ')?;
+                let (_, rest) = rest.split_once("@image-url(\"")?;
+                let (file, _) = rest.split_once('"')?;
+                Some((n.parse().ok()?, ui.join(file)))
+            })
+            .collect()
+    }
+
+    fn png_size(path: &Path) -> (u32, u32) {
+        let b = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let be = |at: usize| u32::from_be_bytes(b[at..at + 4].try_into().unwrap());
+        (be(16), be(20))
+    }
+
+    /// Title Case, as the menus write it: every word capitalised but the short ones
+    /// inside a label.
+    fn title_case(label: &str) -> bool {
+        const SMALL: [&str; 9] = ["a", "an", "and", "the", "of", "to", "in", "on", "for"];
+        label.split(' ').enumerate().all(|(i, word)| match word.chars().next() {
+            Some(c) if c.is_ascii_lowercase() => i > 0 && SMALL.contains(&word),
+            _ => true,
+        })
+    }
+
+    #[test]
+    fn every_icon_is_in_the_table_and_its_frames_are_its_strip() {
+        let table = icon_table();
+        assert!(table.len() > 10, "list.slint's icon table did not parse");
+        for row in all_rows().filter(|r| r.icon != 0) {
+            let file = table
+                .get(&row.icon)
+                .unwrap_or_else(|| panic!("{}: icon {} is not in list.slint", row.label, row.icon));
+            let (w, h) = png_size(file);
+            assert_eq!(h % w, 0, "{} is not a strip of square frames", file.display());
+            let strip = (h / w) as i32;
+            assert!(
+                row.frames == 1 || row.frames == strip,
+                "{}: {} frames, the strip has {strip}",
+                row.label,
+                row.frames
+            );
+        }
+    }
+
+    #[test]
+    fn labels_are_printable_ascii_in_title_case() {
+        let titles = all_menus().into_iter().map(|m| m.title);
+        let details = [
+            Detail::System,
+            Detail::Ethernet,
+            Detail::Routing,
+            Detail::Disk,
+            Detail::Battery,
+            Detail::Modem,
+            Detail::Update,
+            Detail::Profile,
+            Detail::Revisions,
+        ]
+        .map(Detail::title);
+        for label in all_rows().map(|r| r.label).chain(titles).chain(details) {
+            assert!(label.bytes().all(|b| (32..127).contains(&b)), "{label:?} is not ASCII");
+            assert!(title_case(label), "{label:?} is not Title Case");
+        }
+    }
+
+    #[test]
+    fn a_row_is_named_as_the_screen_it_opens() {
+        for row in all_rows() {
+            match row.act {
+                Act::Sub(menu) => assert_eq!(row.label, menu.title),
+                Act::Detail(detail) => assert_eq!(row.label, detail.title()),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn trails_walk_down_from_the_main_menu() {
+        assert_eq!(menu_trail(&MAIN), "");
+        assert_eq!(menu_trail(&NETWORK), "> Network");
+        assert_eq!(menu_trail(&LEDS), "> Settings > Haptics & LEDs > LED Brightness");
+        for menu in all_menus().into_iter().skip(1) {
+            let trail = menu_trail(menu);
+            assert!(trail.starts_with("> ") && trail.ends_with(menu.title), "{trail}");
+        }
+        let stack = [(&MAIN, 0, 0), (&SETTINGS, 5, 0), (&SYSTEM, 0, 0)];
+        assert_eq!(crumb(&stack, "Disk Info"), "> Settings > System > Disk Info");
+    }
+
+    #[test]
+    fn chevrons_follow_the_brackets() {
+        assert_eq!(chevrons_of("< ON >"), (1, "ON".into()));
+        assert_eq!(chevrons_of("< OFF >"), (1, "OFF".into()));
+        assert_eq!(chevrons_of("< 50% >"), (2, "50%".into()));
+        assert_eq!(chevrons_of("<>"), (0, "<>".into()));
+        assert_eq!(chevrons_of("< >"), (0, "< >".into()));
+        assert_eq!(chevrons_of("Connected"), (0, "Connected".into()));
+    }
+
+    #[test]
+    fn only_an_animation_timing_offers_play() {
+        let fade_in = LEDS.rows.iter().find(|r| matches!(r.act, Act::Anim(_))).unwrap();
+        let link = LEDS.rows.iter().find(|r| matches!(r.act, Act::Led(_))).unwrap();
+        assert_eq!(menu_labels(Some(fade_in))[4], "Play");
+        assert_eq!(menu_labels(Some(link)), SOFT_LABELS);
+        assert_eq!(menu_labels(None), SOFT_LABELS);
+    }
+
+    #[test]
+    fn card_menus_are_found_by_their_titles() {
+        for menu in [&NETWORK, &SETTINGS] {
+            assert!(is_card_menu(menu));
+            assert!(std::ptr::eq(card_menu(menu.title).unwrap(), menu));
+        }
+        assert!(!is_card_menu(&POWER));
+        assert!(card_menu(POWER.title).is_none());
+    }
+
+    #[test]
+    fn radio_rows_read_the_radio_state() {
+        let net = |airplane, wifi_enabled, wifi_connected, ssid: &str| flipper_ui::net::Net {
+            airplane,
+            wifi_enabled,
+            wifi_connected,
+            ssid: ssid.into(),
+            ..Default::default()
+        };
+        assert_eq!(row_status(&Stat::None, &net(false, true, true, "x")), "");
+        assert_eq!(row_status(&Stat::Airplane, &net(true, false, false, "")), "< ON >");
+        assert_eq!(row_status(&Stat::Airplane, &net(false, true, false, "")), "< OFF >");
+        assert_eq!(row_status(&Stat::Wifi, &net(false, false, false, "")), "OFF");
+        assert_eq!(row_status(&Stat::Wifi, &net(false, true, false, "")), "Not connected");
+        assert_eq!(row_status(&Stat::Wifi, &net(false, true, true, "")), "Connected");
+        assert_eq!(row_status(&Stat::Wifi, &net(false, true, true, "Home")), "Home");
     }
 }

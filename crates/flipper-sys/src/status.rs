@@ -66,6 +66,8 @@ pub struct StatusSource {
     current: Status,
     /// Whether `poll` has handed a reading over yet: the first is always handed over.
     reported: bool,
+    /// Whether it reads at all, or only ever hands over `current`, as in a test.
+    live: bool,
 }
 
 /// Set when this process serves the status, which is flipctl once its socket is
@@ -103,12 +105,27 @@ impl StatusSource {
             last: Instant::now() - interval,
             current: take(),
             reported: false,
+            live: true,
+        }
+    }
+
+    /// A source that never reads: `status` once, then nothing.
+    pub fn fixed(status: Status) -> Self {
+        Self {
+            interval: Duration::MAX,
+            last: Instant::now(),
+            current: status,
+            reported: false,
+            live: false,
         }
     }
 
     /// Returns `Some` only when something changed, so a caller can avoid marking
     /// the screen dirty for an unchanged battery reading.
     pub fn poll(&mut self) -> Option<Status> {
+        if !self.live {
+            return (!std::mem::replace(&mut self.reported, true)).then_some(self.current);
+        }
         if self.last.elapsed() < self.interval {
             return None;
         }
@@ -654,6 +671,14 @@ fn dummies() -> std::collections::HashSet<String> {
 #[cfg(test)]
 mod served_tests {
     use super::*;
+
+    #[test]
+    fn a_fixed_source_hands_its_reading_over_once() {
+        let mut source = StatusSource::fixed(sample());
+        assert_eq!(source.poll(), Some(sample()));
+        assert_eq!(source.poll(), None);
+        assert_eq!(source.current(), sample());
+    }
 
     fn sample() -> Status {
         Status {

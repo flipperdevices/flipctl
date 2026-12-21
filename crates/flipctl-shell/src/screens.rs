@@ -318,7 +318,7 @@ impl crate::panel::Shell {
     /// time. Leaving it there costs that memory until something boots or arms again.
     pub(crate) fn close_boot(&mut self) {
         if let Some(menu) = self.boot_screen.menu.take() {
-            if menu.holds_an_arm() {
+            if menu.holds_an_arm() && self.effects.allow("boot disarm") {
                 flipper_ui::boot::disarm();
                 // The same sink as everything else the boot menu says, which is
                 // /dev/kmsg: the initramfs menu has no journal, and a story told

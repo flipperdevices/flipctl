@@ -412,6 +412,11 @@ pub struct Watch {
 }
 
 impl Watch {
+    /// A watch that hears nothing.
+    pub fn inert() -> Self {
+        Self { dirty: Arc::new(AtomicBool::new(false)), stopper: None, thread: None }
+    }
+
     pub fn spawn() -> Self {
         let dirty = Arc::new(AtomicBool::new(false));
         let none = |dirty| Self { dirty, stopper: None, thread: None };
@@ -469,6 +474,11 @@ impl Drop for Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_inert_watch_hears_nothing() {
+        assert!(!Watch::inert().take_dirty());
+    }
 
     /// Where a test port lives, built fresh for each test.
     fn scratch(name: &str) -> PathBuf {

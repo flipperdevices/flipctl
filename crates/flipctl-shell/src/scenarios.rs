@@ -1,0 +1,296 @@
+//! The shell driven a turn at a time, as the loop drives it, with keys handed in and
+//! nothing reaching the machine: what a press does to the screens, and what it asks
+//! the machine for.
+
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use flipper_ui::ui::Screen;
+use flipper_ui::{FlipperKey, KeyEvent};
+
+use crate::menu;
+use crate::panel::Shell;
+use crate::turn::{End, Loop};
+
+/// Debug Mode is held for the whole process, and it changes which rows the menus
+/// have, so one scenario runs at a time.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// Turns to wait for something before giving up on it.
+const PATIENCE: usize = 50;
+
+/// The longest the loop waits between turns with nothing to do.
+const PACE: Duration = Duration::from_millis(8);
+
+struct Run {
+    shell: Shell,
+    lp: Loop,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Run {
+    fn new() -> Self {
+        Self::with_roots(Vec::new())
+    }
+
+    fn with_roots(roots: Vec<std::path::PathBuf>) -> Self {
+        let alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        flipper_ui::settings::hold_debug_mode(false);
+        let mut run = Self { shell: Shell::for_test(roots), lp: Loop::for_test(), _alone: alone };
+        run.turn();
+        run
+    }
+
+    fn turn(&mut self) {
+        let end = self.shell.turn(&mut self.lp).expect("a turn");
+        assert_ne!(end, End::Done);
+    }
+
+    /// Down and up, then turns until the press has flashed and done what it does.
+    fn press(&mut self, key: FlipperKey) {
+        self.lp.pending_input.push(KeyEvent { key, down: true });
+        self.lp.pending_input.push(KeyEvent { key, down: false });
+        self.turn();
+        self.settle();
+    }
+
+    /// Turns until no press is showing, paced as the loop paces them: a flash that
+    /// draws nothing acts at its deadline rather than on a frame.
+    fn settle(&mut self) {
+        for _ in 0..PATIENCE {
+            if !self.shell.press.showing() {
+                return;
+            }
+            std::thread::sleep(PACE);
+            self.turn();
+        }
+        panic!("a press was still flashing after {PATIENCE} turns");
+    }
+
+    /// Turns until `done` holds, sleeping a little between them for the threads a
+    /// press started.
+    fn until(&mut self, what: &str, done: impl Fn(&Shell) -> bool) {
+        for _ in 0..PATIENCE {
+            if done(&self.shell) {
+                return;
+            }
+            std::thread::sleep(PACE);
+            self.turn();
+        }
+        panic!("{what} never happened");
+    }
+
+    fn screen(&self) -> Screen {
+        self.shell.screen.get_screen()
+    }
+
+    fn depth(&self) -> usize {
+        self.shell.nav.stack.len()
+    }
+
+    /// The label of the selected row in the open menu.
+    fn selected(&self) -> &'static str {
+        let rows = menu::rows(self.shell.nav.stack.last().unwrap().0);
+        menu::label(rows[self.shell.nav.selected as usize])
+    }
+
+    /// Down until the row called `label` is selected.
+    fn select(&mut self, label: &str) {
+        let count = menu::rows(self.shell.nav.stack.last().unwrap().0).len();
+        for _ in 0..count {
+            if self.selected() == label {
+                return;
+            }
+            self.press(FlipperKey::Down);
+        }
+        panic!("no row {label:?} in this menu");
+    }
+
+    /// From the home screen, Ok into the menu and down the rows called `path`.
+    fn open(&mut self, path: &[&str]) {
+        self.press(FlipperKey::Ok);
+        assert_eq!(self.screen(), Screen::Menu);
+        for label in path {
+            self.select(label);
+            self.press(FlipperKey::Ok);
+        }
+    }
+
+    /// Down the app list until the app called `name` is selected.
+    #[cfg(feature = "wayland")]
+    fn select_app(&mut self, name: &str) {
+        for _ in 0..PATIENCE {
+            let rows = crate::apps::app_rows(&self.shell.app_list.apps, &self.shell.app_list.path);
+            let at = rows.get(self.shell.app_list.selected as usize);
+            if matches!(at, Some(crate::apps::AppRow::App(i)) if self.shell.app_list.apps[*i].name == name)
+            {
+                return;
+            }
+            self.press(FlipperKey::Down);
+        }
+        panic!("no app {name:?} in the list");
+    }
+
+    fn done(&self) -> &[String] {
+        self.shell.effects.done()
+    }
+}
+
+#[test]
+fn the_shell_starts_on_the_home_screen_and_ok_opens_the_menu() {
+    let mut run = Run::new();
+    assert_eq!(run.screen(), Screen::Idle);
+    run.press(FlipperKey::Ok);
+    assert_eq!(run.screen(), Screen::Menu);
+    assert_eq!(run.depth(), 1);
+}
+
+#[test]
+fn a_press_acts_only_once_its_flash_has_been_drawn() {
+    let mut run = Run::new();
+    run.open(&[]);
+    run.select("Network");
+    run.lp.pending_input.push(KeyEvent { key: FlipperKey::Ok, down: true });
+    run.turn();
+    assert!(run.shell.press.showing(), "the press is flashing");
+    assert_eq!(run.depth(), 1, "and has not acted yet");
+    run.settle();
+    assert_eq!(run.depth(), 2);
+    assert_eq!(run.shell.nav.stack.last().unwrap().0.title, "Network");
+}
+
+#[test]
+fn back_goes_up_one_level() {
+    let mut run = Run::new();
+    run.open(&["Settings", "System"]);
+    assert_eq!(run.depth(), 3);
+    run.press(FlipperKey::Back);
+    assert_eq!(run.depth(), 2);
+    assert_eq!(run.screen(), Screen::Menu);
+    run.press(FlipperKey::Back);
+    assert_eq!(run.depth(), 1);
+}
+
+#[test]
+fn esc_goes_home_from_any_depth() {
+    let mut run = Run::new();
+    run.open(&["Settings", "System"]);
+    run.press(FlipperKey::Escape);
+    assert_eq!(run.screen(), Screen::Idle);
+    assert_eq!(run.depth(), 1);
+}
+
+#[test]
+fn reboot_appears_in_debug_mode_and_is_asked_for_not_done() {
+    let mut run = Run::new();
+    run.open(&["Settings", "System"]);
+    assert!(!menu::rows(run.shell.nav.stack.last().unwrap().0)
+        .iter()
+        .any(|r| menu::label(r) == "Reboot"));
+    run.select("Debug Mode");
+    run.press(FlipperKey::Ok);
+    assert!(flipper_ui::settings::debug_mode(), "the row flipped the mode");
+    run.select("Reboot");
+    run.press(FlipperKey::Ok);
+    assert_eq!(run.done(), ["save debug mode true", "reboot"]);
+}
+
+#[test]
+fn airplane_mode_flips_in_place_without_a_flash() {
+    let mut run = Run::new();
+    run.open(&["Network"]);
+    run.select("Airplane Mode");
+    let before = run.shell.net_now.airplane;
+    run.lp.pending_input.push(KeyEvent { key: FlipperKey::Ok, down: true });
+    run.turn();
+    assert!(!run.shell.press.showing(), "a toggle does not flash");
+    assert_ne!(run.shell.net_now.airplane, before);
+    assert_eq!(run.depth(), 2, "and stays on its menu");
+}
+
+#[test]
+fn the_deck_takes_every_press_while_it_is_open() {
+    let mut run = Run::new();
+    run.open(&["Network"]);
+    let selected = run.shell.nav.selected;
+    run.press(FlipperKey::AppSwitch);
+    assert!(run.shell.deck.switcher.is_some(), "Tab opened the deck");
+    run.press(FlipperKey::Down);
+    assert_eq!(run.shell.nav.selected, selected, "the menu under it did not move");
+    run.press(FlipperKey::Back);
+    run.until("the deck closing", |s| s.deck.switcher.is_none());
+    assert_eq!(run.screen(), Screen::Menu);
+    assert_eq!(run.depth(), 2);
+}
+
+#[cfg(feature = "wayland")]
+#[test]
+fn an_apps_list_with_nothing_in_it_opens_and_closes() {
+    let mut run = Run::new();
+    run.open(&["Apps"]);
+    assert_eq!(run.screen(), Screen::Apps);
+    run.press(FlipperKey::Back);
+    assert_eq!(run.screen(), Screen::Menu);
+    assert!(run.done().is_empty());
+}
+
+/// A folder of apps for one scenario, gone when it is dropped.
+#[cfg(feature = "wayland")]
+struct Apps(std::path::PathBuf);
+
+#[cfg(feature = "wayland")]
+impl Apps {
+    /// `files` as `(name, text)`.
+    fn new(scenario: &str, files: &[(&str, &str)]) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("flipctl-shell-{scenario}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("an app folder");
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).expect("an app");
+        }
+        Self(dir)
+    }
+}
+
+#[cfg(feature = "wayland")]
+impl Drop for Apps {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(feature = "wayland")]
+const CLOCK: (&str, &str) =
+    ("clock.fap.sh", "#!/bin/sh\n# /// flipctl\n# name = \"Clock\"\n# ///\nsleep 1\n");
+
+#[cfg(feature = "wayland")]
+#[test]
+fn an_app_whose_runtime_is_missing_says_so_and_starts_nothing() {
+    let apps = Apps::new("refused", &[CLOCK]);
+    let mut run = Run::with_roots(vec![apps.0.clone()]);
+    run.open(&["Apps"]);
+    assert_eq!(run.shell.app_list.apps.len(), 1, "the clock was found");
+    run.press(FlipperKey::Ok);
+    let said = run.shell.modal.dialog.as_ref().expect("a dialog").lines.join(" ");
+    assert!(said.contains("needs the sh runtime"), "{said}");
+    assert!(run.done().is_empty());
+}
+
+#[cfg(feature = "wayland")]
+#[test]
+fn an_app_is_started_once_its_check_is_done() {
+    let shell = (
+        "shell.fap.sh",
+        "#!/bin/sh\n# /// flipctl\n# name = \"Shell\"\n# provides = \"sh\"\n# ///\n",
+    );
+    let apps = Apps::new("started", &[CLOCK, shell]);
+    let mut run = Run::with_roots(vec![apps.0.clone()]);
+    run.open(&["Apps"]);
+    let names: Vec<_> = run.shell.app_list.apps.iter().map(|a| a.name.as_str()).collect();
+    assert!(names.contains(&"Clock"), "{names:?}");
+    run.select_app("Clock");
+    run.press(FlipperKey::Ok);
+    run.until("the start", |s| !s.effects.done().is_empty());
+    assert_eq!(run.done(), ["start Clock"]);
+}

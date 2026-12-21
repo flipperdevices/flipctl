@@ -909,3 +909,18 @@ impl crate::panel::Shell {
         Turn::Carry
     }
 }
+
+#[cfg(all(test, feature = "device", feature = "slint", feature = "wayland"))]
+mod tests {
+    use super::take_args;
+
+    #[test]
+    fn saved_arguments_go_to_their_own_app_once() {
+        let mut saved = Some(("Browser".to_string(), vec!["https://example.org".to_string()]));
+        assert!(take_args(&mut saved, "Doom").is_empty());
+        assert!(saved.is_some(), "another app's start took them");
+        assert_eq!(take_args(&mut saved, "Browser"), ["https://example.org"]);
+        assert!(saved.is_none());
+        assert!(take_args(&mut saved, "Browser").is_empty());
+    }
+}

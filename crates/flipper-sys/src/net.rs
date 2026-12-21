@@ -220,9 +220,21 @@ pub struct NetSource {
     /// Set whenever the poller or a write changes the state, so the loop knows to
     /// repaint without diffing.
     dirty: Arc<AtomicBool>,
+    /// Whether a write reaches the radios, or only the state, as in a test.
+    live: bool,
 }
 
 impl NetSource {
+    /// A source that watches nothing and whose writes change only its own state.
+    pub fn inert(net: Net) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(net)),
+            dirty: Arc::new(AtomicBool::new(false)),
+            poke: std::sync::mpsc::channel().0,
+            live: false,
+        }
+    }
+
     pub fn spawn() -> Self {
         let state = Arc::new(Mutex::new(Net::default()));
         let dirty = Arc::new(AtomicBool::new(false));
@@ -333,7 +345,7 @@ impl NetSource {
                 }
             })
             .expect("spawn net watcher");
-        Self { state, dirty, poke }
+        Self { state, dirty, poke, live: true }
     }
 
     pub fn get(&self) -> Net {
@@ -367,7 +379,14 @@ impl NetSource {
             }
         }
         self.dirty.store(true, Ordering::Relaxed);
-        crate::system::spawn_detached(&["nmcli", "radio", "wifi", if on { "on" } else { "off" }]);
+        if self.live {
+            crate::system::spawn_detached(&[
+                "nmcli",
+                "radio",
+                "wifi",
+                if on { "on" } else { "off" },
+            ]);
+        }
         let _ = self.poke.send(Wake::Ours);
     }
 
@@ -387,7 +406,14 @@ impl NetSource {
             }
         }
         self.dirty.store(true, Ordering::Relaxed);
-        crate::system::spawn_detached(&["nmcli", "radio", "all", if on { "off" } else { "on" }]);
+        if self.live {
+            crate::system::spawn_detached(&[
+                "nmcli",
+                "radio",
+                "all",
+                if on { "off" } else { "on" },
+            ]);
+        }
         // The row is showing what we asked for, not what happened: have the watcher
         // look again once the radio has had time to refuse.
         let _ = self.poke.send(Wake::Ours);
@@ -397,6 +423,18 @@ impl NetSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_inert_source_changes_only_its_own_state() {
+        let net = NetSource::inert(Net { wifi_enabled: true, ..Net::default() });
+        assert!(!net.take_dirty());
+        net.set_airplane(true);
+        assert!(net.take_dirty());
+        let now = net.get();
+        assert!(now.airplane && !now.wifi_enabled);
+        net.set_wifi_enabled(true);
+        assert!(!net.get().airplane);
+    }
 
     /// What nmcli 1.52 prints, read on the device, and a portal as the fake one
     /// made it say.

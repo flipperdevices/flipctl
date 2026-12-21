@@ -33,8 +33,13 @@ pub fn debug_mode() -> bool {
 /// Turn debug mode on or off and save it. A failed save keeps the new value for
 /// this session and says so on stderr.
 pub fn set_debug_mode(on: bool) {
-    debug_flag().store(on, Ordering::Relaxed);
+    hold_debug_mode(on);
     set(DEBUG_MODE, if on { "true" } else { "false" });
+}
+
+/// Turn debug mode on or off for this process only, saving nothing.
+pub fn hold_debug_mode(on: bool) {
+    debug_flag().store(on, Ordering::Relaxed);
 }
 
 /// The saved value for `key`, if any.

@@ -13,6 +13,8 @@ mod hosted;
 mod menu;
 mod panel;
 mod png;
+#[cfg(all(test, feature = "device", feature = "slint"))]
+mod scenarios;
 #[cfg(feature = "slint")]
 mod screens;
 #[cfg(feature = "slint")]
