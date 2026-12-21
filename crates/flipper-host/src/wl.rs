@@ -1190,7 +1190,7 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
 /// `FLIPCTL_AUDIO_SINK` overrides it, for a machine whose speaker is something else.
 fn speaker() -> String {
     std::env::var("FLIPCTL_AUDIO_SINK")
-        .unwrap_or_else(|_| "alsa_output.platform-sound.stereo-fallback".into())
+        .unwrap_or_else(|_| "alsa_output.platform-sound.HiFi__Speaker__sink".into())
 }
 
 /// Let one app reach the sound server, playing on the panel's speaker.
