@@ -14,8 +14,7 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Mutex, Once, OnceLock};
-use std::thread;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub use flipper_data::net_leds::*;
@@ -578,15 +577,9 @@ fn pending(socket: &Socket) -> bool {
     unsafe { libc::poll(&mut fd, 1, 0) > 0 }
 }
 
-/// Take the LEDs and drive them for the life of the process. Once.
-pub fn start() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let _ = thread::Builder::new().name("net-leds".into()).spawn(run);
-    });
-}
-
-fn run() {
+/// Take the LEDs and drive them for the life of the process. Returns only when
+/// there are none, so it belongs on a thread of its own, started once.
+pub fn run() {
     let mut lights: Vec<Light> = TABLE
         .iter()
         .filter_map(|&(name, source, colour)| Light::open(name, source, colour))

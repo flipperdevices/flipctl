@@ -779,9 +779,9 @@ pub fn panel(options: Options) -> std::io::Result<()> {
     // On a thread: the saved settings are in the metadata partition, which takes
     // sudo and a fifth of a second to read, and at boot waits for udev.
     if !headless && !wayland {
-        flipper_sys::job::detach("leds-restore", || {
+        flipper_sys::job::detach("net-leds", || {
             flipper_sys::leds::restore();
-            flipper_sys::net_leds::start();
+            flipper_sys::net_leds::run();
         });
     }
 

@@ -189,7 +189,7 @@ fn writer() -> &'static Writer {
         }
     });
     if fresh {
-        thread::spawn(move || flush(w));
+        crate::job::detach("leds-write", move || flush(w));
     }
     w
 }
