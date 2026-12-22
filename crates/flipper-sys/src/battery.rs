@@ -8,13 +8,14 @@
 //!
 //! The gauge announces a change in capacity, flags or charging state, found on its
 //! own poll or half a second after the charger reports one. Between those the
-//! numbers stand still. The one read of the gauge is at startup, through its
-//! `uevent` file, which costs what one announcement does.
+//! numbers stand still. The gauge is read through its `uevent` file, which costs
+//! what one announcement does, at startup and after the socket overran unread.
+//! No thread listens: each reader takes the announcements waiting.
 
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::thread;
 
 use crate::netlink::Socket;
 
@@ -27,17 +28,51 @@ const SUPPLIES: &str = "/sys/class/power_supply";
 /// A snapshot, by the property's sysfs name: `capacity`, `status`, `temp`, ...
 pub type Props = HashMap<String, String>;
 
-fn cell() -> &'static Mutex<Option<Arc<Props>>> {
-    static LATEST: OnceLock<Mutex<Option<Arc<Props>>>> = OnceLock::new();
-    LATEST.get_or_init(|| Mutex::new(None))
+/// The announcements not yet read, and the snapshot they last left.
+struct Gauge {
+    socket: Option<Socket>,
+    props: Option<Arc<Props>>,
 }
 
-/// The pack's last snapshot, or None with no gauge. The first call starts the
-/// listener and reads the gauge once.
+impl Gauge {
+    fn open() -> Self {
+        // Subscribed before the gauge is read, so an announcement in between is not lost.
+        let socket = Socket::subscribe(KOBJECT_UEVENT, UEVENT_KERNEL)
+            .inspect_err(|e| eprintln!("battery        no uevents, not following: {e}"))
+            .ok();
+        Self { socket, props: read_pack().map(Arc::new) }
+    }
+
+    /// Read what was announced since the last call, without waiting.
+    fn catch_up(&mut self) {
+        let Some(socket) = &self.socket else { return };
+        let mut buf = [0u8; 8192];
+        loop {
+            match socket.recv_now(&mut buf) {
+                Ok(got) => match pack_event(&buf[..got]) {
+                    Some(Event::Changed(props)) => self.props = Some(Arc::new(props)),
+                    Some(Event::Removed) => self.props = None,
+                    None => {}
+                },
+                // The socket overran while nobody read it, perhaps over the pack's
+                // last word: read the gauge again, as at the start.
+                Err(e) if e.raw_os_error() == Some(libc::ENOBUFS) => {
+                    self.props = read_pack().map(Arc::new);
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return,
+            }
+        }
+    }
+}
+
+/// The pack's last snapshot, or None with no gauge. The first call subscribes and
+/// reads the gauge once; each after reads the announcements waiting.
 pub fn latest() -> Option<Arc<Props>> {
-    static STARTED: OnceLock<()> = OnceLock::new();
-    STARTED.get_or_init(start);
-    cell().lock().ok()?.clone()
+    static GAUGE: OnceLock<Mutex<Gauge>> = OnceLock::new();
+    let mut gauge = GAUGE.get_or_init(|| Mutex::new(Gauge::open())).lock().ok()?;
+    gauge.catch_up();
+    gauge.props.clone()
 }
 
 /// One property of the last snapshot.
@@ -48,46 +83,6 @@ pub fn prop(name: &str) -> Option<String> {
 /// One property, as a number.
 pub fn num(name: &str) -> Option<i64> {
     prop(name)?.parse().ok()
-}
-
-fn store(props: Option<Props>) {
-    if let Ok(mut held) = cell().lock() {
-        *held = props.map(Arc::new);
-    }
-}
-
-fn start() {
-    // Subscribed before the gauge is read, so an announcement in between is not lost.
-    let socket = Socket::subscribe(KOBJECT_UEVENT, UEVENT_KERNEL);
-    store(read_pack());
-    let socket = match socket {
-        Ok(socket) => socket,
-        Err(e) => {
-            eprintln!("battery        no uevents, not following: {e}");
-            return;
-        }
-    };
-    let spawned = thread::Builder::new().name("watch-battery".into()).spawn(move || {
-        let mut buf = vec![0u8; 8192];
-        loop {
-            let got = match socket.recv(&mut buf) {
-                Ok(got) => got,
-                // A burst overran the socket: what was dropped is older than what
-                // comes next, so carry on.
-                Err(e) if e.raw_os_error() == Some(libc::ENOBUFS) => continue,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => return,
-            };
-            match pack_event(&buf[..got]) {
-                Some(Event::Changed(props)) => store(Some(props)),
-                Some(Event::Removed) => store(None),
-                None => {}
-            }
-        }
-    });
-    if let Err(e) = spawned {
-        eprintln!("battery        no thread, not following: {e}");
-    }
 }
 
 /// The gauge's directory: the one supply whose type is Battery. Its driver has been
