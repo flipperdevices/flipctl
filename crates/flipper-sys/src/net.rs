@@ -23,7 +23,8 @@ use std::process::{Command, Stdio};
 
 use crate::cmd::output;
 use crate::source::{Flag, Source};
-use std::os::fd::RawFd;
+use crate::wake::{wait, Bell};
+use std::os::fd::{AsRawFd, RawFd};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -162,46 +163,64 @@ fn connectivity_uri(config: &str) -> Option<String> {
 }
 
 /// Polls nmcli on its own thread so the render loop never waits on a subprocess.
-/// Why the watcher woke: NetworkManager said something, or we changed something and
-/// want to see whether it took.
-enum Wake {
-    Told,
-    Ours,
-    /// The monitor's output ended, which is what NetworkManager restarting looks like.
-    Ended,
-}
-
 pub struct NetSource {
     state: Arc<Mutex<Net>>,
     /// How a write asks the watcher to look again. A radio the hardware refuses
     /// produces no event at all, so the optimistic flip has to be checked by us.
-    poke: std::sync::mpsc::Sender<Wake>,
+    /// None when nothing watches, as in a test.
+    poke: Option<Arc<Bell>>,
     /// Set whenever the poller or a write changes the state, so the loop knows to
     /// repaint without diffing.
     dirty: Arc<Flag>,
-    /// Whether a write reaches the radios, or only the state, as in a test.
-    live: bool,
+}
+
+/// What the watcher found on waking: the monitor said something, it ended, which
+/// is what NetworkManager restarting looks like, or a write of ours wants checking.
+#[derive(Default)]
+struct Woke {
+    told: bool,
+    ended: bool,
+    ours: bool,
+}
+
+/// Read what the monitor and the writes left, without waiting. The lines are only
+/// a signal, so they are dropped.
+fn woke(monitor: RawFd, poke: &Bell) -> Woke {
+    let mut found = Woke::default();
+    let mut buf = [0u8; 4096];
+    loop {
+        // SAFETY: a non-blocking pipe the caller holds, into a local buffer.
+        match unsafe { libc::read(monitor, buf.as_mut_ptr().cast(), buf.len()) } {
+            0 => found.ended = true,
+            n if n > 0 => {
+                found.told = true;
+                continue;
+            }
+            _ if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {
+                continue
+            }
+            _ => {}
+        }
+        break;
+    }
+    let mut rung = [0u8; 8];
+    // SAFETY: eight bytes into a local buffer from a non-blocking eventfd.
+    found.ours = unsafe { libc::read(poke.fd(), rung.as_mut_ptr().cast(), rung.len()) } > 0;
+    found
 }
 
 impl NetSource {
     /// A source that watches nothing and whose writes change only its own state.
     pub fn inert(net: Net) -> Self {
-        Self {
-            state: Arc::new(Mutex::new(net)),
-            dirty: Arc::new(Flag::new()),
-            poke: std::sync::mpsc::channel().0,
-            live: false,
-        }
+        Self { state: Arc::new(Mutex::new(net)), dirty: Arc::new(Flag::new()), poke: None }
     }
 
     pub fn spawn() -> Self {
         let state = Arc::new(Mutex::new(Net::default()));
         let dirty = Arc::new(Flag::new());
-        // One channel for the life of the watcher: the monitor's lines and our own
-        // writes both arrive on it, and it is what the watcher blocks on.
-        let (poke, wakes) = std::sync::mpsc::channel::<Wake>();
-        let told = poke.clone();
-        let (s, d) = (Arc::clone(&state), Arc::clone(&dirty));
+        // One wait for the life of the watcher, on the monitor's pipe and our writes.
+        let poke = Arc::new(Bell::new().expect("net watcher eventfd"));
+        let (s, d, bell) = (Arc::clone(&state), Arc::clone(&dirty), Arc::clone(&poke));
         thread::Builder::new()
             .name("net-watch".into())
             .spawn(move || {
@@ -251,50 +270,37 @@ impl NetSource {
                         }
                     };
                     if let Some(out) = monitor.stdout.take() {
-                        // The lines are read on a thread of their own and this one
-                        // waits: a burst then costs one read rather than one read per
-                        // line, and the read happens after the burst rather than in the
-                        // middle of it.
-                        let lines = told.clone();
-                        thread::Builder::new()
-                            .name("net-monitor".into())
-                            .spawn(move || {
-                                use std::io::{BufRead, BufReader};
-                                for line in BufReader::new(out).lines().map_while(Result::ok) {
-                                    let _ = line;
-                                    if lines.send(Wake::Told).is_err() {
-                                        return;
+                        let pipe = out.as_raw_fd();
+                        // SAFETY: a flag change on the pipe `out` holds open.
+                        unsafe {
+                            let flags = libc::fcntl(pipe, libc::F_GETFL);
+                            libc::fcntl(pipe, libc::F_SETFL, flags | libc::O_NONBLOCK);
+                        }
+                        let fds = [pipe, bell.fd()];
+                        loop {
+                            wait(&fds, None);
+                            let mut now = woke(pipe, &bell);
+                            if now.told {
+                                // NetworkManager talks in bursts: wait for quiet, so
+                                // a burst costs one read, after it. Its end is kept:
+                                // NetworkManager stopping is a burst of events and
+                                // then the pipe closing.
+                                while !now.ended {
+                                    wait(&fds, Some(SETTLE));
+                                    let next = woke(pipe, &bell);
+                                    if !next.told && !next.ours && !next.ended {
+                                        break;
                                     }
+                                    now.ended |= next.ended;
                                 }
-                                // The pipe closed. Said explicitly, because the channel
-                                // itself never closes: a write holds a sender for the
-                                // life of the source, so waiting for the receive to
-                                // fail would wait forever and nothing would ever be
-                                // read again.
-                                let _ = lines.send(Wake::Ended);
-                            })
-                            .ok();
-                        let mut ended = false;
-                        while let Ok(wake) = wakes.recv() {
-                            match wake {
-                                // NetworkManager talks in bursts: wait for quiet. The
-                                // burst is drained, but not the news that came with it:
-                                // NetworkManager stopping is a burst of events followed
-                                // by the pipe closing, and swallowing that last one left
-                                // the watcher blocked on a monitor that had gone.
-                                Wake::Told => {
-                                    while let Ok(next) = wakes.recv_timeout(SETTLE) {
-                                        ended |= matches!(next, Wake::Ended);
-                                    }
-                                }
+                            } else if now.ours && !now.ended {
                                 // Our own change: give the radio a moment to refuse it.
-                                Wake::Ours => thread::sleep(CONFIRM),
-                                Wake::Ended => ended = true,
+                                thread::sleep(CONFIRM);
                             }
                             // Read before leaving: the radios going with NetworkManager
                             // is itself the state, and the screen should say so.
                             publish(read_net());
-                            if ended {
+                            if now.ended {
                                 break;
                             }
                         }
@@ -305,7 +311,7 @@ impl NetSource {
                 }
             })
             .expect("spawn net watcher");
-        Self { state, dirty, poke, live: true }
+        Self { state, dirty, poke: Some(poke) }
     }
 
     pub fn get(&self) -> Net {
@@ -334,7 +340,7 @@ impl NetSource {
             }
         }
         self.dirty.raise();
-        if self.live {
+        if self.poke.is_some() {
             crate::system::spawn_detached(&[
                 "nmcli",
                 "radio",
@@ -342,7 +348,9 @@ impl NetSource {
                 if on { "on" } else { "off" },
             ]);
         }
-        let _ = self.poke.send(Wake::Ours);
+        if let Some(poke) = &self.poke {
+            poke.ring();
+        }
     }
 
     /// Turn airplane mode on or off.
@@ -361,7 +369,7 @@ impl NetSource {
             }
         }
         self.dirty.raise();
-        if self.live {
+        if self.poke.is_some() {
             crate::system::spawn_detached(&[
                 "nmcli",
                 "radio",
@@ -371,7 +379,9 @@ impl NetSource {
         }
         // The row is showing what we asked for, not what happened: have the watcher
         // look again once the radio has had time to refuse.
-        let _ = self.poke.send(Wake::Ours);
+        if let Some(poke) = &self.poke {
+            poke.ring();
+        }
     }
 }
 
