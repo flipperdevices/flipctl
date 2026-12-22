@@ -1121,7 +1121,8 @@ pub struct SdCard {
     pub au: String,
     /// What it has for speed beyond its classes: `cache, CQ 32`.
     pub perf: String,
-    /// Whether it takes discard, and full user area logical erase: `yes, FULE`.
+    /// Whether it takes discard, and full user area logical erase: `yes, FULE`,
+    /// `no`, or `-` when the SD Status is missing or unreadable.
     pub discard: String,
     /// Write-protected by its CSD, permanently or until power off.
     pub locked: bool,
@@ -1164,7 +1165,7 @@ fn sd_card() -> Option<SdCard> {
         spec: sd_spec(&attr("scr")),
         au: sd_au(&attr("ssr")),
         perf: sd_perf(&attr("ssr")),
-        discard: sd_discard(&attr("ssr")),
+        discard: sd_discard(&attr("ssr")).to_string(),
         locked: reg_bits(&attr("csd"), 13, 12) != 0,
         sduc: reg_bits(&attr("csd"), 127, 126) == 2,
         switch: SdSwitch::default(),
@@ -1325,13 +1326,51 @@ pub fn sd_perf(ssr: &str) -> String {
     }
 }
 
-/// DISCARD_SUPPORT (313) and FULE_SUPPORT (312) in the SD Status.
-pub fn sd_discard(ssr: &str) -> String {
-    let discard = if reg_bits(ssr, 313, 313) == 1 { "yes" } else { "no" };
-    if reg_bits(ssr, 312, 312) == 1 {
-        format!("{discard}, FULE")
-    } else {
-        discard.into()
+/// What the SD Status says about discard and full user area logical erase.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SdDiscard {
+    /// The SD Status register is missing or unreadable.
+    #[default]
+    Unknown,
+    /// A readable register without DISCARD_SUPPORT.
+    No,
+    /// DISCARD_SUPPORT without FULE_SUPPORT.
+    Yes,
+    /// DISCARD_SUPPORT and FULE_SUPPORT.
+    YesFule,
+    /// FULE_SUPPORT without DISCARD_SUPPORT.
+    NoFule,
+}
+
+impl SdDiscard {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "-",
+            Self::No => "no",
+            Self::Yes => "yes",
+            Self::YesFule => "yes, FULE",
+            Self::NoFule => "no, FULE",
+        }
+    }
+}
+
+impl std::fmt::Display for SdDiscard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// DISCARD_SUPPORT (313) and FULE_SUPPORT (312) in the SD Status. An absent or
+/// non-hex register is unknown, not a card without discard support.
+pub fn sd_discard(ssr: &str) -> SdDiscard {
+    if ssr.is_empty() || !ssr.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return SdDiscard::Unknown;
+    }
+    match (reg_bits(ssr, 313, 313) == 1, reg_bits(ssr, 312, 312) == 1) {
+        (true, true) => SdDiscard::YesFule,
+        (true, false) => SdDiscard::Yes,
+        (false, true) => SdDiscard::NoFule,
+        (false, false) => SdDiscard::No,
     }
 }
 
@@ -1879,11 +1918,11 @@ mod system_tests {
         let hex: String = ssr.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(sd_au(&hex), "4M");
         assert_eq!(sd_perf(&hex), "cache, CQ 32");
-        assert_eq!(sd_discard(&hex), "yes, FULE");
+        assert_eq!(sd_discard(&hex), SdDiscard::YesFule);
         let zero = "0".repeat(128);
         assert_eq!(sd_au(&zero), "-");
         assert_eq!(sd_perf(&zero), "-");
-        assert_eq!(sd_discard(&zero), "no");
+        assert_eq!(sd_discard(&zero), SdDiscard::No);
         ssr[14] = 0;
         let hex: String = ssr.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(sd_au(&hex), "16K");
@@ -1917,6 +1956,28 @@ mod system_tests {
         status[6] = 0x80;
         status[7] = 0x01;
         assert_eq!(sd_switch_of(&status).power, "0.72W");
+    }
+
+    #[test]
+    fn sd_discard_is_unknown_only_when_the_status_register_is_not_readable() {
+        let mut ssr = [0u8; 64];
+        ssr[24] = 0x02;
+        let yes: String = ssr.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(sd_discard(&yes), SdDiscard::Yes);
+        assert_eq!(sd_discard(&yes).to_string(), "yes");
+        ssr[24] = 0x03;
+        let both: String = ssr.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(sd_discard(&both), SdDiscard::YesFule);
+        ssr[24] = 0x01;
+        let no_fule: String = ssr.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(sd_discard(&no_fule), SdDiscard::NoFule);
+        ssr[24] = 0;
+        let no: String = ssr.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(sd_discard(&no), SdDiscard::No);
+        assert_eq!(sd_discard(&no).to_string(), "no");
+        assert_eq!(sd_discard(""), SdDiscard::Unknown);
+        assert_eq!(sd_discard("").to_string(), "-");
+        assert_eq!(sd_discard("not hex"), SdDiscard::Unknown);
     }
 
     #[test]
