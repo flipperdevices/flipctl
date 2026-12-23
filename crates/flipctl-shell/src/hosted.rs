@@ -570,9 +570,14 @@ impl crate::panel::Shell {
         bench: bool,
         keys: &[std::os::fd::RawFd],
     ) -> Turn {
-        if let Some(front) = self.hosting.wl_front.clone().filter(|_| {
-            self.usb.question.is_none() && !matches!(self.keyboard.purpose, KbFor::App { .. })
-        }) {
+        let shown =
+            self.usb.question.is_none() && !matches!(self.keyboard.purpose, KbFor::App { .. });
+        // A press answered by what flipctl put over the app is not waiting on the
+        // app's next frame, or the latency log counts the time spent typing.
+        if !shown {
+            self.hosting.key_sent = None;
+        }
+        if let Some(front) = self.hosting.wl_front.clone().filter(|_| shown) {
             let mut leave = asked_leave.map(|home| if home { Away::Home } else { Away::Back });
             let takes_back = self.hosting.wl_apps.iter().any(|a| a.name == front && a.takes_back);
             for event in pending_input.drain(..).chain(pending_remote.drain(..)) {
