@@ -2704,4 +2704,136 @@ mod tests {
         menu.typed(Some("Again"));
         assert!(menu.take_requests().is_empty(), "a rename nobody asked for");
     }
+
+    /// The icon follows the origin's base name, not the profile's own.
+    ///
+    /// A clone called "[My Games]" carries no hint of what it came from, so keying
+    /// off its own name would give every clone the fallback icon.
+    #[test]
+    fn the_icon_follows_the_origin() {
+        assert_eq!(icon_key("@Desktop__My-Games__", "@Desktop_968_stock"), "desktop");
+        assert_eq!(icon_key("@Basic", "@Basic_968_stock"), "basic");
+        assert_eq!(icon_key("@Desktop-Computer", "@Desktop-Computer_968_stock"), "desktop");
+        assert_eq!(icon_key("@TV-Media-Box", "@TV-Media-Box_968_stock"), "media");
+        assert_eq!(icon_key("@Router", "@Router_968_stock"), "router");
+        // What Basic was called before.
+        assert_eq!(icon_key("@Minimal", "@Minimal_968_stock"), "basic");
+        assert_eq!(icon_key("@No-Graphics", "@No-Graphics_968_stock"), "basic");
+        // No origin at all: fall back to the name.
+        assert_eq!(icon_key("@Router", ""), "router");
+        assert_eq!(icon_key("@Whatever", ""), "");
+    }
+
+    /// The two sentinels, then relative time in singular units.
+    #[test]
+    fn used_ago_reads_as_a_person_would_say_it() {
+        let at = |s: &str| {
+            std::time::UNIX_EPOCH
+                + std::time::Duration::from_secs(boot::parse_stamp(s).expect("parseable") as u64)
+        };
+        let now = at("2026-08-20 12:00:00");
+
+        assert_eq!(used_ago("never", now), "");
+        assert_eq!(used_ago("", now), "");
+        assert_eq!(used_ago("now", now), "Running");
+        assert_eq!(used_ago("2026-08-20 11:59:30", now), "Used just now");
+        assert_eq!(used_ago("2026-08-20 11:59:00", now), "Used 1 min ago");
+        assert_eq!(used_ago("2026-08-20 11:00:00", now), "Used 1 hour ago");
+        assert_eq!(used_ago("2026-08-20 09:00:00", now), "Used 3 hours ago");
+        assert_eq!(used_ago("2026-08-18 12:00:00", now), "Used 2 days ago");
+        assert_eq!(used_ago("2026-06-01 12:00:00", now), "Used 2 months ago");
+        // Not a timestamp: shown verbatim rather than turned into a wrong duration.
+        assert_eq!(used_ago("yesterday", now), "yesterday");
+    }
+
+    /// The Rename field is seeded with the label, obsolete build and all.
+    #[test]
+    fn rename_is_seeded_with_the_label() {
+        assert_eq!(profile_label("@TV-Media-Box__movie-night__"), "movie night");
+        assert_eq!(
+            profile_label("@Desktop__Desktop-clone__-obsolete-1230"),
+            "Desktop clone obsolete 1230"
+        );
+    }
+
+    /// A factory profile cannot be renamed or deleted, and the booted one cannot be
+    /// deleted at all.
+    ///
+    /// Offering an action the tool refuses is worse than not offering it: the user
+    /// presses it, waits, and gets an error that was predictable.
+    #[test]
+    fn the_actions_offered_depend_on_the_profile() {
+        let factory = boot::Profile {
+            name: "@Minimal".into(),
+            origin: "@Minimal_968_stock".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            edit_actions(&factory),
+            ["Clone", "Factory Reset", "Auto Start"],
+            "a factory profile's name ties it to its stock"
+        );
+
+        let user = boot::Profile {
+            name: "@Desktop__My-Games__".into(),
+            origin: "@Desktop_968_stock".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            edit_actions(&user),
+            ["Rename", "Clone", "Factory Reset", "Delete", "Auto Start"]
+        );
+
+        let booted = boot::Profile { booted: true, ..user.clone() };
+        assert!(
+            !edit_actions(&booted).contains(&"Delete"),
+            "delete-profile refuses the running profile"
+        );
+        assert!(
+            !edit_actions(&booted).contains(&"Rename"),
+            "rename-profile refuses the running profile"
+        );
+    }
+
+    /// Rename and Delete are only offered on a profile a user made, which is the one
+    /// the list shows in brackets.
+    ///
+    /// The names are the ones that were wrong on the device: an image whose name does
+    /// not match its origin base is still an image, not something to rename or delete.
+    #[test]
+    fn only_a_user_profile_may_be_renamed_or_deleted() {
+        let profile = |name: &str, origin: &str| boot::Profile {
+            name: name.into(),
+            origin: origin.into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            edit_actions(&profile("@Minimal", "@Minimal_968_stock")),
+            ["Clone", "Factory Reset", "Auto Start"]
+        );
+        // An image made outside this menu. No brackets in the list, so no Rename and
+        // no Delete either, even though its name differs from the base.
+        assert_eq!(
+            edit_actions(&profile("@Desktop_Computer", "@Desktop_968_stock")),
+            ["Clone", "Factory Reset", "Auto Start"]
+        );
+        assert_eq!(
+            edit_actions(&profile(
+                "@TV-Media-Box__TV-Media-Box-clone__",
+                "@TV-Media-Box_968_stock"
+            )),
+            ["Rename", "Clone", "Factory Reset", "Delete", "Auto Start"]
+        );
+    }
+
+    /// Auto Start is not offered for a card's profile, and everything else still is.
+    #[test]
+    fn a_cards_profile_cannot_be_marked() {
+        let mut p = boot::Profile { name: "@Minimal".into(), ..Default::default() };
+        assert!(edit_actions(&p).contains(&"Auto Start"));
+        p.medium = boot::Medium::Sd;
+        let actions = edit_actions(&p);
+        assert!(!actions.contains(&"Auto Start"), "got {actions:?}");
+        assert!(actions.contains(&"Clone"), "the rest are unaffected: {actions:?}");
+    }
 }

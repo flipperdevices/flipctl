@@ -502,3 +502,186 @@ pub fn label_of(name: &str) -> Option<&str> {
     let label = rest.strip_suffix("__")?;
     (!label.is_empty()).then_some(label)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A value not in the table reads as the default rather than as some other row,
+    /// and the last of several is the one the kernel takes.
+    #[test]
+    fn an_unknown_value_reads_as_the_default() {
+        assert_eq!(ram_of("root=x mem=3G"), RAM_ALL);
+        assert_eq!(ram_of("mem=2G root=x mem=6G"), 2);
+    }
+
+    /// Buses that share a header pin clash; ones that do not, do not.
+    #[test]
+    fn buses_sharing_a_pin_clash() {
+        let header = |names: &[&str]| -> Vec<bool> {
+            GPIO_HEADER.iter().map(|(_, label, _)| names.contains(label)).collect()
+        };
+        let at = |label: &str| GPIO_HEADER.iter().position(|(_, l, _)| *l == label).unwrap();
+        assert!(gpio_header_clash(&header(&["UART6"]), at("I2C4")));
+        assert!(gpio_header_clash(&header(&["I2C3"]), at("UART2")));
+        assert!(!gpio_header_clash(&header(&["UART6", "I2C3"]), at("UART5")));
+        assert!(
+            !gpio_header_clash(&header(&["I2C4"]), at("I2C4")),
+            "a bus does not clash with itself"
+        );
+    }
+
+    /// A user profile shows its label in brackets; a factory one shows its name.
+    #[test]
+    fn a_derived_profile_is_named_by_its_label() {
+        assert_eq!(display_name("@Minimal"), "Minimal");
+        assert_eq!(display_name("@Desktop__My-Games__"), "[My Games]");
+        // A dash is a space in every name, not only inside a label.
+        assert_eq!(display_name("@No-Graphics"), "No Graphics");
+    }
+
+    /// A build an update kept shows as the profile it was, then "obsolete" and its build,
+    /// and is the user's to rename or delete. Its name sorts right after the profile's.
+    #[test]
+    fn a_kept_build_is_named_obsolete() {
+        assert_eq!(display_name("@Desktop-obsolete-1230"), "Desktop obsolete 1230");
+        assert_eq!(
+            display_name("@Desktop__Desktop-clone__-obsolete-1230"),
+            "[Desktop clone] obsolete 1230"
+        );
+        assert_eq!(display_name("@No-Graphics-obsolete-1219"), "No Graphics obsolete 1219");
+        assert!(is_user_profile("@Desktop-obsolete-1230"));
+        assert!(is_user_profile("@Desktop__Desktop-clone__-obsolete-1230"));
+        // Only a build number after "-obsolete-" makes one.
+        assert!(!is_user_profile("@Desktop-obsolete-new"));
+        assert!(!is_user_profile("@-obsolete-1230"));
+        assert_eq!(display_name("@Desktop-obsolete-new"), "Desktop obsolete new");
+        let mut names = ["@Desktop__Desktop-clone__-obsolete-1230", "@Desktop__Desktop-clone__"];
+        names.sort();
+        assert_eq!(names[0], "@Desktop__Desktop-clone__");
+    }
+
+    /// The icon is keyed by the origin's base name, which only a stock name has.
+    #[test]
+    fn an_origin_base_is_a_stock_name() {
+        assert_eq!(origin_base("@Desktop_968_stock"), "Desktop");
+        assert_eq!(origin_base("@Desktop"), "", "not a stock name");
+    }
+
+    /// A clone gets a fresh name, and cloning twice does not collide.
+    #[test]
+    fn a_clone_is_named_from_its_source() {
+        let src = Profile {
+            name: "@Minimal".into(),
+            origin: "@Minimal_968_stock".into(),
+            ..Default::default()
+        };
+        let existing = vec![src.clone()];
+        let first = clone_dest(&src, &existing);
+        assert_eq!(first, "@Minimal__Minimal-clone__");
+
+        // With that one taken, the next gets a number rather than failing.
+        let mut existing = existing;
+        existing.push(Profile { name: first.clone(), ..Default::default() });
+        assert_eq!(clone_dest(&src, &existing), "@Minimal__Minimal-clone-2__");
+
+        // A clone of a clone reads from its label, not the whole subvolume name.
+        let clone = Profile {
+            name: "@Desktop__My-Games__".into(),
+            origin: "@Desktop_968_stock".into(),
+            ..Default::default()
+        };
+        assert_eq!(clone_dest(&clone, &[]), "@Desktop__My-Games-clone__");
+    }
+
+    /// An image made outside the menu shows its name, and only a user profile is in
+    /// brackets.
+    #[test]
+    fn only_a_user_profile_is_in_brackets() {
+        assert_eq!(display_name("@Desktop_Computer"), "Desktop_Computer");
+        assert_eq!(display_name("@TV-Media-Box"), "TV Media Box");
+        assert_eq!(display_name("@TV-Media-Box__TV-Media-Box-clone__"), "[TV Media Box clone]");
+    }
+
+    /// A rename is a `@Base__label__` name built from the origin.
+    #[test]
+    fn a_rename_builds_a_name_from_the_origin_base() {
+        let p = Profile {
+            name: "@TV-Media-Box__movie-night__".into(),
+            origin: "@TV-Media-Box_968_stock".into(),
+            ..Default::default()
+        };
+        assert_eq!(rename_dest(&p, "Movie Night 2"), "@TV-Media-Box__Movie-Night-2__");
+        // Punctuation is not part of a subvolume name, and the edges are trimmed.
+        assert_eq!(encode_label("  hello, world!  "), "hello-world");
+        assert_eq!(encode_label("***"), "");
+        // Nothing usable in the text means no destination, which is what refuses the
+        // commit.
+        assert_eq!(rename_dest(&p, "  "), "");
+    }
+
+    /// Old kernels are hidden, and an unreadable version is not.
+    ///
+    /// The releases are git-describe strings, so only the numbers before the first dash
+    /// compare: that is enough to tell a BSP kernel from a mainline one, which is the
+    /// question the menu asks. A release that will not parse is shown, because a hidden
+    /// row cannot be booted and showing one kernel too many is the safer mistake.
+    #[test]
+    fn only_the_kernels_worth_choosing_are_offered() {
+        for old in ["6.1.172", "6.16.0-rc1", "0.1"] {
+            assert!(!version_at_least(old, (7, 0)), "{old} is older than 7.0");
+        }
+        for new in ["7.2.0-00249-g26619ffca0bd", "7.2.0-ga0d2d145deeb", "7.0", "8.1.0"] {
+            assert!(version_at_least(new, (7, 0)), "{new} is 7.0 or newer");
+        }
+        for unreadable in ["", "mainline", "v7.2.0"] {
+            assert!(
+                version_at_least(unreadable, (7, 0)),
+                "{unreadable:?} does not parse, so it is shown"
+            );
+        }
+    }
+
+    /// What an entry says about itself, which the Config screen shows beside its version.
+    #[test]
+    fn an_entry_reports_whether_its_boot_is_proven() {
+        let armed = Entry { tries: Some(3), ..Default::default() };
+        let tried = Entry { tries: Some(1), ..Default::default() };
+        let spent = Entry { tries: Some(0), ..Default::default() };
+        let blessed = Entry { tries: None, ..Default::default() };
+
+        assert_eq!(armed.state(), Some("untried"));
+        assert_eq!(tried.state(), Some("untried"));
+        assert_eq!(spent.state(), Some("failed"));
+        assert_eq!(
+            blessed.state(),
+            None,
+            "no counter says nothing: blessed and never-counted are the same file"
+        );
+
+        assert!(spent.bad(), "an entry with no tries left sorts last");
+        assert!(!armed.bad() && !tried.bad() && !blessed.bad());
+    }
+
+    /// A profile fails when its first entry is spent, which, spent entries sorting last,
+    /// means every one is. One spent kernel beside a good one still boots the good one.
+    #[test]
+    fn a_profile_fails_only_when_every_kernel_is_spent() {
+        let spent = Entry { tries: Some(0), ..Default::default() };
+        let good = Entry { tries: None, ..Default::default() };
+        let with = |entries: Vec<Entry>| Profile { entries, ..Default::default() };
+
+        assert!(with(vec![spent.clone()]).failed());
+        assert!(with(vec![spent.clone(), spent.clone()]).failed());
+        assert!(!with(vec![good.clone(), spent]).failed(), "the good kernel still boots");
+        assert!(!with(vec![good]).failed());
+        assert!(!with(vec![]).failed(), "no kernel shown is no row, not a failure");
+    }
+
+    /// Versions compare by number, and one that does not parse ranks lowest.
+    #[test]
+    fn a_version_ranks_by_number() {
+        assert!(version_rank("7.10.0") > version_rank("7.9.0"));
+        assert_eq!(version_rank("mainline"), (0, 0, 0));
+    }
+}

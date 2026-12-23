@@ -18,8 +18,6 @@ modem = ["dep:zbus", "dep:serde_json"]
 # logind over D-Bus, for the charging policy to hand the USB-C port back before
 # the system sleeps.
 logind = ["dep:zbus"]
-# The sample modems the tests read, for flipper-ui's tests to read too. Tests only.
-test-support = ["flipper-data/test-support"]
 
 [dependencies]
 flipper-log = { path = "../flipper-log" }
@@ -31,6 +29,3 @@ serde_json = { version = "1", optional = true }
 # The system bus, for ModemManager. Pure Rust; the blocking API on zbus's own
 # executor thread, since nothing else here is async. See modem_manager.rs.
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"], optional = true }
-
-[dev-dependencies]
-flipper-data = { path = "../flipper-data", features = ["test-support"] }

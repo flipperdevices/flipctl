@@ -59,7 +59,7 @@ slint-build = { version = "1.17", optional = true }
 
 [dev-dependencies]
 flipper-vmodel = { path = "../flipper-vmodel" }
-flipper-sys = { path = "../flipper-sys", features = ["test-support"] }
+flipper-sys = { path = "../flipper-sys" }
 png = "0.17"
 
 # Declared so `cargo test` does not try to build them without the feature: examples

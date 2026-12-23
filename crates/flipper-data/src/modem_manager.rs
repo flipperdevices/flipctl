@@ -601,7 +601,7 @@ pub fn short(tech: Tech) -> &'static str {
 // ── Reading ModemManager ──────────────────────────────────────────────────────
 
 /// The modems the tests read, as ModemManager reported them: this crate's and
-/// the pages' in flipper-ui.
+/// the modem pages' in flipper-vmodel.
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures {
     use super::*;
@@ -634,5 +634,209 @@ pub mod fixtures {
 
     pub fn at(physdev: &str, imei: &str) -> Modem {
         Modem { physdev: physdev.into(), imei: imei.into(), ..rm520() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixtures::*;
+    use super::*;
+
+    #[test]
+    fn ports_are_named_by_socket_not_by_bus() {
+        assert_eq!(port(M2).name, "M.2");
+        // The same slot at USB 2 speed.
+        assert_eq!(
+            port("/sys/devices/platform/soc/23400000.usb/xhci-hcd.0.auto/usb1/1-1/1-1.4").name,
+            "M.2"
+        );
+        assert_eq!(
+            port("/sys/devices/platform/soc/23400000.usb/xhci-hcd.0.auto/usb2/2-1/2-1.2").name,
+            "USB-A"
+        );
+        assert_eq!(
+            port("/sys/devices/platform/soc/23400000.usb/xhci-hcd.0.auto/usb2/2-1/2-1.3").name,
+            "USB-C2"
+        );
+        assert_eq!(
+            port("/sys/devices/platform/soc/23000000.usb/xhci-hcd.1.auto/usb4/4-1").name,
+            "USB-C1"
+        );
+        assert_eq!(
+            port("/sys/devices/platform/soc/22000000.pcie/pci0000:00/0000:00:00.0/0000:01:00.0")
+                .name,
+            "M.2"
+        );
+        // Behind a hub on USB-A: the socket, and the hub's port for later.
+        let hubbed =
+            port("/sys/devices/platform/soc/23400000.usb/xhci-hcd.0.auto/usb2/2-1/2-1.2/2-1.2.3");
+        assert_eq!((hubbed.name.as_str(), hubbed.sub), ("USB-A", Some(3)));
+    }
+
+    #[test]
+    fn two_modems_on_one_hub_get_their_hub_port() {
+        let hub = "/sys/devices/platform/soc/23400000.usb/xhci-hcd.0.auto/usb2/2-1/2-1.2/2-1.2.";
+        let names: Vec<String> =
+            ordered(&[at(&format!("{hub}4"), "4"), at(&format!("{hub}1"), "1")])
+                .into_iter()
+                .map(|(n, _)| n)
+                .collect();
+        assert_eq!(names, ["USB-A 1", "USB-A 4"]);
+    }
+
+    /// PCIe mode: MM lists the same module twice, and it is one entry.
+    #[test]
+    fn one_imei_is_one_modem() {
+        let usb_side = Modem { state: api::STATE_ENABLED, ..rm520() };
+        let pcie = Modem {
+            physdev: "/sys/devices/platform/soc/22000000.pcie/pci0000:00/0000:00:00.0/0000:01:00.0"
+                .into(),
+            ..rm520()
+        };
+        let both = [usb_side, pcie];
+        let kept = ordered(&both);
+        assert_eq!(kept.len(), 1);
+        assert!(kept[0].1.physdev.contains("pcie"));
+    }
+
+    /// Off by its switch or by ModemManager, which Airplane Mode does: no badge.
+    #[test]
+    fn a_modem_switched_off_is_off() {
+        let m = rm520();
+        assert!(!off(&m, false));
+        assert!(off(&m, true));
+        assert!(off(&Modem { state: api::STATE_DISABLED, ..m.clone() }, false));
+        assert!(off(&Modem { state: api::STATE_DISABLING, ..m.clone() }, false));
+        assert!(!off(&Modem { state: api::STATE_FAILED, ..m }, false));
+    }
+
+    #[test]
+    fn technology_is_worded_as_agreed() {
+        assert_eq!(Tech::from_bits(49152), Some(Tech::Nsa));
+        assert_eq!(Tech::from_bits(16384), Some(Tech::Lte));
+        assert_eq!(Tech::from_bits(api::TECH_5GNR).map(Tech::long), Some("5G SA (Standalone 5G+)"));
+        assert_eq!(Tech::from_bits(api::TECH_HSPA_PLUS | api::TECH_UMTS), Some(Tech::HspaPlus));
+        assert_eq!(Tech::from_bits(api::TECH_EDGE).map(short), Some("2G"));
+        assert_eq!(Tech::from_bits(0), None);
+    }
+
+    /// Bars and percentage come from RSRP, 5 dB a bar; in NSA from the 4G anchor.
+    #[test]
+    fn signal_follows_rsrp() {
+        let m = rm520();
+        assert_eq!(percent(&m), Some(10));
+        assert_eq!(bars(percent(&m), 10), 1);
+        let strong = Modem { lte: Lte { rsrp: Some(-80.0), ..m.lte }, ..m.clone() };
+        assert_eq!((percent(&strong), bars(percent(&strong), 10)), (Some(90), 9));
+        let dead = Modem { lte: Lte { rsrp: Some(-140.0), ..m.lte }, ..m.clone() };
+        assert_eq!(bars(percent(&dead), 10), 0);
+        // No Signal.Setup yet: MM's own number stands in.
+        let unset = Modem { lte: Lte::default(), ..m.clone() };
+        assert_eq!(percent(&unset), Some(44));
+        // Not registered: nothing to show.
+        assert_eq!(percent(&Modem { access_tech: 0, ..m }), None);
+        // The status bar's five.
+        assert_eq!(bars(Some(44), 5), 3);
+    }
+
+    /// With a ModemManager that has the shared helper, its rule: the worked examples
+    /// from upstream !1518 (35%) and !1523 (31%).
+    #[test]
+    fn a_new_modemmanager_brings_its_rsrp_snr_rule() {
+        let new = |rsrp: f64, snr: f64| Modem {
+            mm_version: MM_RSRP_SNR_QUALITY,
+            lte: Lte { rsrp: Some(rsrp), snr: Some(snr), ..Lte::default() },
+            ..rm520()
+        };
+        assert_eq!(percent(&new(-106.0, 9.0)), Some(35));
+        assert_eq!(percent(&new(-101.0, -3.0)), Some(31));
+        // The better radio wins in NSA.
+        let nsa = Modem {
+            access_tech: api::TECH_LTE | api::TECH_5GNR,
+            nr: Nr { rsrp: Some(-80.0), snr: Some(20.0), ..Nr::default() },
+            ..new(-106.0, 9.0)
+        };
+        assert_eq!(percent(&nsa), Some(62));
+        assert_eq!(parse_version("1.25.95-dev"), (1, 25, 95));
+        assert_eq!(parse_version("1.26.0"), MM_RSRP_SNR_QUALITY);
+        assert_eq!(parse_version(""), (0, 0, 0));
+        // An older one keeps this module's RSRP window.
+        let old = Modem { mm_version: (1, 24, 0), ..new(-104.0, -1.0) };
+        assert_eq!(percent(&old), Some(42));
+    }
+
+    #[test]
+    fn channels_name_their_bands() {
+        let lte = |ch| {
+            band(&Cell { rat: Rat::Lte, serving: true, channel: Some(ch), ..Cell::default() })
+                .map(|b| b.label())
+        };
+        assert_eq!(lte(223).as_deref(), Some("B1 2100 MHz"));
+        assert_eq!(lte(6300).as_deref(), Some("B20 800 MHz"));
+        assert_eq!(lte(2850).as_deref(), Some("B7 2600 MHz"));
+        assert_eq!(lte(3501).as_deref(), Some("B8 900 MHz"));
+        let nr = |ch| {
+            band(&Cell { rat: Rat::Nr, serving: true, channel: Some(ch), ..Cell::default() })
+                .map(|b| b.label())
+        };
+        // 3500 MHz and 3840 MHz.
+        assert_eq!(nr(633_334).as_deref(), Some("n78 3500 MHz"));
+        assert_eq!(nr(656_000).as_deref(), Some("n77 3700 MHz"));
+        // 632.5 MHz.
+        assert_eq!(nr(126_500).as_deref(), Some("n71 600 MHz"));
+        let umts =
+            band(&Cell { rat: Rat::Umts, serving: true, channel: Some(10700), ..Cell::default() });
+        assert_eq!(umts.map(|b| b.label()).as_deref(), Some("B1 2100 MHz"));
+    }
+
+    /// The serving 4G cell only: B20 and B7 were aggregated, and MM listed them as
+    /// neighbours, so they are not shown as bands in use.
+    #[test]
+    fn only_serving_cells_are_bands_in_use() {
+        assert_eq!(bands(&rm520()).as_deref(), Some("B1 2100 MHz"));
+        let mut nsa = rm520();
+        nsa.cells.push(Cell {
+            rat: Rat::Nr,
+            serving: true,
+            channel: Some(633_334),
+            ..Cell::default()
+        });
+        assert_eq!(bands(&nsa).as_deref(), Some("B1 2100 MHz + n78 3500 MHz"));
+        assert_eq!(bands(&Modem { cells: vec![], ..nsa }), None);
+    }
+
+    /// The replies the RM520N-GL gave on 2026-10-24, on B20: two paths only.
+    #[test]
+    fn antenna_replies_parse() {
+        let sets = antennas(
+            "+QRSRP: -114,-115,-32768,-32768,LTE",
+            "+QRSRQ: -12,-13,-32768,-32768,LTE",
+            "+QSINR: 2,0,-32768,-32768,LTE",
+        );
+        assert_eq!(
+            sets,
+            [Antennas {
+                rat: "LTE".into(),
+                rsrp: [Some(-114), Some(-115), None, None],
+                rsrq: [Some(-12), Some(-13), None, None],
+                sinr: [Some(2), Some(0), None, None],
+            }]
+        );
+        // Two radios in NSA, one line each; and noise around the reply.
+        let nsa = parse_paths(
+            "\r\n+QRSRP: -100,-101,-102,-103,LTE\r\n+QRSRP: -90,-91,-92,-93,NR5G\r\nOK",
+            "+QRSRP:",
+        );
+        assert_eq!(nsa.len(), 2);
+        assert_eq!(nsa[1].0, "NR5G");
+        assert!(parse_paths("ERROR", "+QRSRP:").is_empty());
+        assert!(parse_paths("+QRSRP: LTE", "+QRSRP:").is_empty());
+    }
+
+    /// The RM520N-GL's ports as `busctl` showed the numbers and `mmcli` the names.
+    #[test]
+    fn port_types_are_mms() {
+        let named: Vec<&str> = [6, 9, 5, 3, 3, 2].map(api::port_type).to_vec();
+        assert_eq!(named, ["qmi", "ignored", "gps", "at", "at", "net"]);
     }
 }
