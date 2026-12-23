@@ -59,7 +59,7 @@ path = [
     "third_party/flipctl-fonts/.gitignore",
 ]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Flipper Devices Inc."
+SPDX-FileCopyrightText = "2026 Flipper FZCO"
 SPDX-License-Identifier = "MIT"
 
 # HaxrCorp 4090: an adaptation of HaxrCorp 4089 by sahwar, which is ShareAlike, so
@@ -70,7 +70,7 @@ path = [
     "crates/flipper-gfx/src/font/title.rs",
 ]
 precedence = "override"
-SPDX-FileCopyrightText = "2009 sahwar; 2026 Flipper Devices Inc. (FlipCTL adaptation)"
+SPDX-FileCopyrightText = "2009 sahwar; 2026 Flipper FZCO (FlipCTL adaptation)"
 SPDX-License-Identifier = "CC-BY-SA-3.0"
 
 # Busy9px: ours, drawn for FlipCTL. A menu row at rest is set in it.
@@ -80,7 +80,7 @@ path = [
     "crates/flipper-gfx/src/font/row.rs",
 ]
 precedence = "override"
-SPDX-FileCopyrightText = "2026 Flipper Devices Inc.; Busy9px by Yana Odobesku and Lunev Mikhail"
+SPDX-FileCopyrightText = "2026 Flipper FZCO; Busy9px by Yana Odobesku and Lunev Mikhail"
 SPDX-License-Identifier = "MIT"
 
 # Born2bSportyV2: public domain upstream, and the FlipCTL glyphs with it. A menu
@@ -91,7 +91,7 @@ path = [
     "crates/flipper-gfx/src/font/row_active.rs",
 ]
 precedence = "override"
-SPDX-FileCopyrightText = "JapanYoshi; 2026 Flipper Devices Inc. (FlipCTL glyphs)"
+SPDX-FileCopyrightText = "JapanYoshi; 2026 Flipper FZCO (FlipCTL glyphs)"
 SPDX-License-Identifier = "Unlicense"
 
 # helvb08: u8g2's helvB08, from the X11 Adobe Helvetica Bold bitmap, with FlipCTL
@@ -103,5 +103,5 @@ path = [
     "crates/flipper-gfx/src/font/helvb08.rs",
 ]
 precedence = "override"
-SPDX-FileCopyrightText = "1984, 1987 Adobe Systems Incorporated; 1988, 1991 Digital Equipment Corporation; 2026 Flipper Devices Inc. (FlipCTL glyphs)"
+SPDX-FileCopyrightText = "1984, 1987 Adobe Systems Incorporated; 1988, 1991 Digital Equipment Corporation; 2026 Flipper FZCO (FlipCTL glyphs)"
 SPDX-License-Identifier = "LicenseRef-X11-Adobe-DEC"

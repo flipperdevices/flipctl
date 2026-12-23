@@ -31,7 +31,7 @@ New FlipCTL glyphs based on a public-domain font by **JapanYoshi** ([BitFontMake
 
 ### [Busy9px](Busy9px-FlipCTL/)
 
-Minor glyphs adjustments for FlipCTL based on original work by **Yana Odobesku** & **Lunev Mikhail** (Flipper Devices) licensed [**MIT**](Busy9px-FlipCTL/LICENSE).
+Minor glyphs adjustments for FlipCTL based on original work by **Yana Odobesku** & **Lunev Mikhail** (Flipper FZCO) licensed [**MIT**](Busy9px-FlipCTL/LICENSE).
 
 <img width="2934" height="1424" alt="image" src="https://github.com/user-attachments/assets/ec36bf9c-c86f-4442-aeb5-14738d843686" />
 

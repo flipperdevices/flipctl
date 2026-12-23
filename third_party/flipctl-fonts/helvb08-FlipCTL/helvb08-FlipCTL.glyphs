@@ -1,8 +1,8 @@
 {
 .appVersion = "129";
-copyright = "Copyright (c) 1984, 1987 Adobe Systems Incorporated. All Rights Reserved. Copyright (c) 1988, 1991 Digital Equipment Corporation. All Rights Reserved. FlipCTL additions by Flipper Devices, 2026.";
+copyright = "Copyright (c) 1984, 1987 Adobe Systems Incorporated. All Rights Reserved. Copyright (c) 1988, 1991 Digital Equipment Corporation. All Rights Reserved. Copyright (c) 2026 Flipper FZCO (FlipCTL additions).";
 date = "2020-11-17 11:20:13 +0000";
-designer = "Adobe Systems Incorporated and Digital Equipment Corporation (original bitmap); Flipper Devices (FlipCTL additions)";
+designer = "Adobe Systems Incorporated and Digital Equipment Corporation (original bitmap); Flipper FZCO (FlipCTL additions)";
 designerURL = "https://github.com/olikraus/u8g2";
 familyName = "helvb08 FlipCTL";
 featurePrefixes = (
