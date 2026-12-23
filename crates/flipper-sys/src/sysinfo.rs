@@ -1411,6 +1411,12 @@ fn driver_of(class_dev: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// A modem's control channel, `cdc-wdmN`. usbmisc also holds `hiddevN`, one per
+/// interface of a HID device such as a keyboard, which is no radio.
+fn is_modem_node(name: &str) -> bool {
+    name.starts_with("cdc-wdm")
+}
+
 /// What each radio is: its maker and the driver that runs it.
 fn radios() -> Vec<(String, String)> {
     let describe = |dev: &Path| format!("{} {}", usb_maker(dev), driver_of(dev)).trim().to_string();
@@ -1427,7 +1433,7 @@ fn radios() -> Vec<(String, String)> {
         }
     }
     if let Ok(dir) = fs::read_dir("/sys/class/usbmisc") {
-        for e in dir.flatten() {
+        for e in dir.flatten().filter(|e| is_modem_node(&e.file_name().to_string_lossy())) {
             let product = fs::canonicalize(e.path().join("device"))
                 .ok()
                 .and_then(|d| read_str(d.parent()?.join("product")));
@@ -1537,6 +1543,13 @@ mod system_tests {
     fn the_serial_is_the_one_u_boot_makes() {
         let id: [u8; 16] = [0x4e, 0x59, 0x31, 0x37, 0x48, 0, 0, 0, 0, 0, 0, 0, 0, 0x16, 0x14, 0x0c];
         assert_eq!(cpu_serial(&id), "45d2488f32838acd");
+    }
+
+    #[test]
+    fn only_a_modem_control_channel_is_a_modem() {
+        assert!(is_modem_node("cdc-wdm0"));
+        assert!(!is_modem_node("hiddev0"));
+        assert!(!is_modem_node("hiddev1"));
     }
 
     #[test]
