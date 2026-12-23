@@ -1,0 +1,173 @@
+// Soft key button
+//
+// Description:
+//   A button on the bottom soft key bar, right above the key it belongs to: Esc, View, Edit or
+//   Run. The running app defines its label and action. The key sets its place and shape.
+//
+// Anatomy:
+//   frame     Based on ui/components/core/frame.slint. The stroke is 1 px, none at
+//             the bottom. The top corners are rounded, radius 5 px.
+//   label     One short word, 40 px wide at most, about 8 characters.
+//             A longer label is not allowed: pick a shorter word. The button does not
+//             cut it, shrink it or grow to fit it.
+//             Font: only Body regular, 16 px. See docs/ui/design_guide/typography.md.
+//   icon      Optional, up to 11 x 11 px, 3 px left of the label. Share the 40 px limit: an 11 px icon leaves
+//             26 px for the label.
+//
+// Properties:
+//   key        Default esc. The key the button stands above, `esc`, `view`, `edit` or `run`.
+//              It sets the place and the shape.
+//   label      Default "". One short word.
+//   icon       Default none. Up to 11 x 11 px, left of the label.
+//   pressed    Default false. True while the key is held.
+//   disabled   Default false. True when the key does nothing. Wins over pressed.
+//
+// Variants:
+//   left     Esc. No stroke and a square corner on the left, at the edge of the screen.
+//   middle   View and Edit.
+//   right    Run. No stroke and a square corner on the right, at the edge of the screen.
+//
+// States:
+//   default    White fill, black stroke, label and icon.
+//   pressed    Black fill, white label and icon.
+//   disabled   White fill, grey #999999 stroke, label and icon. The key does nothing.
+//              Wins over pressed.
+//
+// Size: 48 x 14 px, the same for any label.
+//
+// Position: Set by the key, anchor in the top left corner. `y: 130px` for every key.
+//   Esc     `x: 0px`.
+//   View    `x: 52px`.
+//   Power   `x: 104px`. No button, the MCU controls this key.
+//   Edit    `x: 156px`.
+//   Run     `x: 208px`.
+//
+// Behaviour:
+//   - The action fires on press, not on release, at the same time as the pressed
+//     state is shown. If the action changes the screen, the new screen opens immediately.
+//   - When the action exists but is not available now: the button is in disabled state.
+//   - The action can run at once, or open a modal window or a list.
+//   - The action applies to the selected element or to the whole screen.
+//
+// Use for:
+//   Esc, actions that leave:
+//   - Cancel a dialog or text input without saving.
+//
+//   View, actions that show information or change how it is displayed, without changing it:
+//   - Switch between display modes: verbose view, normal view.
+//   - Open help.
+//   - Search, filter or sort the list.
+//   - Move elements on the screen layout.
+//
+//   Edit, actions that change information:
+//   - Open options or settings.
+//   - Rename, duplicate.
+//   - Mark as favorite.
+//
+//   Run, the main action of the screen:
+//   - Start or stop what the screen is for: "Run", "Play".
+//   - Finish and keep the result: "Save", "Done", "Select".
+//   - Target app action: "Scan", "Place"
+//
+// Do:
+//   - Use a verb: "Scan", "Edit", "Apply".
+//   - Have one main action on a screen, on Run.
+//   - If only one action can be performed, use a single verb on the button, such as "Rename".
+//   - If many actions can be performed, open a modal window. Group actions of the same type in one menu.
+//
+// Don't:
+//   - Put two words or a sentence in the label.
+//   - Don't use Esc for one step back. This is the Back key function.
+//   - Mix actions that change information with actions that change how it is displayed.
+//   - Don't use the View button for Edit actions, and vice versa.
+
+import { Frame } from "../core/frame.slint";
+import { Text } from "../core/text.slint";
+
+// The keys that have a button. Power has none: the MCU controls it
+export enum SoftKey { esc, view, edit, run }
+
+export component SoftKeyButton inherits Frame {
+    // What each property takes is in Properties at the top
+    in property <SoftKey> key;
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> pressed;
+    in property <bool> disabled;
+
+    property <bool> left-edge: root.key == SoftKey.esc;
+    property <bool> right-edge: root.key == SoftKey.run;
+    property <color> ink: root.disabled ? #999999 : root.pressed ? #ffffff : #000000;
+
+    // Slint measures a text 1 px wider than it is drawn
+    property <length> label-width: text.preferred-width - 1px;
+    property <length> icon-width: root.icon.width * 1px;
+    property <length> icon-space: root.icon.width > 0 ? root.icon-width + 3px : 0px;
+    // Centred between the strokes: Esc and Run have one stroke, at the inner side
+    property <length> inner-left: root.left-edge ? 0px : 1px;
+    property <length> inner-width: root.width - root.inner-left - (root.right-edge ? 0px : 1px);
+    property <length> left: root.inner-left
+        + Math.floor((root.inner-width - root.icon-space - root.label-width) / 2px) * 1px;
+
+    // Right above its key
+    pure function key-x(key: SoftKey) -> length {
+        if (key == SoftKey.esc) { return 0px; }
+        if (key == SoftKey.view) { return 52px; }
+        if (key == SoftKey.edit) { return 156px; }
+        return 208px; // run
+    }
+
+    x: root.key-x(root.key);
+    y: 130px;
+    width: 48px;
+    height: 14px;
+
+    fill: root.pressed && !root.disabled ? #000000 : #ffffff;
+    stroke: root.disabled ? #999999 : #000000;
+    stroke-weight: 1px;
+    stroke-bottom-weight: 0px;
+    stroke-left-weight: root.left-edge ? 0px : 1px;
+    stroke-right-weight: root.right-edge ? 0px : 1px;
+    top-left-radius: root.left-edge ? 0px : 5px;
+    top-right-radius: root.right-edge ? 0px : 5px;
+
+    if root.icon.width > 0: Image {
+        x: root.left;
+        y: Math.floor((root.height - self.height) / 2px) * 1px + 1px; // level with the label
+        width: root.icon-width;
+        height: root.icon.height * 1px;
+        source: root.icon;
+        colorize: root.ink;
+    }
+
+    text := Text {
+        x: root.left + root.icon-space;
+        y: 2px;
+        text: root.label;
+        color: root.ink;
+    }
+}
+
+// Example, for the render in UI index: all the states, does not react to keys
+export component SoftKeyButtonExample {
+    width: 256px;
+    height: 144px;
+
+    SoftKeyButton { key: SoftKey.esc; label: "Esc"; }
+    SoftKeyButton { key: SoftKey.view; label: "View"; pressed: true; }
+    SoftKeyButton { key: SoftKey.edit; label: "Edit"; disabled: true; }
+    SoftKeyButton { key: SoftKey.run; label: "Run"; }
+}
+
+// Demo, for UI Catalog on the device. Hold Esc, View, Edit or Run
+export component SoftKeyButtonDemo {
+    in property <string> key; // the key held now
+
+    width: 256px;
+    height: 144px;
+
+    SoftKeyButton { key: SoftKey.esc; label: "Cancel"; pressed: root.key == "esc"; }
+    SoftKeyButton { key: SoftKey.view; label: "View"; pressed: root.key == "view"; }
+    SoftKeyButton { key: SoftKey.edit; label: "Edit"; pressed: root.key == "edit"; }
+    SoftKeyButton { key: SoftKey.run; label: "Save"; pressed: root.key == "run"; }
+}

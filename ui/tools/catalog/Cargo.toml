@@ -1,0 +1,8 @@
+# Writes the UI Catalog app into demo_apps/catalog/. See build.sh.
+[workspace]
+
+[package]
+name = "catalog"
+version = "0.1.0"
+edition = "2021"
+publish = false

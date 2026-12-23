@@ -1,0 +1,14 @@
+[package]
+name = "render"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+gif = "0.14"
+png = "0.18"
+slint = { version = "=1.17.1", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
+slint-interpreter = { version = "=1.17.1", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
+spin_on = "0.1"
+ttf-parser = "0.25"

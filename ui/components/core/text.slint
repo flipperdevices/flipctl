@@ -1,0 +1,144 @@
+// Text
+//
+// Description:
+//   A one-line or wrapped pixel-perfect text component. For labels and paragraphs.
+//
+// Anatomy:
+//   font      Heading or body text, with bold and regular variants.
+//   text      Only the glyphs of its font, see docs/ui/design_guide/typography.md.
+//   color     Solid color.
+//   text box  As big as the text. If the width is set, the text wraps by words. The text
+//             is aligned left, center or right in it, and with a set height also top,
+//             center or bottom.
+//
+// Properties:
+//   text                  Default "". Only the glyphs of its font, see docs/ui/design_guide/typography.md.
+//   heading               Default false. True for heading, false for body.
+//   bold                  Default false. True for bold, false for regular.
+//   color                 Default #000000. Color or transparent.
+//   font-size             Default 16px. 16 px or a multiple of it, see docs/ui/design_guide/typography.md.
+//   wrap                  Default word-wrap.
+//                         - `word-wrap` wraps by words in the set width of the text box.
+//                         - `no-wrap` keeps the text on one line.
+//                         - `char-wrap` wraps by characters.
+//   horizontal-alignment  Default left. `left`, `center` or `right`, in the text box.
+//   vertical-alignment    Default top. `top`, `center` or `bottom`, in a set height.
+//
+// Variants:
+//   heading bold      Font `Born2bSportyV2`, line height 16 px, capital letter height 10 px.
+//   heading regular   Font `Busy9px`, line height 14 px, capital letter height 9 px.
+//   body bold         Font `helvb08`, line height 11 px, capital letter height 8 px.
+//   body regular      Font `HaxrCorp 4090`, line height 11 px, capital letter height 7 px.
+//
+// States: None.
+//
+// Size: Fits the text by default. Width and height can be set, see docs/ui/design_guide/basics.md.
+//   minimum   One character.
+//   maximum   256 px wide, the whole screen. Set the width, and a longer text wraps by
+//             words to another line.
+//
+// Position: Any. Set by x and y, see docs/ui/design_guide/basics.md.
+//
+// Behaviour: None, it only draws.
+//
+// Use for:
+//   - Headings, in a heading font.
+//   - Labels, values, rows and buttons, in a body font.
+//
+// Do:
+//   - Use font-size 16 px or a multiple of it, 32 px or 48 px.
+//   - Measure a text with `width`, and take 1 px less. Slint adds one.
+//   - Truncate a text that does not fit in the middle with three dots, see
+//     docs/ui/design_guide/typography.md.
+//
+// Don't:
+//   - Use a font that is not a pixel font. It draws grey pixels at the edges.
+//   - Make a running line, a marquee. Wrap or truncate the text instead.
+//   - Use `overflow`. A text that does not fit is cut at the edge of the box, a letter in
+//     half, and `elide` truncates the end. Truncate in the middle instead, see
+//     docs/ui/design_guide/typography.md.
+
+import "../../../third_party/flipctl-fonts/Busy9px-FlipCTL/Busy9px-FlipCTL.ttf";
+import "../../../third_party/flipctl-fonts/Born2bSportyV2-FlipCTL/Born2bSportyV2-FlipCTL.ttf";
+import "../../../third_party/flipctl-fonts/HaxrCorp4090-FlipCTL/HaxrCorp4090-FlipCTL.ttf";
+import "../../../third_party/flipctl-fonts/helvb08-FlipCTL/helvb08-FlipCTL.ttf";
+
+export component Text inherits Text {
+    // What each property takes is in Properties at the top
+    in property <bool> heading;
+    in property <bool> bold;
+
+    font-family: root.heading
+        ? (root.bold ? "Born2bSportyV2" : "Busy9px")
+        : (root.bold ? "helvb08" : "HaxrCorp 4090");
+    font-size: 16px;
+    color: #000000;
+    wrap: word-wrap; // a set width wraps the text, as in Figma
+}
+
+// Example, for the render in UI index: every font, does not react to keys
+export component TextExample {
+    width: 256px;
+    height: 106px;
+
+    Text { x: 2px; y: 0px; heading: true; bold: true; text: "Heading Bold"; }
+    Text { x: 2px; y: 18px; heading: true; text: "Heading Regular"; }
+    Text { x: 2px; y: 44px; bold: true; text: "Body Bold"; }
+    Text { x: 2px; y: 58px; text: "Body Regular"; }
+    Text { x: 2px; y: 74px; heading: true; bold: true; font-size: 32px; text: "32px"; }
+}
+
+// Demo, for UI Catalog on the device. Up and Down change the font,
+// Left and Right the text
+export component TextDemo {
+    in property <string> key; // the key held now
+    property <int> font: 0;
+    property <int> sample: 0;
+    property <[string]> names: ["Heading bold", "Heading", "Body bold", "Body"];
+    property <[string]> samples: [
+        "The quick brown fox jumps",
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        "abcdefghijklmnopqrstuvwxyz",
+        "0123456789 +-*/=%<>()[]",
+        "!\"#$&'.,:;?@\\^_`{|}~",
+    ];
+
+    width: 256px;
+    height: 144px;
+
+    changed key => {
+        if (root.key == "up") {
+            root.font = Math.mod(root.font + 3, 4);
+        }
+        if (root.key == "down") {
+            root.font = Math.mod(root.font + 1, 4);
+        }
+        if (root.key == "left") {
+            root.sample = Math.mod(root.sample + root.samples.length - 1, root.samples.length);
+        }
+        if (root.key == "right") {
+            root.sample = Math.mod(root.sample + 1, root.samples.length);
+        }
+    }
+
+    Text {
+        x: Math.floor((root.width - self.width) / 2px) * 1px;
+        y: 36px;
+        color: #999999;
+        text: root.names[root.font];
+    }
+
+    Text {
+        x: Math.floor((root.width - self.width) / 2px) * 1px;
+        y: 56px;
+        heading: root.font < 2;
+        bold: Math.mod(root.font, 2) == 0;
+        text: root.samples[root.sample];
+    }
+
+    Text {
+        x: Math.floor((root.width - self.width) / 2px) * 1px;
+        y: 96px;
+        text: "Up, Down: font. Left, Right: text";
+    }
+}

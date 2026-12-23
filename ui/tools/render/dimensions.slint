@@ -1,0 +1,141 @@
+// Dimension lines around a component's picture, with real sizes in panel pixels.
+// The picture stays in the centre. All sizes here are in pixels of the final image.
+
+
+import "fonts/Inter-VariableFont.ttf";
+
+component Label inherits Rectangle {
+    in property <int> value;
+    in property <color> ground;
+
+    width: Math.ceil(text.preferred-width / 2px) * 2px + 14px;
+    height: 28px;
+    border-radius: 4px;
+    background: root.ground;
+
+    text := Text {
+        width: 100%;
+        height: 100%;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: root.value;
+        font-family: "Inter";
+        font-weight: 500;
+        font-size: 20px;
+        color: #ffffff;
+    }
+}
+
+// A dashed line, across or down
+component Dashes inherits Rectangle {
+    in property <bool> down;
+    in property <length> length;
+    in property <color> ink;
+
+    for i in Math.ceil(root.length / 12px): Rectangle {
+        property <length> at: i * 12px;
+        property <length> dash: Math.min(8px, root.length - self.at);
+        x: root.down ? 0px : self.at;
+        y: root.down ? self.at : 0px;
+        width: root.down ? 2px : self.dash;
+        height: root.down ? self.dash : 2px;
+        background: root.ink;
+    }
+}
+
+// An arrowhead with its tip at x, y. dir: 0 left, 1 right, 2 up, 3 down
+component Arrow inherits Rectangle {
+    in property <int> dir;
+    in property <color> ink;
+
+    width: 0px;
+    height: 0px;
+
+    for i in 10: Rectangle {
+        property <length> half: Math.floor(i / 2) * 1px + 1px;
+        x: root.dir == 0 ? i * 1px : root.dir == 1 ? -1px - i * 1px : -self.half;
+        y: root.dir == 2 ? i * 1px : root.dir == 3 ? -1px - i * 1px : -self.half;
+        width: root.dir < 2 ? 1px : 2 * self.half;
+        height: root.dir < 2 ? 2 * self.half : 1px;
+        background: root.ink;
+    }
+}
+
+export component Dimensions inherits Window {
+    // Tune here
+    property <color> ink: #ff8200;
+    property <length> offset: 40px;   // from the component to a dimension line
+    property <length> gap: 10px;      // from a dimension line to its label
+    property <length> margin-x: 130px; // free space left and right
+    property <length> margin-y: 110px; // free space above and below
+
+    in property <image> picture;
+    in property <length> picture-w;
+    in property <length> picture-h;
+    in property <int> real-w;
+    in property <int> real-h;
+    in property <bool> size;    // show the component's width and height
+    in property <int> icon-y;   // in panel pixels, from the component's top
+    in property <int> icon-h;   // 0 hides it
+
+    out property <length> w: root.picture-w + 2 * root.margin-x;
+    out property <length> h: root.picture-h + 2 * root.margin-y;
+
+    property <length> left: root.margin-x;
+    property <length> right: root.left + root.picture-w;
+    property <length> top: root.margin-y;
+    property <length> bottom: root.top + root.picture-h;
+    property <length> icon-top: root.top + root.icon-y * root.picture-h / root.real-h;
+    property <length> icon-bottom: root.icon-top + root.icon-h * root.picture-h / root.real-h;
+    property <length> line-y: root.top - root.offset;
+    property <length> line-x: root.right + root.offset;
+
+    background: #ffffff;
+
+    Image {
+        x: root.left;
+        y: root.top;
+        width: root.picture-w;
+        height: root.picture-h;
+        source: root.picture;
+    }
+
+    // Width, above
+    if root.size: Dashes { x: root.left; y: root.line-y; length: root.offset; down: true; ink: root.ink; }
+    if root.size: Dashes { x: root.right - 2px; y: root.line-y; length: root.offset; down: true; ink: root.ink; }
+    if root.size: Rectangle { x: root.left; y: root.line-y - 1px; width: root.picture-w; height: 2px; background: root.ink; }
+    if root.size: Arrow { x: root.left; y: root.line-y; dir: 0; ink: root.ink; }
+    if root.size: Arrow { x: root.right; y: root.line-y; dir: 1; ink: root.ink; }
+    if root.size: Label {
+        x: Math.round((root.left + (root.picture-w - self.width) / 2) / 2px) * 2px;
+        y: root.line-y - root.gap - self.height;
+        value: root.real-w;
+        ground: root.ink;
+    }
+
+    // Height, on the right
+    if root.size: Dashes { x: root.right; y: root.top; length: root.offset; ink: root.ink; }
+    if root.size: Dashes { x: root.right; y: root.bottom - 2px; length: root.offset; ink: root.ink; }
+    if root.size: Rectangle { x: root.line-x - 1px; y: root.top; width: 2px; height: root.picture-h; background: root.ink; }
+    if root.size: Arrow { x: root.line-x; y: root.top; dir: 2; ink: root.ink; }
+    if root.size: Arrow { x: root.line-x; y: root.bottom; dir: 3; ink: root.ink; }
+    if root.size: Label {
+        x: root.line-x + root.gap;
+        y: Math.round((root.top + (root.picture-h - self.height) / 2) / 2px) * 2px;
+        value: root.real-h;
+        ground: root.ink;
+    }
+
+    // Icon height, on the left
+    if root.icon-h > 0: Dashes { x: root.left - root.offset; y: root.icon-top; length: root.offset; ink: root.ink; }
+    if root.icon-h > 0: Dashes { x: root.left - root.offset; y: root.icon-bottom - 2px; length: root.offset; ink: root.ink; }
+    if root.icon-h > 0: Rectangle { x: root.left - root.offset - 1px; y: root.icon-top; width: 2px; height: root.icon-bottom - root.icon-top; background: root.ink; }
+    if root.icon-h > 0: Arrow { x: root.left - root.offset; y: root.icon-top; dir: 2; ink: root.ink; }
+    if root.icon-h > 0: Arrow { x: root.left - root.offset; y: root.icon-bottom; dir: 3; ink: root.ink; }
+    if root.icon-h > 0: Label {
+        x: root.left - root.offset - root.gap - self.width;
+        y: Math.round(((root.icon-top + root.icon-bottom - self.height) / 2) / 2px) * 2px;
+        value: root.icon-h;
+        ground: root.ink;
+    }
+}
