@@ -132,7 +132,9 @@ tar czf - \
     -C "$(cd "$(dirname "$0")" && pwd)" . \
   | run "mkdir -p ~/$DEST && tar xzf - -C ~/$DEST"
 
-# Where the binary to install ends up, which is what --cross changes.
+# Where the binary to install ends up, which is what --cross changes. The tilde is
+# the device's home, expanded in the command it is put into there.
+# shellcheck disable=SC2088
 BUILT="~/$DEST/target/release/flipctl"
 
 # The commit Settings > System info names, worked out here because the copy above has
@@ -191,6 +193,7 @@ if [ "$CROSS" = yes ]; then
     echo "== cross-built in $((SECONDS - started))s =="
     # Pushed as a file rather than built there, so the install below is the same
     # rename either way.
+    # shellcheck disable=SC2088
     BUILT="~/$DEST/flipctl.cross"
     run "mkdir -p ~/$DEST" </dev/null
     run "cat > ~/$DEST/flipctl.cross && chmod 755 ~/$DEST/flipctl.cross" \
@@ -245,7 +248,8 @@ if [ "$MODE" = panel ]; then
     echo "== releasing the panel from cog and the prototype =="
     # Only what is actually up. A machine that never had the prototype installed
     # otherwise answers "Unit fake-flipctl-node-server.service not loaded", which
-    # reads as a failure when it is the normal state.
+    # reads as a failure when it is the normal state. Expanded on the device.
+    # shellcheck disable=SC2016
     run 'for u in cog-seat1 fake-flipctl-node-server; do
              if [ "$(systemctl is-active $u.service 2>/dev/null)" = active ]; then
                  echo "stopping $u"
