@@ -344,3 +344,35 @@ fn the_update_page_hands_debug_mode_to_the_loop() {
     assert_eq!(view.take_debug(), Some(true));
     assert_eq!(view.take_debug(), None, "taking it clears it");
 }
+
+/// The comparison page stops comparing when the prototype feed fails: its last
+/// frame stays on screen marked stale, the overlay and percentage freeze, and
+/// counting resumes once a fresh prototype frame arrives.
+///
+/// Runs the page's own script under node with mocked DOM and HTTP responses, the
+/// way the issue was reproduced. node is not part of the build, so the test says
+/// it is skipped when the tool is missing rather than failing.
+#[test]
+fn compare_page_pauses_when_the_prototype_feed_fails() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let page = manifest.join("src/remote/compare.html");
+    let text = std::fs::read_to_string(&page).expect("read compare.html");
+    assert!(text.contains("id=\"peerStale\""), "compare.html has the stale hint");
+    assert!(text.contains("function peerFeedStale("), "compare.html has the stale decision");
+
+    let harness = manifest.join("tests/compare_page.js");
+    let out = match std::process::Command::new("node").arg(&harness).arg(&page).output() {
+        Ok(out) => out,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            eprintln!("compare_page.js: skipped, node is not installed");
+            return;
+        }
+        Err(e) => panic!("run node: {e}"),
+    };
+    assert!(
+        out.status.success(),
+        "node harness failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
