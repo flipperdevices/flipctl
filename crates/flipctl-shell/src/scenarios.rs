@@ -92,13 +92,13 @@ impl Run {
 
     /// The label of the selected row in the open menu.
     fn selected(&self) -> &'static str {
-        let m = menu::machine();
+        let m = self.shell.machine;
         menu::label(self.shell.menu.row(&m).unwrap(), &m)
     }
 
     /// Down until the row called `label` is selected.
     fn select(&mut self, label: &str) {
-        let count = self.shell.menu.rows(&menu::machine()).len();
+        let count = self.shell.menu.rows(&self.shell.machine).len();
         for _ in 0..count {
             if self.selected() == label {
                 return;
@@ -205,7 +205,7 @@ fn esc_goes_home_from_any_depth() {
 fn reboot_appears_in_debug_mode_and_is_asked_for_not_done() {
     let mut run = Run::new();
     run.open(&["Settings", "System"]);
-    let m = menu::machine();
+    let m = run.shell.machine;
     assert!(!run.shell.menu.rows(&m).iter().any(|r| menu::label(r, &m) == "Reboot"));
     run.select("Debug Mode");
     run.press(FlipperKey::Ok);

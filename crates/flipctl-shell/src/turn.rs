@@ -421,7 +421,7 @@ impl Shell {
             // proves the labels line up with the hardware instead of us
             // assuming it.
             let slot = FlipperKey::SOFT_ROW.iter().position(|k| *k == event.key);
-            let menu_labels = menu::menu_labels(self.menu.row(&menu::machine()));
+            let menu_labels = menu::menu_labels(self.menu.row(&self.machine));
             match slot {
                 Some(i) if menu_labels[i].is_empty() => {
                     eprintln!("key {} -> slot {i}, no label", event.key.name())
@@ -714,7 +714,7 @@ impl Shell {
             Duration::from_millis(timing::ICON_FRAME_MS as u64)
         };
         if lp.auto && lp.last_auto.elapsed() >= auto_period {
-            self.menu.step(&menu::machine());
+            self.menu.step(&self.machine);
             lp.last_auto = Instant::now();
         }
 

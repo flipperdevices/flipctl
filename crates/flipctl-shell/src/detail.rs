@@ -543,7 +543,7 @@ impl crate::panel::Shell {
     pub(crate) fn open_detail(&mut self, which: Detail) {
         // A `5G Modem` entry opens its own modem.
         let live = if which == Detail::Modem {
-            Live::modem(self.menu.modem_key(&menu::machine()))
+            Live::modem(self.menu.modem_key(&self.machine))
         } else {
             Live::open(which)
         };

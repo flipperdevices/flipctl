@@ -53,12 +53,13 @@ pub fn can_host_apps() -> bool {
     }
 }
 
-/// The machine the menus read.
+/// The machine the menus read, asked once: the shell keeps the answer.
 pub fn machine() -> System {
     System { apps: can_host_apps() }
 }
 
 /// The machine this runs on.
+#[derive(Clone, Copy)]
 pub struct System {
     /// Apps can be hosted: the compositor is the shell's to know about.
     pub apps: bool,
@@ -213,7 +214,7 @@ impl crate::panel::Shell {
     /// The menu's rows on the window, if anything they show has changed.
     pub(crate) fn bind_menu(&mut self) {
         if self.menu.take_dirty() {
-            let view = self.menu.view(&machine(), &self.net_now);
+            let view = self.menu.view(&self.machine, &self.net_now);
             bind(&self.screen, &view, self.router.at() == Screen::Menu);
             self.nav.head_card = view.head_card;
         }
@@ -373,7 +374,7 @@ impl crate::panel::Shell {
     /// each level of the stack, the open one included, is pointed back at the row it
     /// had selected. The Debug Mode row and the System Update page both come here.
     pub(crate) fn set_debug(&mut self, on: bool) {
-        let m = machine();
+        let m = self.machine;
         let held = self.menu.hold(&m);
         if self.effects.allow(format!("save debug mode {on}")) {
             flipper_sys::settings::set_debug_mode(on);
@@ -395,7 +396,7 @@ impl crate::panel::Shell {
         labelled_soft: bool,
     ) {
         if on_menu_now {
-            if let Some(out) = self.menu.key(event, &machine(), &self.net_now) {
+            if let Some(out) = self.menu.key(event, &self.machine, &self.net_now) {
                 self.run_menu(out, flipper_sys::boot::Kernels::default());
                 return;
             }
@@ -415,13 +416,13 @@ impl crate::panel::Shell {
 
     /// Run on a light pattern's row, once it has flashed: show it on the LEDs.
     pub(crate) fn preview_act(&mut self) {
-        let out = self.menu.preview(&machine());
+        let out = self.menu.preview(&self.machine);
         self.run_all(out);
     }
 
     /// Ok on a menu row, once it has flashed: do what the row says.
     pub(crate) fn menu_act(&mut self, kernels: flipper_sys::boot::Kernels) -> Turn {
-        let Some(out) = self.menu.act(&machine(), &self.net_now) else {
+        let Some(out) = self.menu.act(&self.machine, &self.net_now) else {
             return Turn::Next;
         };
         self.run_menu(out, kernels);
@@ -431,7 +432,7 @@ impl crate::panel::Shell {
     /// The Network menu's modem rows, when a modem came, went or changed.
     pub(crate) fn modem_rows_tick(&mut self) {
         if std::ptr::eq(self.menu.menu(), &NETWORK) && self.router.at() == Screen::Menu {
-            let fresh = machine().modems();
+            let fresh = self.machine.modems();
             if fresh != self.nav.modem_entries {
                 self.nav.modem_entries = fresh;
                 self.menu.redraw();
@@ -481,7 +482,7 @@ impl crate::panel::Shell {
 
     /// The menu's rows, scroll, selection and soft-key labels.
     pub(crate) fn menu_view_tick(&mut self) {
-        let m = machine();
+        let m = self.machine;
         self.menu.clamp(&m);
         self.bind_menu();
         self.screen.set_selected(self.menu.selected);

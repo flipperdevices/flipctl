@@ -164,6 +164,7 @@ pub(crate) struct Shell {
     pub(crate) mgr: crate::apps::Manager,
     /// The menus' view model.
     pub(crate) menu: flipper_vmodel::menu::Nav,
+    pub(crate) machine: crate::menu::System,
     pub(crate) nav: crate::menu::Shown,
     /// Which screen is showing: decided here, and only told to the window.
     pub(crate) router: crate::router::Router,
@@ -228,6 +229,7 @@ struct Outside {
     usb_settle: Option<std::time::Instant>,
     /// The folders apps are found in, the later one winning a name both hold.
     app_roots: Vec<std::path::PathBuf>,
+    machine: crate::menu::System,
     effects: Effects,
 }
 
@@ -248,6 +250,7 @@ impl Shell {
             charging: flipper_sys::charging::Charging::spawn(),
             usb_settle: Some(std::time::Instant::now()),
             app_roots: flipper_host::app::roots(),
+            machine: crate::menu::machine(),
             effects: Effects::live(),
         };
         Self::over(
@@ -276,6 +279,8 @@ impl Shell {
             charging: flipper_sys::charging::Charging::inert(),
             usb_settle: None,
             app_roots,
+            // Whatever the machine running the tests has installed.
+            machine: crate::menu::System { apps: true },
             effects: Effects::recorded(),
         };
         #[cfg(feature = "remote")]
@@ -350,8 +355,9 @@ impl Shell {
             mgr: Manager::default(),
             router: crate::router::Router::new(),
             menu: menu::Nav::default(),
+            machine: outside.machine,
             nav: menu::Shown {
-                modem_entries: flipper_vmodel::menu::Machine::modems(&menu::machine()),
+                modem_entries: flipper_vmodel::menu::Machine::modems(&outside.machine),
                 arrow: None,
                 labels_shown: menu::SOFT_LABELS,
                 head_card: false,
