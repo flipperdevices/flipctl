@@ -32,6 +32,10 @@
     background: #fff;
     border: 1px solid var(--rule);
   }
+  /* A failed prototype fetch keeps its last frame on screen, dimmed so it is not
+     mistaken for a live picture. */
+  #peer.stale { opacity: .4; filter: grayscale(1); }
+  #peerStale { color: #FF8200; }
   /* Stacked view puts the two screens directly above one another, which is the
      only way to judge a one-pixel difference. */
   body.stack .pair { flex-direction: column; }
@@ -102,7 +106,7 @@
       <canvas id="mine" class="screen" width="256" height="144"></canvas>
     </figure>
     <figure>
-      <figcaption><span class="name">prototype</span><span class="note">fake-flipctl2 via cog on the panel</span></figcaption>
+      <figcaption><span class="name">prototype</span><span class="note">fake-flipctl2 via cog on the panel</span><span class="note" id="peerStale" hidden>feed unavailable, showing last frame</span></figcaption>
       <canvas id="peer" class="screen" width="256" height="144"></canvas>
     </figure>
   </div>
@@ -179,9 +183,13 @@ const legend = document.getElementById('legend');
 const mineBlit = new GreyBlitter(mineCtx, W, H);
 const overImg = overCtx.createImageData(W, H);
 const overWords = new Uint32Array(overImg.data.buffer);
+const peerCanvas = document.getElementById('peer');
+const peerStaleNote = document.getElementById('peerStale');
 
 // Latest greyscale from each side, or null until one arrives.
 let mineGrey = null, peerGrey = null;
+// True after a failed prototype fetch, until a fresh frame has been loaded.
+let peerStale = false;
 let blinkPhase = 0;
 
 // Anything closer than this counts as agreement: the prototype's frame arrives as
@@ -192,8 +200,22 @@ const word = v => 0xff000000 | (v << 16) | (v << 8) | v;
 const rgb = (r, g, b) => 0xff000000 | (b << 16) | (g << 8) | r;
 const ink = v => v < 128;
 
+// Whether a prototype response means the feed is unavailable. 200 carries a new
+// frame and 204 means the prototype has none yet, so only those two keep the
+// comparison live. A null status stands for a request that threw.
+function peerFeedStale(status) {
+  return status !== 200 && status !== 204;
+}
+
+function setPeerStale(stale) {
+  if (peerStale === stale) return;
+  peerStale = stale;
+  peerCanvas.classList.toggle('stale', stale);
+  peerStaleNote.hidden = !stale;
+}
+
 function computeOverlay() {
-  if (!mineGrey || !peerGrey) return;
+  if (!mineGrey || !peerGrey || peerStale) return;
   const mode = modeSel.value;
   const t = Number(mixInput.value) / 100;
   let differing = 0;
@@ -270,7 +292,9 @@ flipperStream((grey, x, y, w, h) => {
   for (;;) {
     try {
       const res = await fetch('peer.png', { cache: 'no-store' });
-      if (res.status === 200) {
+      if (peerFeedStale(res.status)) {
+        setPeerStale(true);
+      } else if (res.status === 200) {
         const bmp = await createImageBitmap(await res.blob());
         peerCtx.drawImage(bmp, 0, 0, W, H);
         sctx.drawImage(bmp, 0, 0, W, H);
@@ -280,9 +304,13 @@ flipperStream((grey, x, y, w, h) => {
         // The prototype only paints greys, so any channel is its value.
         for (let i = 0, j = 0; i < grey.length; i++, j += 4) grey[i] = rgba[j];
         peerGrey = grey;
+        setPeerStale(false);
         drawOverlay();
       }
-    } catch (e) { /* keep the last frame */ }
+    } catch (e) {
+      // Keep the last frame on screen, but stop comparing against it.
+      setPeerStale(true);
+    }
     await new Promise(r => setTimeout(r, 100));
   }
 })();
