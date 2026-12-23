@@ -1419,15 +1419,19 @@ name = "flipctl"
 version = "0.1.0"
 dependencies = [
  "flipctl-shell",
- "flipper-ui",
+ "flipper-host",
+ "flipper-sys",
 ]
 
 [[package]]
 name = "flipctl-app"
 version = "0.1.0"
 dependencies = [
+ "flipper-host",
+ "flipper-sys",
  "flipper-tokens",
  "flipper-ui",
+ "flipper-vmodel",
  "i-slint-common",
  "png 0.17.16",
  "slint",
@@ -1438,21 +1442,42 @@ dependencies = [
 name = "flipctl-shell"
 version = "0.1.0"
 dependencies = [
+ "flipper-boot",
+ "flipper-host",
+ "flipper-remote",
+ "flipper-sys",
  "flipper-ui",
+ "flipper-vmodel",
  "png 0.17.16",
  "qrcodegen",
  "slint",
 ]
 
 [[package]]
+name = "flipper-boot"
+version = "0.1.0"
+dependencies = [
+ "flipper-log",
+ "flipper-sys",
+ "flipper-vmodel",
+]
+
+[[package]]
 name = "flipper-boot-menu"
 version = "0.1.0"
 dependencies = [
+ "flipper-boot",
+ "flipper-sys",
  "flipper-tokens",
  "flipper-ui",
+ "flipper-vmodel",
  "slint",
  "slint-build",
 ]
+
+[[package]]
+name = "flipper-data"
+version = "0.1.0"
 
 [[package]]
 name = "flipper-gfx"
@@ -1473,6 +1498,7 @@ version = "0.1.0"
 dependencies = [
  "backhand",
  "base64",
+ "flipper-data",
  "flipper-gfx",
  "flipper-log",
  "flipper-sys",
@@ -1492,9 +1518,20 @@ name = "flipper-log"
 version = "0.1.0"
 
 [[package]]
+name = "flipper-remote"
+version = "0.1.0"
+dependencies = [
+ "flipper-gfx",
+ "flipper-host",
+ "flipper-sys",
+ "flipper-vmodel",
+]
+
+[[package]]
 name = "flipper-sys"
 version = "0.1.0"
 dependencies = [
+ "flipper-data",
  "flipper-log",
  "libc",
  "serde_json",
@@ -1514,14 +1551,23 @@ version = "0.1.0"
 dependencies = [
  "cursive",
  "flipper-gfx",
- "flipper-host",
  "flipper-log",
  "flipper-sys",
  "flipper-tokens",
+ "flipper-vmodel",
  "libc",
  "png 0.17.16",
  "slint",
  "slint-build",
+]
+
+[[package]]
+name = "flipper-vmodel"
+version = "0.1.0"
+dependencies = [
+ "flipper-data",
+ "flipper-gfx",
+ "flipper-log",
 ]
 
 [[package]]

@@ -1,0 +1,13 @@
+[package]
+name = "flipper-boot"
+# Literal rather than inherited, like flipper-ui: an app's build takes these crates
+# by path from outside the workspace.
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Runs what the boot menu asks for, for flipctl and the boot menu image alike"
+
+[dependencies]
+flipper-log = { path = "../flipper-log" }
+flipper-sys = { path = "../flipper-sys" }
+flipper-vmodel = { path = "../flipper-vmodel" }

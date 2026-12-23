@@ -36,6 +36,7 @@ bundle = ["dep:backhand"]
 
 [dependencies]
 flipper-gfx = { path = "../flipper-gfx" }
+flipper-data = { path = "../flipper-data" }
 flipper-log = { path = "../flipper-log" }
 flipper-sys = { path = "../flipper-sys" }
 libc = "0.2"

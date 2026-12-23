@@ -17,4 +17,5 @@ gpu = ["flipctl-shell/gpu"]
 
 [dependencies]
 flipctl-shell = { path = "../../crates/flipctl-shell" }
-flipper-ui.workspace = true
+flipper-host = { path = "../../crates/flipper-host" }
+flipper-sys = { path = "../../crates/flipper-sys" }

@@ -1,0 +1,15 @@
+[package]
+name = "flipper-remote"
+# Literal rather than inherited, like flipper-ui: an app's build takes these crates
+# by path from outside the workspace.
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The browser view: watch the panel, press its buttons, install apps and update from a PC"
+
+[dependencies]
+flipper-gfx = { path = "../flipper-gfx" }
+flipper-host = { path = "../flipper-host" }
+flipper-sys = { path = "../flipper-sys" }
+# How readings show, shared with the panel.
+flipper-vmodel = { path = "../flipper-vmodel" }

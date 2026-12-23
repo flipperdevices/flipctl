@@ -64,21 +64,27 @@ fn a_sized_gauge_column_clears_its_label() {
     // A short percentage fits the fixed column, so an app labelling its gauge the
     // way the battery screen does lines up with it.
     let pct = flipper_ui::font::ROW.text_width("99%");
-    assert_eq!(flipper_ui::layout::gauge_col_fit(pct), metric::GAUGE_COL);
+    assert_eq!(flipper_vmodel::layout::gauge_col_fit(pct), metric::GAUGE_COL);
 
     // "100%" does not fit, and a sized gauge moves rather than overlapping: 2px,
     // once, as the reading tops out. An app that wants the bar to hold still pads
     // the label to a fixed width, which is the app's call to make. A first-party
     // screen never moves, which is what the fixed column is for.
     let full = flipper_ui::font::ROW.text_width("100%");
-    assert_eq!(flipper_ui::layout::gauge_col_fit(full), i32::from(full) + metric::GAUGE_LABEL_GAP);
+    assert_eq!(
+        flipper_vmodel::layout::gauge_col_fit(full),
+        i32::from(full) + metric::GAUGE_LABEL_GAP
+    );
 
     // No label, no column: the bar starts at the margin.
-    assert_eq!(flipper_ui::layout::gauge_col_fit(0), 0);
+    assert_eq!(flipper_vmodel::layout::gauge_col_fit(0), 0);
 
     // A word does not fit, and pushes the bar right by its own width plus the gap.
     let word = flipper_ui::font::ROW.text_width("Download");
-    assert_eq!(flipper_ui::layout::gauge_col_fit(word), i32::from(word) + metric::GAUGE_LABEL_GAP);
+    assert_eq!(
+        flipper_vmodel::layout::gauge_col_fit(word),
+        i32::from(word) + metric::GAUGE_LABEL_GAP
+    );
     assert!(
         i32::from(word) + metric::GAUGE_LABEL_GAP > metric::GAUGE_COL,
         "the test is pointless if the word fits the fixed column"

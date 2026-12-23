@@ -136,9 +136,9 @@ fn key_names_round_trip() {
 /// and `run`, so pressing the labelled key did nothing.
 #[test]
 fn the_button_bar_has_one_slot_per_soft_key() {
-    use flipper_ui::layout::{soft_row_width, soft_slot_x};
     use flipper_ui::theme::metric;
     use flipper_ui::FlipperKey;
+    use flipper_vmodel::layout::{soft_row_width, soft_slot_x};
 
     let slots = FlipperKey::SOFT_ROW.len() as i32;
     assert_eq!(slots, 5);

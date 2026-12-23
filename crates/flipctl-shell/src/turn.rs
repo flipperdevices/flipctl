@@ -3,9 +3,9 @@
 
 use std::time::{Duration, Instant};
 
+use flipper_sys::source::Source;
 use flipper_ui::evdev::EvdevSource;
 use flipper_ui::slint_render::render_into;
-use flipper_ui::source::Source;
 use flipper_ui::theme::timing;
 use flipper_ui::ui::Screen;
 #[cfg(feature = "remote")]
@@ -15,7 +15,7 @@ use flipper_ui::{FlipperKey, Frame, InputSource, PANEL_H, PANEL_W};
 use crate::apps::Deps;
 use crate::dialog::KbFor;
 use crate::panel::{Key, PanelOut, Shell, Turn};
-use crate::{detail, menu, wifi};
+use crate::{detail, menu};
 
 /// How a turn ended.
 #[derive(PartialEq, Eq, Debug)]
@@ -33,7 +33,7 @@ pub(crate) struct Loop {
     pub(crate) auto: bool,
     pub(crate) bench: bool,
     pub(crate) max_frames: Option<u64>,
-    pub(crate) kernels: flipper_ui::boot::Kernels,
+    pub(crate) kernels: flipper_sys::boot::Kernels,
     /// Every key, with the state that decides what happens to it: FLIPCTL_KEYLOG=1.
     pub(crate) keylog: bool,
     /// The buttons, which may appear after we start, and when they were last looked for.
@@ -41,7 +41,7 @@ pub(crate) struct Loop {
     pub(crate) look_for_input: bool,
     pub(crate) looked_for_input: Instant,
     /// The socket a desktop hands a bundle to.
-    pub(crate) ipc: Option<flipper_ui::ipc::Listener>,
+    pub(crate) ipc: Option<flipper_host::ipc::Listener>,
     /// Animated icons advance while a row is selected. Driven here rather than by
     /// Slint's animation-tick so the loop knows a repaint is due.
     pub(crate) tick: i32,
@@ -63,7 +63,7 @@ pub(crate) struct Loop {
     pub(crate) last_auto: Instant,
     /// The bar polls sysfs on its own cadence and only reports a change, so an
     /// unchanged battery reading never dirties the screen.
-    pub(crate) status: flipper_ui::StatusSource,
+    pub(crate) status: flipper_sys::StatusSource,
     /// Merged queue so panel buttons and browser clicks take the same path.
     pub(crate) pending_input: Vec<flipper_ui::KeyEvent>,
     /// The browser view's presses, kept apart only so a console app in front can tell
@@ -85,7 +85,7 @@ impl Loop {
             auto: false,
             bench: false,
             max_frames: None,
-            kernels: flipper_ui::boot::Kernels::default(),
+            kernels: flipper_sys::boot::Kernels::default(),
             keylog: false,
             input: None,
             look_for_input: false,
@@ -102,7 +102,7 @@ impl Loop {
             commit_worst: Duration::ZERO,
             started: Instant::now(),
             last_auto: Instant::now(),
-            status: flipper_ui::StatusSource::fixed(flipper_ui::status::Status::default()),
+            status: flipper_sys::StatusSource::fixed(flipper_sys::status::Status::default()),
             pending_input: Vec::new(),
             pending_remote: Vec::new(),
             was_app_panel: false,
@@ -129,7 +129,7 @@ impl Shell {
     /// radios and the USB-C port always, the routing table while its page is open.
     fn sources(&self) -> Vec<&dyn Source> {
         let mut all: Vec<&dyn Source> = vec![&self.net, &self.usb.watch];
-        if let Some(detail::Live::Routing(routes)) = self.detail_page.live.as_ref() {
+        if let Some(routes) = self.detail_feeds.source() {
             all.push(routes);
         }
         all
@@ -421,11 +421,7 @@ impl Shell {
             // proves the labels line up with the hardware instead of us
             // assuming it.
             let slot = FlipperKey::SOFT_ROW.iter().position(|k| *k == event.key);
-            let menu_labels = menu::menu_labels(
-                menu::rows(self.nav.stack.last().unwrap().0)
-                    .get(self.nav.selected as usize)
-                    .copied(),
-            );
+            let menu_labels = menu::menu_labels(self.menu.row(&menu::machine()));
             match slot {
                 Some(i) if menu_labels[i].is_empty() => {
                     eprintln!("key {} -> slot {i}, no label", event.key.name())
@@ -439,7 +435,7 @@ impl Shell {
                 "  handled on   screen={:?} switcher={} stack={}",
                 self.router.at(),
                 if self.deck.switcher.is_some() { "open" } else { "closed" },
-                self.nav.stack.len()
+                self.menu.stack.len()
             );
 
             // A labelled soft key must do something, or the label is a lie.
@@ -671,10 +667,9 @@ impl Shell {
                 Screen::Detail | Screen::Ethernet | Screen::Modem | Screen::Switcher
             )
         {
-            self.detail_page.live = None;
-            self.detail_page.eth_open = false;
-            self.detail_page.eth_scroll = 0.0;
+            self.detail_page.close();
         }
+        self.detail_feeds.follow(&self.detail_page);
         // Stepped out of rather than backed out of: the deck, an app launched over
         // it, anything that changes the screen without the menu's own Back. Same
         // principle as a screen's pollers, and the same two exceptions -- the deck
@@ -683,21 +678,22 @@ impl Shell {
         if self.boot_screen.menu.is_some()
             && !matches!(self.router.at(), Screen::Boot | Screen::Switcher)
             && !(self.router.at() == Screen::TextInput
-                && matches!(self.keyboard.purpose, KbFor::Profile(_)))
+                && matches!(self.keyboard.purpose, KbFor::Boot))
         {
             self.close_boot();
         }
-        if self.wifi_page.live.is_some()
+        if self.wifi_page.is_open()
             && !matches!(self.router.at(), Screen::Wifi | Screen::Switcher)
             // The passphrase keyboard is this page's own: the scan list is still
             // open behind it and the join it is collecting for needs the watcher.
             && !(self.router.at() == Screen::TextInput
-                && matches!(self.keyboard.purpose, KbFor::Passphrase { .. }))
+                && matches!(self.keyboard.purpose, KbFor::Wifi))
         {
-            self.wifi_page.live = None;
-            self.wifi_page.op = None;
-            self.wifi_page.toast = None;
-            self.wifi_page.modal = wifi::Modal::None;
+            self.wifi_page.close();
+        }
+        // Its reads are the page's, gone with it however it was left.
+        if !self.wifi_page.is_open() {
+            self.wifi_feeds = None;
         }
 
         // A modem came, went, or its entry says something new.
@@ -718,8 +714,7 @@ impl Shell {
             Duration::from_millis(timing::ICON_FRAME_MS as u64)
         };
         if lp.auto && lp.last_auto.elapsed() >= auto_period {
-            self.nav.selected = (self.nav.selected + 1)
-                .rem_euclid(menu::rows(self.nav.stack.last().unwrap().0).len() as i32);
+            self.menu.step(&menu::machine());
             lp.last_auto = Instant::now();
         }
 
@@ -757,8 +752,8 @@ impl Shell {
         // first frame drawn after a row lights up is frame 1. Without the reset a
         // newly selected row can land on frame 0, which is what the unselected row
         // was already showing, and the motion is missed entirely.
-        if self.nav.selected != lp.last_selected {
-            lp.last_selected = self.nav.selected;
+        if self.menu.selected != lp.last_selected {
+            lp.last_selected = self.menu.selected;
             lp.tick = 0;
             lp.icon_tick = Instant::now();
             self.screen.set_tick(lp.tick);

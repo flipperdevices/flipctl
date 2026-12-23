@@ -6,7 +6,7 @@
 //! over `a` over `z`, and the number row's lift range works out at 13px.
 
 use flipper_ui::key::FlipperKey::{Back, Down, Edit, Left, Ok, Right, Run, Up, View};
-use flipper_ui::keyboard::{self, Exit, Focus, Grid, Layout, Shift, TextInput};
+use flipper_vmodel::keyboard::{self, Exit, Focus, Grid, Layout, Shift, TextInput};
 
 /// Press a key with the text always considered valid.
 fn press(input: &mut TextInput, key: flipper_ui::key::FlipperKey) -> Option<Exit> {

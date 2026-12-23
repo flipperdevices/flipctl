@@ -20,17 +20,17 @@ pub fn png(
     };
     use crate::dialog::{apply_text_input, DIALOG_MAX_LINES, DIALOG_TEXT_W};
     use crate::screens::{apply_idle, apply_status, show_idle_anim};
-    use crate::{detail, menu, wifi};
+    use crate::{detail, menu};
 
     let window = FlipperSlintPlatform::install();
     // Root defaults to the idle screen, which is what a headless render shows.
     let screen = menu::build();
     screen.show().expect("show");
-    let mut status = flipper_ui::StatusSource::new(Duration::from_millis(0));
+    let mut status = flipper_sys::StatusSource::new(Duration::from_millis(0));
     if let Some(now) = status.poll() {
         apply_status(&screen, now);
     }
-    apply_idle(&screen, &flipper_ui::status::Idle::read_all(), 0);
+    apply_idle(&screen, &flipper_sys::status::Idle::read_all(), 0);
     if let Some(slot) = press {
         screen.set_idle_pressed_slot(slot);
     }
@@ -46,7 +46,7 @@ pub fn png(
             screen.set_idle_anim_frame(select.unwrap_or(0));
         }
         Some("basic") => {
-            let (line, _) = flipper_ui::mascot::JOKES[0];
+            let (line, _) = flipper_vmodel::mascot::JOKES[0];
             screen.set_idle_classic(false);
             screen.set_has_profile(true);
             screen.set_profile("Basic".into());
@@ -62,13 +62,13 @@ pub fn png(
     // Any menu level can be rendered on its own, which is the only way to check a
     // submenu's geometry without a device in front of you.
     if let Some(name) = which.as_deref().filter(|n| !matches!(*n, "desktop" | "basic")) {
-        let net = flipper_ui::net::NetSource::spawn().get();
+        let net = flipper_sys::net::NetSource::spawn().get();
         // The Network menu's 5G Modem entries come from ModemManager, which the
         // watcher reads on a thread of its own: give it its first reading.
         if name == "network" {
             let until = std::time::Instant::now() + Duration::from_secs(3);
-            let _ = flipper_ui::modem_manager::modems();
-            while flipper_ui::modem_manager::generation() == 0 && std::time::Instant::now() < until
+            let _ = flipper_sys::modem_manager::modems();
+            while flipper_sys::modem_manager::generation() == 0 && std::time::Instant::now() < until
             {
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -96,11 +96,15 @@ pub fn png(
     if let Some(name) =
         which.as_deref().filter(|n| matches!(*n, "manager" | "manager-info" | "manager-install"))
     {
-        let apps = flipper_ui::bundle::discover_all(&flipper_ui::app::roots());
+        let apps = flipper_host::bundle::discover_all(&flipper_host::app::roots());
         let at = select.unwrap_or(0).max(0) as usize;
         if name == "manager-install" {
-            let (offers, pickable) = match flipper_ui::catalogue::fetch_index() {
-                Ok(offers) => (offer_labels(&offers, &flipper_ui::app::roots()), true),
+            let (offers, pickable) = match flipper_host::catalogue::fetch_index() {
+                Ok(offers) => {
+                    let here =
+                        flipper_host::catalogue::installed(&offers, &flipper_host::app::roots());
+                    (offer_labels(&offers, &here), true)
+                }
                 Err(e) => (offer_notice(&e.short()), false),
             };
             // Scrolled far enough to show the selected row, so a list longer than the
@@ -111,8 +115,8 @@ pub fn png(
             screen.set_screen(Screen::Manager);
         } else if name == "manager-info" {
             if let Some(app) = apps.get(at) {
-                let rows = manager_info_rows(app);
-                screen.set_detail_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
+                let rows = manager_info_rows(app, flipper_host::app::footprint(app));
+                screen.set_detail_rows(detail::detail_rows(&rows));
                 let remove = if app.shipped() { "" } else { "Uninstall" };
                 screen.set_detail_buttons(menu::labels(&["", "", "", "Run", remove]));
                 screen.set_breadcrumb(manager_info_trail(app).as_str().into());
@@ -140,10 +144,11 @@ pub fn png(
             _ => None,
         };
         if let Some(want) = want {
-            let mut open = detail::Live::open(want);
+            let mut page = detail::Page::default();
+            let first = page.open(detail::Live::open(want));
             // The 5G Modem app's pages by name, and its main page's cursor by --select.
-            if let detail::Live::Modem(m) = &mut open {
-                use flipper_ui::modem::Page;
+            if let Some(detail::Live::Modem(m)) = page.live.as_mut() {
+                use flipper_vmodel::modem::Page;
                 m.page = match name {
                     "modem-device" => Page::Device,
                     "modem-sim" => Page::Sim,
@@ -156,42 +161,50 @@ pub fn png(
                     m.selected = select.unwrap_or(0).max(0) as usize;
                 }
             }
+            let mut feeds = detail::Feeds::default();
+            feeds.follow(&page);
+            for out in first {
+                if let flipper_vmodel::screen::Outcome::Fetch(fetch) = out {
+                    feeds.fetch(fetch);
+                }
+            }
             // The pollers are threads; give the first fetch a moment to land. The
             // modem's: its focus asks ModemManager for the SIM, the bearer and the
             // cells, and the speed needs two readings a second apart.
             std::thread::sleep(Duration::from_millis(1200));
-            if let detail::Live::Modem(m) = &open {
-                m.take_dirty();
+            feeds.pump(&mut page);
+            if page.modem().is_some() {
                 std::thread::sleep(Duration::from_millis(1100));
-                m.take_dirty();
+                feeds.pump(&mut page);
             }
             let applying = detail::Applying::No;
+            // The two update screens read the build server in a thread. A frame of
+            // one saying so is not the frame worth looking at, so this waits for the
+            // answer, bounded: a server that is down still gets its frame.
+            let loading = |page: &detail::Page| match &page.live {
+                Some(detail::Live::Update(u)) => u.loading(),
+                Some(detail::Live::Profile(p)) => p.loading() || p.checking_parts(),
+                _ => false,
+            };
+            let until = std::time::Instant::now() + Duration::from_secs(30);
+            while loading(&page) && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(50));
+                feeds.pump(&mut page);
+            }
+            let open = page.live.as_ref().expect("opened above");
             // Ethernet draws cards on its own screen rather than rows.
-            if let detail::Live::Ethernet(w) = &open {
-                screen.set_eth_links(slint::ModelRc::new(slint::VecModel::from(
-                    detail::eth_links(&w.get()),
-                )));
+            if let detail::Live::Ethernet(ifaces) = open {
+                screen.set_eth_links(detail::eth_cards(&detail::eth_links(ifaces)));
                 screen.set_eth_selected(select.unwrap_or(0));
                 screen.set_breadcrumb("> Network > Ethernet".into());
                 screen.set_screen(Screen::Ethernet);
             }
-            // The two update screens read the build server in a thread. A frame of
-            // one saying so is not the frame worth looking at, so this waits for the
-            // answer, bounded: a server that is down still gets its frame.
-            let loading = |open: &detail::Live| match open {
-                detail::Live::Update(u) => u.loading(),
-                detail::Live::Profile(p) => p.loading() || p.checking_parts(),
-                _ => false,
-            };
-            let until = std::time::Instant::now() + Duration::from_secs(30);
-            while loading(&open) && std::time::Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(50));
-                open.take_dirty();
-            }
             let rows = open.rows(&applying);
             if name.ends_with("-qr") {
                 screen.set_detail_qr(
-                    open.qr_lines().and_then(|l| detail::qr_image(&l)).unwrap_or_default(),
+                    open.qr_lines(detail::COMMIT)
+                        .and_then(|l| detail::qr_image(&l))
+                        .unwrap_or_default(),
                 );
                 screen.set_detail_buttons(menu::labels(&["", "", "", "", ""]));
             } else {
@@ -199,9 +212,9 @@ pub fn png(
                     &open.buttons(&applying, select.unwrap_or(0)),
                 ));
             }
-            screen.set_detail_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
+            screen.set_detail_rows(detail::detail_rows(&rows));
             screen.set_detail_selected(open.selected_row());
-            screen.set_detail_asides(open.asides());
+            screen.set_detail_asides(detail::strings(&open.asides()));
             screen.set_detail_offset(select.unwrap_or(0));
             let (at_start, at_end) = open.chevron_ends();
             screen.set_detail_at_start(at_start);
@@ -220,7 +233,7 @@ pub fn png(
                 _ => want.title().to_string(),
             };
             let leaf = match &open {
-                detail::Live::Modem(m) if m.page != flipper_ui::modem::Page::Main => {
+                detail::Live::Modem(m) if m.page != flipper_vmodel::modem::Page::Main => {
                     format!("{leaf} > {}", m.page.title())
                 }
                 _ => leaf,
@@ -239,7 +252,7 @@ pub fn png(
     // `passphrase-long` is one too long for it, read first in a dialog over it, and
     // `passphrase-new` the keyboard as it opens, before anything is typed.
     if let Some(name) = which.as_deref().filter(|n| n.starts_with("passphrase")) {
-        let input = flipper_ui::keyboard::TextInput::new("Password for cybercats", "");
+        let input = flipper_vmodel::keyboard::TextInput::new("Password for cybercats", "");
         let stderr = if name == "passphrase-long" {
             "Warning: password for '802-11-wireless-security.psk' not given in 'passwd-file' \
              and nmcli cannot ask without '--ask' option.\n\
@@ -248,13 +261,16 @@ pub fn png(
             "Error: 802-11-wireless-security.key-mgmt: property is missing.\n"
         };
         let warning = match name {
-            "passphrase-new" => wifi::passphrase_warning("").to_string(),
-            _ => wifi::reason(stderr),
+            "passphrase-new" => flipper_vmodel::wifi::passphrase_warning("").to_string(),
+            _ => flipper_vmodel::wifi::reason(stderr),
         };
         apply_text_input(&screen, &input, &warning, true);
         if name == "passphrase-long" {
-            let lines =
-                flipper_ui::font::wrap(&wifi::whole(stderr), DIALOG_TEXT_W, DIALOG_MAX_LINES);
+            let lines = flipper_ui::font::wrap(
+                &flipper_vmodel::wifi::whole(stderr),
+                DIALOG_TEXT_W,
+                DIALOG_MAX_LINES,
+            );
             let lines: Vec<slint::SharedString> = lines.iter().map(|l| l.as_str().into()).collect();
             screen.set_modal_lines(slint::ModelRc::new(slint::VecModel::from(lines)));
             screen.set_modal_left("Back".into());

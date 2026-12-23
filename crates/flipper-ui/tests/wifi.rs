@@ -13,8 +13,8 @@ mod support;
 use flipper_ui::slint_render::{render_frame, FlipperSlintPlatform};
 use flipper_ui::theme;
 use flipper_ui::ui::{Root, Screen, WifiDetailRow, WifiNetRow, WifiRow};
-use flipper_ui::wifi::{self, Details, Family, Network, Saved};
 use flipper_ui::Surface;
+use flipper_vmodel::wifi::{self, Details, Family, Network, Saved};
 use slint::ComponentHandle;
 
 /// The same mapping `apply_wifi` does, and the reason it is repeated here rather
@@ -144,7 +144,7 @@ fn the_wifi_screens_hold_their_geometry() {
     screen.set_screen(Screen::Wifi);
 
     // ── The page, joined to a network ──────────────────────────────────────
-    let joined = flipper_ui::net::Net {
+    let joined = flipper_sys::net::Net {
         airplane: false,
         wifi_enabled: true,
         wifi_connected: true,
@@ -159,7 +159,7 @@ fn the_wifi_screens_hold_their_geometry() {
     support::assert_golden("wifi-page", &grab(&window));
 
     // The radio off, which hides every row that would be a lie while it is.
-    let off = flipper_ui::net::Net::default();
+    let off = flipper_sys::net::Net::default();
     screen.set_wifi_rows(rows(&wifi::page_rows(&off)));
     screen.set_wifi_selected(0);
     screen.set_wifi_connected(false);
@@ -253,7 +253,7 @@ fn wifi_frames_use_only_design_tokens() {
     screen.set_breadcrumb("> Network > Wi-Fi".into());
     screen.set_screen(Screen::Wifi);
 
-    let joined = flipper_ui::net::Net {
+    let joined = flipper_sys::net::Net {
         airplane: false,
         wifi_enabled: true,
         wifi_connected: true,

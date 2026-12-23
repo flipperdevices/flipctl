@@ -112,7 +112,7 @@ fn a_bundle_is_read_without_being_run() {
     assert!(a.dir.is_absolute());
     assert!(a.dir.join(app::MANIFEST).is_file(), "the manifest is kept at {}", a.dir.display());
     assert_eq!(std::fs::read(a.icon_path().expect("an icon")).unwrap(), b"png");
-    assert!(a.work_dir().ends_with("flipctl/apps/radio-aarch64"));
+    assert!(flipper_host::app::work_dir(a).ends_with("flipctl/apps/radio-aarch64"));
     let (program, args) = a.command();
     assert_eq!(program, Path::new("/bin/sh"));
     assert_eq!(args[1].to_str().unwrap(), format!("'{}'", file.display()));
@@ -221,7 +221,7 @@ fn a_script_is_listed_beside_a_bundle() {
     assert!(script.audio);
     assert_eq!(script.wayland, "stations.py", "non-empty, so it is an app");
     assert_eq!(script.icon_path(), Some(root.join("stations.png")));
-    assert!(script.work_dir().ends_with("flipctl/apps/stations"));
+    assert!(flipper_host::app::work_dir(script).ends_with("flipctl/apps/stations"));
     // What runs it is the launcher, with the script as its argument.
     let launcher = app::AppEntry {
         bundle: root.join("python-runtime-aarch64.fap.AppImage"),

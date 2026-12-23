@@ -12,6 +12,8 @@
 //! Flipper to the source role and back in to the sink role, so it holds only while
 //! the partner stays plugged in: the next one starts out charging the Flipper.
 
+pub use flipper_data::usb_pd::*;
+
 use crate::source::Source;
 use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
@@ -44,81 +46,11 @@ fn find_port_in(class: &Path, label: &str) -> Option<(PathBuf, PathBuf)> {
     Some((class.join(&name), class.join(format!("{name}-partner"))))
 }
 
-/// Above this a set outruns the battery's cooling: 18W is what the device tree
-/// derates every voltage to so that the pack runs empty before it gets too hot.
-const SUSTAINED_MW: u32 = 18_000;
-
-/// One fixed supply a set offers.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct Pdo {
-    pub mv: u32,
-    pub ma: u32,
-}
-
-impl Pdo {
-    pub fn mw(self) -> u32 {
-        self.mv * self.ma / 1000
-    }
-}
-
-/// One capability set: its name in sysfs and the fixed supplies it offers as a
-/// source. Variable supplies are left out, since the fixed ones already reach
-/// the same voltages at the same or higher current.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Set {
-    pub name: String,
-    pub pdos: Vec<Pdo>,
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Role {
-    Source,
-    Sink,
-}
-
-/// What is plugged in.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Partner {
-    /// It negotiated a PD contract. Without one it only ever sees 5V, whatever
-    /// set is selected, so there is nothing to ask about.
-    pub pd: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Port {
-    pub path: PathBuf,
-    pub sets: Vec<Set>,
-    /// Index into `sets`.
-    pub selected: usize,
-    pub role: Role,
-    pub partner: Option<Partner>,
-}
-
-impl Port {
-    /// The port as it stands, or None on a kernel or device tree without
-    /// selectable capability sets.
-    pub fn read() -> Option<Port> {
-        let (port, partner) = find_port()?;
-        read_at(&port, &partner, Path::new(SETS))
-    }
-
-    /// Whether to ask which set to offer: a PD partner the Flipper is powering.
-    pub fn worth_asking(&self) -> bool {
-        self.role == Role::Source && self.partner.as_ref().is_some_and(|p| p.pd)
-    }
-
-    /// The Flipper is powering whatever is plugged in.
-    pub fn powering(&self) -> bool {
-        self.role == Role::Source && self.partner.is_some()
-    }
-}
-
-/// An answer to `usb_power::choice`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Pick {
-    Charge,
-    /// Give power, offering the set of this name.
-    Out(String),
+/// The port as it stands, or None on a kernel or device tree without selectable
+/// capability sets.
+pub fn read_port() -> Option<Port> {
+    let (port, partner) = find_port()?;
+    read_at(&port, &partner, Path::new(SETS))
 }
 
 /// `[pd0] pd1 pd2` as the names and the index of the bracketed one.
@@ -283,71 +215,6 @@ fn sink_max_mv(dir: &Path) -> i32 {
         .map_or(0, |mv| mv as i32)
 }
 
-/// A count of thousandths, as the shortest decimal: 1350 is "1.35", 3000 is "3".
-fn decimal(milli: u32) -> String {
-    let text = format!("{}.{:03}", milli / 1000, milli % 1000);
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
-impl Set {
-    /// The supply that delivers the most power, and the highest voltage of those:
-    /// what the set is good for, in one entry.
-    fn best(&self) -> Option<Pdo> {
-        self.pdos.iter().copied().max_by_key(|p| (p.mw(), p.mv))
-    }
-
-    fn five_volt_only(&self) -> bool {
-        self.pdos.iter().all(|p| p.mv <= 5000)
-    }
-
-    /// The option as the popup lists it. One supply says its volts and amps; a
-    /// range of them says its volts, since the current differs at each, and both
-    /// say the most power the set delivers.
-    pub fn label(&self) -> String {
-        let Some(best) = self.best() else {
-            return self.name.clone();
-        };
-        let watts = decimal(best.mw());
-        let low = self.pdos.iter().map(|p| p.mv).min().unwrap_or(best.mv);
-        let high = self.pdos.iter().map(|p| p.mv).max().unwrap_or(best.mv);
-        if low == high {
-            format!("{}V {}A ({watts}W)", decimal(best.mv), decimal(best.ma))
-        } else {
-            format!("{}-{}V ({watts}W)", decimal(low), decimal(high))
-        }
-    }
-
-    /// What the settings row shows for it.
-    pub fn short(&self) -> String {
-        match self.best() {
-            Some(_) if self.five_volt_only() => "5V".into(),
-            Some(best) => format!("{}W", decimal(best.mw())),
-            None => self.name.clone(),
-        }
-    }
-
-    /// What the set is for, beside it in the list.
-    pub fn mode(&self) -> &'static str {
-        match self.best() {
-            None => "",
-            Some(_) if self.five_volt_only() => "Compatibility",
-            Some(best) if best.mw() > SUSTAINED_MW => "Burst only",
-            Some(_) => "Normal",
-        }
-    }
-
-    /// The lines under the list while this set is the one picked: a warning for
-    /// one the battery cannot keep up.
-    pub fn hint(&self) -> Vec<&'static str> {
-        match self.best() {
-            Some(best) if best.mw() > SUSTAINED_MW => {
-                vec!["CAUTION: the device will overheat quickly"]
-            }
-            _ => Vec::new(),
-        }
-    }
-}
-
 /// How long a power role swap waits for a negotiation in progress, such as the
 /// one a newly selected set starts.
 const SWAP_WAIT: Duration = Duration::from_secs(3);
@@ -506,18 +373,19 @@ mod tests {
     }
 
     #[test]
-    fn every_set_says_its_volts_amps_and_watts() {
+    fn every_set_reads_its_fixed_supplies() {
         let root = scratch("labels");
         let (port, partner, sets) = flipper(&root, "source [sink]");
         let read = read_at(&port, &partner, &sets).unwrap();
-        let labels: Vec<String> = read.sets.iter().map(Set::label).collect();
-        assert_eq!(labels, ["5V 3A (15W)", "5-20V (18W)", "5-20V (27W)"]);
-        let short: Vec<String> = read.sets.iter().map(Set::short).collect();
-        assert_eq!(short, ["5V", "18W", "27W"]);
-        let modes: Vec<&str> = read.sets.iter().map(Set::mode).collect();
-        assert_eq!(modes, ["Compatibility", "Normal", "Burst only"]);
-        let hints: Vec<Vec<&str>> = read.sets.iter().map(Set::hint).collect();
-        assert_eq!(hints, [vec![], vec![], vec!["CAUTION: the device will overheat quickly"]]);
+        let best: Vec<Option<Pdo>> = read.sets.iter().map(Set::best).collect();
+        assert_eq!(
+            best,
+            [
+                Some(Pdo { mv: 5000, ma: 3000 }),
+                Some(Pdo { mv: 12000, ma: 1500 }),
+                Some(Pdo { mv: 20000, ma: 1350 })
+            ]
+        );
         assert_eq!((read.selected, read.role, read.partner), (0, Role::Sink, None));
     }
 

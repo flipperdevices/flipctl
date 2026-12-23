@@ -39,7 +39,7 @@ const CHIP_W: i32 = 62;
 /// `selected` belongs to the caller: with it on, the selector frame outlines the whole row
 /// and inks every column of it, so a test about where the *chip* landed has to turn it off.
 fn row(selected: bool) -> DropRow {
-    let line = flipper_ui::dropdown::line_in(CHIP_W, 40, "Power", "22 dBm", None, selected);
+    let line = flipper_vmodel::dropdown::line_in(CHIP_W, 40, "Power", "22 dBm", None, selected);
     DropRow {
         y: line.y as f32,
         title: line.title.as_str().into(),
@@ -76,7 +76,7 @@ fn the_chip_is_measured_from_the_page_and_not_from_the_panel() {
     let (frame, _) = frames(false);
 
     // Where the page puts a chip of its own width: 144 - 5 - 62 = 77, running to 138.
-    let left = flipper_ui::dropdown::chip_x_in(PW as i32, CHIP_W);
+    let left = flipper_vmodel::dropdown::chip_x_in(PW as i32, CHIP_W);
     let right = left + CHIP_W - 1;
     assert_eq!((left, right), (77, 138), "the page's chip, worked out from its own width");
 

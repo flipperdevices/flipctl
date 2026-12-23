@@ -30,6 +30,7 @@
 //! since the alternative is a person installing a script and finding out at launch.
 
 use crate::app::{py_string, py_u64, AppEntry};
+pub use flipper_data::catalogue::*;
 use std::path::{Path, PathBuf};
 
 /// Where the catalogue is published.
@@ -39,135 +40,30 @@ use std::path::{Path, PathBuf};
 pub const INDEX: &str =
     "https://raw.githubusercontent.com/flipperdevices/flipctl-apps/dev/apps.toml";
 
-/// One app on offer.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Listing {
-    /// What to call it on the screen.
-    pub name: String,
-    /// Where it goes, relative to the apps folder: `Test Tools/breathing-led.fap.py`.
-    pub path: String,
-    /// Where to get it. Not derived from `path`: the bytes need not be laid out the
-    /// way the device lays them out, and release assets are a flat namespace.
-    pub url: String,
-    /// What to expect, which is what gives the progress bar a denominator and the
-    /// confirmation a number to show before anything is downloaded.
-    pub size: u64,
-    /// What it must hash to.
-    pub sha256: String,
-    /// The runtime it needs, for a script.
-    pub runtime: String,
-    /// The runtime it is, for a launcher bundle.
-    pub provides: String,
-    /// Its icon, inline as a script's block carries one: a `data:image/png;base64,`
-    /// URI, or empty. An icon is a hundred-odd bytes, less than a request for it.
-    pub icon: String,
-    /// The icon decoded into the cache, for the panel's list, which draws files.
-    pub icon_file: Option<PathBuf>,
-}
-
-impl Listing {
-    /// The folder it is filed under, empty at the top level.
-    pub fn folder(&self) -> &str {
-        self.path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("")
-    }
-
-    /// The file it is installed as.
-    pub fn file_name(&self) -> &str {
-        self.path.rsplit_once('/').map(|(_, file)| file).unwrap_or(&self.path)
-    }
-
-    /// Where it lands under `root`, or nothing when the path is one no catalogue is
-    /// allowed to ask for.
-    ///
-    /// This is the whole of the trust boundary. `path` is a string from a server that
-    /// is turned into a file to write, so anything that could escape the apps folder
-    /// or name something other than a plain file below it is refused outright rather
-    /// than sanitised: a catalogue with a path like that is wrong, and quietly
-    /// rewriting it would install something under a name nobody published.
-    pub fn dest(&self, root: &Path) -> Option<PathBuf> {
-        if !safe(&self.path) {
-            return None;
-        }
-        Some(root.join(&self.path))
-    }
-
-    /// Whether it is already on the device, in any of `roots`: a file at its path of
-    /// the size the catalogue publishes. A file merely being there is not enough,
-    /// since an empty or cut-off one is not the app and cannot run; that case then
-    /// offers Install, which replaces it. The size rather than the hash, because
-    /// this is asked on every redraw of the list and a bundle is megabytes.
-    pub fn present(&self, roots: &[PathBuf]) -> bool {
-        roots.iter().any(|r| {
-            self.dest(r).and_then(|p| std::fs::metadata(p).ok()).is_some_and(|m| {
-                m.is_file() && m.len() > 0 && (self.size == 0 || m.len() == self.size)
-            })
+/// Whether it is already on the device, in any of `roots`: a file at its path of
+/// the size the catalogue publishes. A file merely being there is not enough,
+/// since an empty or cut-off one is not the app and cannot run; that case then
+/// offers Install, which replaces it. The size rather than the hash, because
+/// this is asked on every redraw of the list and a bundle is megabytes.
+pub fn present(listing: &Listing, roots: &[PathBuf]) -> bool {
+    roots.iter().any(|r| {
+        listing.dest(r).and_then(|p| std::fs::metadata(p).ok()).is_some_and(|m| {
+            m.is_file() && m.len() > 0 && (listing.size == 0 || m.len() == listing.size)
         })
-    }
-
-    /// Whether it is a bundle rather than a script, which decides whether the file
-    /// has to come out executable.
-    fn is_bundle(&self) -> bool {
-        std::path::Path::new(self.file_name())
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case(crate::bundle::EXT))
-    }
+    })
 }
 
-/// Whether `path` is one a catalogue may name: a plain relative path, below the apps
-/// folder, naming a file.
-///
-/// Split out from [`Listing::dest`] so the rules are one list that a test can walk
-/// rather than a chain of conditions inside a method.
-fn safe(path: &str) -> bool {
-    if path.is_empty() || path.ends_with('/') {
-        return false;
-    }
-    // A Windows separator, a NUL and a leading tilde are not path traversal here, but
-    // none of them is a thing a generated catalogue produces either.
-    if path.contains('\\') || path.contains('\0') || path.starts_with('~') {
-        return false;
-    }
-    let p = Path::new(path);
-    if p.is_absolute() {
-        return false;
-    }
-    p.components().all(|c| matches!(c, std::path::Component::Normal(_)))
+/// Whether it is a bundle rather than a script, which decides whether the file
+/// has to come out executable.
+fn is_bundle(listing: &Listing) -> bool {
+    std::path::Path::new(listing.file_name())
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(crate::bundle::EXT))
 }
 
-/// Why there is no catalogue to show.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Unavailable {
-    /// The Flipper itself has no Internet, behind a sign-in page included: the
-    /// catalogue server is not at fault and the way on is a network.
-    Offline,
-    /// Online, and the catalogue still did not come.
-    Failed(String),
-}
-
-impl Unavailable {
-    /// For the panel, where the reason is one list row.
-    pub fn short(&self) -> String {
-        match self {
-            Self::Offline => "Offline: connect Wi-Fi or Ethernet".into(),
-            Self::Failed(why) => why.clone(),
-        }
-    }
-
-    /// For the page, which has the room to say what to do.
-    pub fn long(&self) -> String {
-        match self {
-            Self::Offline => "The Flipper is offline. Connect it to Wi-Fi or Ethernet to load the \
-                              app catalogue."
-                .into(),
-            Self::Failed(why) => why.clone(),
-        }
-    }
-}
-
-impl From<Unavailable> for String {
-    fn from(why: Unavailable) -> Self {
-        why.long()
-    }
+/// For each of `offers`, whether it is on the device already: one stat each.
+pub fn installed(offers: &[Listing], roots: &[PathBuf]) -> Vec<bool> {
+    offers.iter().map(|o| present(o, roots)).collect()
 }
 
 /// The catalogue, as the server has it.
@@ -296,7 +192,7 @@ pub fn install(app: &Listing, root: &Path, mut say: impl FnMut(flipper_sys::fetc
     let Some(to) = app.dest(root) else {
         return say(flipper_sys::fetch::Progress::Failed(format!("{} is not a path", app.path)));
     };
-    let bundle = app.is_bundle();
+    let bundle = is_bundle(app);
     flipper_sys::fetch::download(&app.url, app.size, &app.sha256, &to, |p| {
         if let flipper_sys::fetch::Progress::Ready(path) = &p {
             if bundle {
@@ -452,10 +348,10 @@ sha256 = "cccc"
 
     #[test]
     fn only_a_bundle_is_made_executable() {
-        assert!(listing("radio-aarch64.fap.AppImage").is_bundle());
-        assert!(listing("Media/radio.appimage").is_bundle());
-        assert!(!listing("Test Tools/breathing-led.fap.py").is_bundle());
-        assert!(!listing("uptime.js").is_bundle());
+        assert!(is_bundle(&listing("radio-aarch64.fap.AppImage")));
+        assert!(is_bundle(&listing("Media/radio.appimage")));
+        assert!(!is_bundle(&listing("Test Tools/breathing-led.fap.py")));
+        assert!(!is_bundle(&listing("uptime.js")));
     }
 
     fn installed(provides: &str) -> AppEntry {
@@ -530,7 +426,7 @@ sha256 = "cccc"
         assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Ready(_)));
         let landed = root.join("Test Tools/thing.py");
         assert_eq!(std::fs::read(&landed).unwrap(), b"print('hi')\n");
-        assert!(app.present(std::slice::from_ref(&root)));
+        assert!(present(&app, std::slice::from_ref(&root)));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -565,7 +461,7 @@ sha256 = "cccc"
         assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Failed(_)));
         assert!(!root.join("Test Tools/thing.py").exists());
         assert!(!root.join("Test Tools/thing.part").exists());
-        assert!(!app.present(&[root]));
+        assert!(!present(&app, &[root]));
     }
 
     /// An empty or short file at the path is not the app: it does not count as
@@ -578,11 +474,11 @@ sha256 = "cccc"
         let landed = root.join("Test Tools/thing-aarch64.fap.AppImage");
         std::fs::create_dir_all(landed.parent().unwrap()).unwrap();
         std::fs::write(&landed, b"").unwrap();
-        assert!(!app.present(std::slice::from_ref(&root)), "empty");
+        assert!(!present(&app, std::slice::from_ref(&root)), "empty");
         std::fs::write(&landed, b"ELF and").unwrap();
-        assert!(!app.present(std::slice::from_ref(&root)), "cut off");
+        assert!(!present(&app, std::slice::from_ref(&root)), "cut off");
         assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Ready(_)));
-        assert!(app.present(&[root]), "replaced by the real one");
+        assert!(present(&app, &[root]), "replaced by the real one");
     }
 
     /// A path the catalogue may not name is refused before curl is ever started.

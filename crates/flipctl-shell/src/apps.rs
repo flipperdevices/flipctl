@@ -1,4 +1,6 @@
-//! The app list and the App Manager: their rows, labels and icons.
+//! The app list and the App Manager on the panel: their lists bound to the
+//! window with their icons, and starting and installing apps. What the lists
+//! hold and do with a key is `flipper_vmodel::apps`.
 
 #[cfg(all(feature = "device", feature = "wayland"))]
 use crate::dialog::KbFor;
@@ -11,116 +13,20 @@ use crate::menu;
 use crate::panel::{Key, Opened, Turn, EMPTY_BUTTONS};
 #[cfg(feature = "device")]
 use crate::switcher::{front_card, open_screen, stash_front};
-use flipper_ui::job::Job;
+use flipper_sys::job::Job;
 #[cfg(feature = "device")]
-use flipper_ui::job::Poll;
+use flipper_sys::job::Poll;
 #[cfg(feature = "device")]
 use flipper_ui::theme::timing;
 #[cfg(feature = "device")]
 use flipper_ui::ui::Screen;
 #[cfg(feature = "device")]
 use flipper_ui::FlipperKey;
+pub use flipper_vmodel::apps::*;
 #[cfg(feature = "device")]
 use std::time::Duration;
 #[cfg(feature = "device")]
 use std::time::Instant;
-
-/// One row of the app list.
-///
-/// Apps are grouped by the folders they sit in under `apps/`, so the list is a
-/// browse rather than one long roll: a folder row is entered, an app row is started.
-/// An app row carries its index into the full list, not into the visible rows, so a
-/// question asked about it survives walking into another folder.
-pub(crate) enum AppRow {
-    Folder(String, usize),
-    App(usize),
-}
-
-/// The rows for one folder: the folders inside it first, then its own apps.
-pub(crate) fn app_rows(apps: &[flipper_ui::AppEntry], path: &[String]) -> Vec<AppRow> {
-    let mut folders: Vec<(String, usize)> = Vec::new();
-    let mut here = Vec::new();
-    for (at, app) in apps.iter().enumerate() {
-        if !app.group.starts_with(path) {
-            continue;
-        }
-        match app.group.get(path.len()) {
-            // Deeper: it belongs to a folder shown here, which is counted rather
-            // than listed.
-            Some(folder) => match folders.iter_mut().find(|(name, _)| name == folder) {
-                Some((_, count)) => *count += 1,
-                None => folders.push((folder.clone(), 1)),
-            },
-            None => here.push(AppRow::App(at)),
-        }
-    }
-    folders.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut rows: Vec<AppRow> =
-        folders.into_iter().map(|(name, count)| AppRow::Folder(name, count)).collect();
-    rows.extend(here);
-    rows
-}
-
-/// What each row reads as: a folder says how many apps are inside it.
-#[derive(Clone)]
-pub(crate) struct AppLabel {
-    pub(crate) label: String,
-    /// The short word drawn right after the label, in the status tone: the runtime a
-    /// script is run through. Empty for a bundle, which is run by nothing.
-    pub(crate) tag: String,
-    pub(crate) status: String,
-    /// The app's own icon, a PNG kept beside its manifest or published with its
-    /// catalogue entry, or a folder's. None for one without.
-    pub(crate) icon: Option<std::path::PathBuf>,
-    /// A folder, which without an icon of its own draws the list's folder icon.
-    pub(crate) folder: bool,
-}
-
-/// A folder's own icon, which is a PNG called `icon.png` inside it.
-///
-/// The same shape a bundle's icon has, animated strip and all, so a folder says what
-/// it is the way an app does rather than by a rule written in here about its name.
-pub(crate) fn folder_icon(path: &[String], name: &str) -> Option<std::path::PathBuf> {
-    // A folder can be in either root, and so can its icon: the shipped Test Tools
-    // carries one, and a folder of the user's own beside it carries its own. Asked
-    // in the same order a duplicate app is resolved, so the later root answers first.
-    flipper_ui::app::roots().iter().rev().find_map(|root| {
-        let mut dir = root.clone();
-        for step in path {
-            dir.push(step);
-        }
-        let icon = dir.join(name).join("icon.png");
-        icon.is_file().then_some(icon)
-    })
-}
-
-pub(crate) fn app_labels(
-    apps: &[flipper_ui::AppEntry],
-    rows: &[AppRow],
-    path: &[String],
-) -> Vec<AppLabel> {
-    rows.iter()
-        .map(|row| match row {
-            AppRow::Folder(name, count) => AppLabel {
-                label: name.clone(),
-                tag: String::new(),
-                status: count.to_string(),
-                icon: folder_icon(path, name),
-                folder: true,
-            },
-            // An app that is run through something says so, in the dim tone the
-            // status column already uses: a script is not the same kind of thing as a
-            // program, and the row is where that belongs.
-            AppRow::App(at) => AppLabel {
-                label: apps.get(*at).map_or_else(String::new, |a| a.name.clone()),
-                tag: String::new(),
-                status: apps.get(*at).map_or_else(String::new, |a| a.tag().to_string()),
-                icon: apps.get(*at).and_then(|a| a.icon_path()),
-                folder: false,
-            },
-        })
-        .collect()
-}
 
 /// The decoded icons, by the file they came from and when it was written.
 ///
@@ -184,176 +90,24 @@ pub(crate) fn load_icon(path: &std::path::Path) -> Option<(slint::Image, i32)> {
     Some((slint::Image::from_rgba8(buffer), frames as i32))
 }
 
-/// Where the Apps list says you are: the folders walked into, and nothing at the top.
-///
-/// The same rule the menus follow. The main menu draws no trail because arriving
-/// somewhere you chose from the only screen above it needs no explaining, and the
-/// Apps list is that screen for its folders: empty at the top, a trail inside one.
-pub(crate) fn app_trail(path: &[String]) -> String {
-    path.iter().map(|folder| format!("> {folder}")).collect::<Vec<_>>().join(" ")
-}
-
-/// The manager's own name, which is also the trail over both of its screens.
-pub(crate) const MANAGER_TITLE: &str = "App Manager";
-
-/// The trail over the manager's info page, under Settings where the manager lives.
-pub(crate) fn manager_info_trail(app: &flipper_ui::AppEntry) -> String {
-    format!("> {} > {MANAGER_TITLE} > {}", menu::SETTINGS.title, app.name)
-}
-
-/// The manager's list: every installed app, flat, whatever folder it sits in, with
-/// its icon and the runtime tag beside it as the Apps list shows them so the two
-/// read alike.
-pub(crate) fn manager_labels(apps: &[flipper_ui::AppEntry]) -> Vec<AppLabel> {
-    apps.iter()
-        .map(|app| AppLabel {
-            label: app.name.clone(),
-            tag: String::new(),
-            status: app.tag().to_string(),
-            icon: app.icon_path(),
-            folder: false,
-        })
-        .collect()
-}
-
-/// The Install tab's list: what the catalogue offers, with the size to be fetched
-/// beside each, or the word for one that is already here.
-///
-/// The size is what the entry published rather than anything measured, since nothing
-/// has been downloaded yet, and it is the number the confirmation will repeat.
-pub(crate) fn offer_labels(
-    offers: &[flipper_ui::catalogue::Listing],
-    roots: &[std::path::PathBuf],
-) -> Vec<AppLabel> {
-    offers
-        .iter()
-        .map(|offer| {
-            let what = if offer.present(roots) {
-                "installed".to_string()
-            } else {
-                flipper_ui::app::human_size(offer.size)
-            };
-            AppLabel {
-                label: offer.name.clone(),
-                // The runtime sits with the name, which is what it is about, rather
-                // than with the size, which it is not. A bundle names none and gets
-                // none, so only a script carries one.
-                tag: offer.runtime.clone(),
-                status: what,
-                icon: offer.icon_file.clone(),
-                folder: false,
-            }
-        })
-        .collect()
-}
-
-/// One unselectable row standing in for a list: the catalogue being fetched, or the
-/// reason there is nothing to show. A row rather than a caption because the list body
-/// draws rows, and a person looking at the tab needs the sentence where the apps
-/// would have been.
-pub(crate) fn offer_notice(say: &str) -> Vec<AppLabel> {
-    vec![AppLabel {
-        label: say.to_string(),
-        tag: String::new(),
-        status: String::new(),
-        icon: None,
-        folder: false,
-    }]
-}
-
-/// Draw the manager's list body: the Install tab with what the catalogue offers, or
-/// the View tab with every app. Run is offered only where there is something to run.
+/// The manager's list body, as `manager_view` lays it out, for a frame with no
+/// loop behind it.
 pub(crate) fn apply_manager(
     screen: &flipper_ui::ui::Root,
-    apps: &[flipper_ui::AppEntry],
+    apps: &[flipper_host::AppEntry],
     offers: &[AppLabel],
-    // Whether the Install rows are apps or a notice standing in for them. A notice
-    // occupies a row but is not a choice, and drawing the selection frame around it
-    // would say it was one.
     pickable: bool,
     install: bool,
     selected: i32,
     scroll: i32,
 ) {
-    let selected = if install && !pickable { -1 } else { selected };
-    let rows = if install { offers.to_vec() } else { manager_labels(apps) };
-    // The bar says what this list can do, which is not the same on both tabs.
-    //
-    // On View the right-hand pair are the two lists, Install being the one you are
-    // not on. On Install there is nothing left to switch to, so the word changes
-    // job: it moves to the last slot and becomes the action, the same one Ok does
-    // on the selected row. Which list you are on is the trail's business, above.
-    // A notice in place of the list, offline or still looking, has nothing to install.
-    let buttons: Vec<String> = match (install, pickable) {
-        (true, true) => ["", "", "", "", "Install"],
-        (true, false) => ["", "", "", "", ""],
-        (false, _) => ["", "", "", "Install", "View"],
-    }
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
-    let tab = if install { "Install" } else { "View" };
-    apply_app_list(
-        screen,
-        &rows,
-        selected,
-        &buttons,
-        scroll,
-        &[menu::SETTINGS.title.into(), MANAGER_TITLE.into(), tab.into()],
-    );
+    show_manager(screen, &manager_view(apps, offers, pickable, install, selected, scroll));
 }
 
-/// Where an app is, as the info page says it: the user's folder it sits in, or the
-/// fact that the image put it there, which is the fact that decides whether it can go.
-pub(crate) fn manager_location(app: &flipper_ui::AppEntry) -> String {
-    if app.shipped() {
-        return "Part of the image".into();
-    }
-    let mut at = String::from("Apps");
-    for folder in &app.group {
-        at.push('/');
-        at.push_str(folder);
-    }
-    at
-}
-
-/// The info page: what the app is, where it is, and what it occupies, the total first
-/// and the parts under it in the dim tone. Parts that are zero are not rows.
-pub(crate) fn manager_info_rows(app: &flipper_ui::AppEntry) -> Vec<flipper_ui::ui::DetailRow> {
-    use flipper_ui::app::human_size;
-    let fp = app.footprint();
-    let pair = |label: &str, value: String, dim: bool| flipper_ui::ui::DetailRow {
-        kind: 0,
-        label: label.into(),
-        value: value.as_str().into(),
-        percent: 0,
-        dim,
-    };
-    let kind = if app.runtime.is_empty() {
-        "AppImage".to_string()
-    } else {
-        format!("{} script", app.runtime)
-    };
-    let mut rows = vec![
-        pair("Type", kind, false),
-        pair("Location", manager_location(app), false),
-        flipper_ui::ui::DetailRow {
-            kind: 1,
-            label: "".into(),
-            value: "".into(),
-            percent: 0,
-            dim: false,
-        },
-        pair("Size", human_size(fp.total()), false),
-        pair("App", human_size(fp.file), true),
-    ];
-    if fp.data > 0 {
-        rows.push(pair("Data", human_size(fp.data), true));
-    }
-    if fp.cache > 0 {
-        rows.push(pair("Cache", human_size(fp.cache), true));
-    }
-    rows
+/// Put the manager's list on the shared list body.
+pub(crate) fn show_manager(screen: &flipper_ui::ui::Root, view: &ManagerView) {
+    let buttons: Vec<String> = view.buttons.iter().map(|s| s.to_string()).collect();
+    apply_app_list(screen, &view.rows, view.selected, &buttons, view.scroll, &view.path);
 }
 
 /// Show the list of apps on the shared list body.
@@ -371,11 +125,22 @@ pub(crate) fn apply_app_list(
     let items: Vec<flipper_ui::ui::ListItem> = rows
         .iter()
         .map(|row| {
-            let (picture, frames) =
-                row.icon.as_deref().and_then(icon_cached).unwrap_or((Default::default(), 1));
+            // A folder's icon is a file in the folder, found where it is drawn.
+            let folder = row.folder.then(|| flipper_host::app::folder_icon(path, &row.label));
+            let (picture, frames) = folder
+                .flatten()
+                .as_deref()
+                .or(row.icon.as_deref())
+                .and_then(icon_cached)
+                .unwrap_or((Default::default(), 1));
             let icon = row.folder || picture.size().width > 0;
-            let label =
-                flipper_ui::layout::menu_label(&row.label, &row.tag, &row.status, icon, scrolls);
+            let label = flipper_vmodel::layout::menu_label(
+                &row.label,
+                &row.tag,
+                &row.status,
+                icon,
+                scrolls,
+            );
             flipper_ui::ui::ListItem {
                 label: label.as_str().into(),
                 tag: row.tag.as_str().into(),
@@ -408,29 +173,6 @@ pub(crate) fn apply_app_list(
     )));
 }
 
-/// What the catalogue offers, and how far along asking is.
-///
-/// Asked in a thread every time the Install tab is opened, because it is a network
-/// round trip and the render loop cannot wait on one. Not asked at startup: most
-/// of the time nobody opens the tab, and a device with no network should not spend
-/// twenty seconds of every boot finding that out.
-///
-/// Every time rather than once, because the catalogue is somebody else's file and
-/// it changes. An index held for the life of the process goes on naming a download
-/// that has been renamed or withdrawn, and what the person sees for that is the
-/// server refusing a URL they cannot see and no way to ask again.
-pub(crate) enum Shop {
-    /// Nobody has opened the tab yet.
-    Closed,
-    /// A thread is fetching the index.
-    Opening(Job<Result<Vec<flipper_ui::catalogue::Listing>, flipper_ui::catalogue::Unavailable>>),
-    /// What is on offer.
-    Open(Vec<flipper_ui::catalogue::Listing>),
-    /// Asked, and the answer was no. Why is on the notice row that replaced the
-    /// list, so it is not held twice.
-    Shut,
-}
-
 /// What an install sends back as it runs. One thread takes the whole queue, so a
 /// script and the runtime it needs are one operation that either finishes or does
 /// not, rather than two a person has to sequence.
@@ -456,6 +198,10 @@ pub(crate) struct Installing {
     pub(crate) job: Job<Step>,
 }
 
+/// The App Manager's read of the catalogue.
+pub(crate) type CatalogueJob =
+    Job<Result<Vec<flipper_host::catalogue::Listing>, flipper_host::catalogue::Unavailable>>;
+
 /// Installing an app's dependencies.
 ///
 /// Three stages, each off the render loop because dpkg-query, apt and pip all
@@ -463,9 +209,9 @@ pub(crate) struct Installing {
 /// user, then the install itself with its output on a log screen.
 pub(crate) enum Deps {
     /// A check is running for the app at this index.
-    Checking(i32, Job<flipper_ui::app::Missing>),
+    Checking(i32, Job<flipper_host::app::Missing>),
     /// The dialog is up, waiting for an answer.
-    Asking(i32, flipper_ui::app::Missing),
+    Asking(i32, flipper_host::app::Missing),
     /// Installing, with output arriving and a result at the end.
     Installing(i32, Job<DepStep>),
     /// Finished, with the log left on screen.
@@ -477,51 +223,6 @@ pub(crate) enum Deps {
 pub(crate) enum DepStep {
     Line(String),
     Done(Result<(), String>),
-}
-
-/// The Apps screen: what is in the folder, and where the list is.
-pub(crate) struct AppList {
-    /// The bundles in the user's Apps folder. Re-read whenever the Apps screen opens,
-    /// so a file copied onto the device shows up without restarting this. Discovery
-    /// is a directory listing and a stat per bundle, which is nothing next to opening
-    /// a menu: a bundle is opened only the first time it is seen.
-    pub(crate) apps: Vec<flipper_ui::AppEntry>,
-    pub(crate) selected: i32,
-    /// The folder the app list is showing, empty at the top. Apps live in folders
-    /// under apps/ and the list browses them, so this is where Back goes to.
-    pub(crate) path: Vec<String>,
-    /// First visible row of the app list. More apps than the viewport holds means
-    /// the list scrolls and shows a bar, exactly as the menu does.
-    pub(crate) scroll: i32,
-    /// Draw the list again the next turn it is on screen, as the manager's `dirty`
-    /// does, and true to start with because that body holds nothing until somebody
-    /// walks into it.
-    ///
-    /// Its rows are only built on the way in, which was fine while the only way to
-    /// reach it was to walk there. An app started from the browser has no list
-    /// behind it, so closing one handed the screen back to an Apps list that had
-    /// never been drawn, and it came back empty.
-    pub(crate) dirty: bool,
-}
-
-/// The app manager: which tab, which row, and which app the info page is about.
-/// `dirty` asks for its list to be drawn again on the next turn it is on screen,
-/// which is how it comes back right after an app started from it has run: the list
-/// body is shared with the Apps screen, and whatever was drawn into it in between is
-/// not the manager's.
-pub(crate) struct Manager {
-    pub(crate) install: bool,
-    pub(crate) selected: i32,
-    pub(crate) scroll: i32,
-    pub(crate) info: Option<usize>,
-    pub(crate) dirty: bool,
-    pub(crate) shop: Shop,
-    /// The Install tab's rows, rebuilt when the catalogue arrives or an install
-    /// finishes rather than on every draw: building them stats every file, and
-    /// whether they can be chosen at all.
-    pub(crate) offers: Vec<AppLabel>,
-    pub(crate) pickable: bool,
-    pub(crate) installing: Option<Installing>,
 }
 
 /// The dependency flow of the app being opened, and the log of its install.
@@ -541,7 +242,7 @@ pub(crate) struct DepsView {
     /// failed is the case: the answer has not changed, and making the user walk back out
     /// to the list and in again to say the same thing is a worse answer than a key on the
     /// screen they are already looking at.
-    pub(crate) missing: Option<flipper_ui::app::Missing>,
+    pub(crate) missing: Option<flipper_host::app::Missing>,
 }
 
 #[cfg(feature = "device")]
@@ -549,13 +250,13 @@ impl crate::panel::Shell {
     /// Start the install for one app, from the answer already given. Both the dialog's
     /// Install and the log's Retry come through here, so a retry cannot drift from a
     /// first attempt.
-    pub(crate) fn start_install(&mut self, idx: i32, m: flipper_ui::app::Missing) {
+    pub(crate) fn start_install(&mut self, idx: i32, m: flipper_host::app::Missing) {
         if !self.effects.allow(format!("install what app {idx} needs")) {
             return;
         }
         let mine = m.clone();
         let job = Job::stream("dep-install", move |tell| {
-            let r = flipper_ui::app::install(&m, |line| {
+            let r = flipper_host::app::install(&m, |line| {
                 tell.send(DepStep::Line(line));
             });
             tell.send(DepStep::Done(r));
@@ -603,7 +304,7 @@ impl crate::panel::Shell {
         // question on the panel and not a key that does nothing. Said the way the
         // unported rows say it, since it is the same kind of answer.
         let refused = self.app_list.apps.get(at as usize).and_then(|entry| {
-            flipper_ui::app::launcher_for(&self.app_list.apps, entry)
+            flipper_host::app::launcher_for(&self.app_list.apps, entry)
                 .err()
                 .map(|why| (entry.name.clone(), why))
         });
@@ -615,20 +316,20 @@ impl crate::panel::Shell {
                 Some(Dialog { lines, left: "Back", right: "", act: DialogAct::None });
         } else if let Some(entry) = self.app_list.apps.get(at as usize).cloned() {
             let for_check = entry.clone();
-            let job = Job::once("dep-check", move || flipper_ui::app::missing(&for_check));
+            let job = Job::once("dep-check", move || flipper_host::app::missing(&for_check));
             let front =
-                front_card(self.pending_front(), open_screen(self.router.at(), &self.nav.stack));
+                front_card(self.pending_front(), open_screen(self.router.at(), &self.menu.stack));
             stash_front(&mut self.deck.recents, front, &self.frame);
             // In the stack from the moment it is started, not from the moment it
             // succeeds: an app waiting on an install is something the user set
             // going, and its card is how they get back to the question.
-            self.deck.recents.open(&entry.name, flipper_ui::switcher::Kind::App);
+            self.deck.recents.open(&entry.name, flipper_vmodel::switcher::Kind::App);
             // Where Back from the app, or from its install, comes back to: the
             // step it was started from, which in the manager is the info page.
-            self.deck.launched_from = match self.router.at() {
+            self.router.launching_from(match self.router.at() {
                 from @ (Screen::Manager | Screen::ManagerInfo) => from,
                 _ => Screen::Apps,
-            };
+            });
             self.deps_view.stage = Some(Deps::Checking(at, job));
             self.deps_view.log.clear();
             self.deps_view.offset = 0;
@@ -651,8 +352,8 @@ impl crate::panel::Shell {
             self.hosting.wl_drawn = false;
             self.hosting.wl_fresh = true;
             self.router.show(&self.screen, Screen::Apps);
-            self.deck.launched_from = Screen::Apps;
-            self.deck.recents.open(&name, flipper_ui::switcher::Kind::App);
+            self.router.launching_from(Screen::Apps);
+            self.deck.recents.open(&name, flipper_vmodel::switcher::Kind::App);
             eprintln!("app            front is {name} (opened {})", why);
             return crate::panel::Opened::Front;
         }
@@ -668,7 +369,7 @@ impl crate::panel::Shell {
         self.app_list.scroll = 0;
         apply_app_list(
             &self.screen,
-            &app_labels(&self.app_list.apps, &rows, &self.app_list.path),
+            &app_labels(&self.app_list.apps, &rows),
             self.app_list.selected,
             &EMPTY_BUTTONS,
             self.app_list.scroll,
@@ -686,163 +387,48 @@ impl crate::panel::Shell {
     /// The app manager: two tabs on the soft keys, a list to walk, and the
     /// D-pad's Back to leave.
     pub(crate) fn manager_key(&mut self, event: flipper_ui::KeyEvent) -> Key {
-        // A notice is a row but not a choice, so the Install tab counts only
-        // what is actually on offer.
-        let count = if self.mgr.install {
-            if self.mgr.pickable {
-                self.mgr.offers.len() as i32
-            } else {
-                0
-            }
-        } else {
-            self.app_list.apps.len() as i32
-        };
-        match event.key {
-            FlipperKey::Down if count > 0 => {
-                self.mgr.selected = (self.mgr.selected + 1).rem_euclid(count);
-            }
-            FlipperKey::Up if count > 0 => {
-                self.mgr.selected = (self.mgr.selected - 1).rem_euclid(count);
-            }
-            // A tab acts at once and flashes its own key: nothing is being
-            // opened, so there is no flash to wait out. Only from View:
-            // the Install tab has no button on this slot.
-            FlipperKey::Edit if !self.mgr.install => {
-                self.mgr.install = true;
-                self.mgr.selected = 0;
-                self.mgr.scroll = 0;
-                // Opening the tab is what asks the server, and opening it
-                // again asks again: the catalogue is a file on a server and a
-                // copy of it held from an earlier visit can name a download
-                // that has since moved. A thread already running is left alone
-                // rather than joined by a second one.
-                if !matches!(self.mgr.shop, Shop::Opening(_)) {
-                    self.mgr.shop =
-                        Shop::Opening(Job::once("catalogue", flipper_ui::catalogue::fetch_index));
-                    self.mgr.offers = offer_notice("Looking for apps");
-                    self.mgr.pickable = false;
-                }
-                self.press.only(3, Instant::now() + self.flash);
-            }
-            // The last slot acts on the selected row, and the bar names what
-            // that is: Install asks about fetching it, View opens what is
-            // known about it. Either way it is what Ok does, reached by the
-            // key the button sits over.
-            FlipperKey::Run if count > 0 => {
-                self.press.soft(FlipperKey::Run, 4, Instant::now() + self.flash);
-            }
-            FlipperKey::Ok if count > 0 => {
-                self.press.row(FlipperKey::Ok, Instant::now() + self.flash);
-            }
-            // Back out of Install to the list it was reached from, and out
-            // of View to the menu. Without the first step the Install tab
-            // would be somewhere you can only leave by leaving the manager.
-            FlipperKey::Back if self.mgr.install => {
-                self.mgr.install = false;
-                self.mgr.selected = 0;
-                self.mgr.scroll = 0;
-                self.press.only(0, Instant::now() + self.flash);
-            }
-            FlipperKey::Back => {
-                self.menu_again();
-                eprintln!("screen         menu");
-            }
-            _ => {}
-        }
+        let out = self.mgr.key(event, self.app_list.apps.len());
+        self.run_all(out);
         if self.router.at() == Screen::Manager {
-            // Recounted: a tab key has just changed which list this is.
-            let count = match (self.mgr.install, self.mgr.pickable) {
-                (true, true) => self.mgr.offers.len() as i32,
-                (true, false) => 0,
-                (false, _) => self.app_list.apps.len() as i32,
-            };
-            let visible = flipper_ui::theme::count::LIST_VISIBLE_ROWS;
-            self.mgr.selected = self.mgr.selected.min((count - 1).max(0));
-            self.mgr.scroll = self.mgr.scroll.clamp(
-                (self.mgr.selected - visible + 1).max(0),
-                self.mgr.selected.min((count - visible).max(0)),
-            );
-            apply_manager(
-                &self.screen,
-                &self.app_list.apps,
-                &self.mgr.offers,
-                self.mgr.pickable,
-                self.mgr.install,
-                self.mgr.selected,
-                self.mgr.scroll,
-            );
+            self.bind_manager();
         }
         Key::Taken
     }
 
-    /// The manager's info page: Back leaves it, and the run key asks to remove
-    /// the app, where the image did not put it there.
+    /// The manager's list on the window.
+    pub(crate) fn bind_manager(&mut self) {
+        let view = self.mgr.view(&self.app_list.apps);
+        show_manager(&self.screen, &view);
+    }
+
+    /// The Apps list on the window.
+    pub(crate) fn bind_app_list(&mut self) {
+        let view = self.app_list.view();
+        apply_app_list(
+            &self.screen,
+            &view.labels,
+            view.selected,
+            &EMPTY_BUTTONS,
+            view.scroll,
+            &view.path,
+        );
+    }
+
+    /// The manager's info page.
     pub(crate) fn manager_info_key(&mut self, event: flipper_ui::KeyEvent) -> Key {
         let removable =
             self.mgr.info.and_then(|i| self.app_list.apps.get(i)).is_some_and(|a| !a.shipped());
-        match event.key {
-            FlipperKey::Back | FlipperKey::Escape => {
-                self.press.soft(FlipperKey::Escape, 0, Instant::now() + self.flash);
-            }
-            // Starting the app is the info page's business now: the list
-            // screen's slots are spoken for by the two tabs.
-            FlipperKey::Edit => {
-                self.press.soft(FlipperKey::Edit, 3, Instant::now() + self.flash);
-            }
-            FlipperKey::Run if removable => {
-                self.press.soft(FlipperKey::Run, 4, Instant::now() + self.flash);
-            }
-            _ => {}
-        }
+        let out = self.mgr.info_key(event, removable);
+        self.run_all(out);
         Key::Taken
     }
 
     /// The app list, which is a browse: folders are entered and apps are
     /// started.
     pub(crate) fn app_list_key(&mut self, event: flipper_ui::KeyEvent) -> Key {
-        let rows = app_rows(&self.app_list.apps, &self.app_list.path);
-        let count = rows.len() as i32;
-        match event.key {
-            FlipperKey::Down if count > 0 => {
-                self.app_list.selected = (self.app_list.selected + 1).rem_euclid(count);
-            }
-            FlipperKey::Up if count > 0 => {
-                self.app_list.selected = (self.app_list.selected - 1).rem_euclid(count);
-            }
-            // Flash the row first and act when the flash ends, which is
-            // what a menu row does. Without it the only feedback was the
-            // screen changing, so an app that opens a dialog instead
-            // looked like it had ignored the key.
-            FlipperKey::Ok | FlipperKey::Run if count > 0 => {
-                self.press.row(FlipperKey::Ok, Instant::now() + self.flash);
-            }
-            // Out of a folder first, and out of the list only from the top:
-            // Back is one step up whatever it is standing in.
-            FlipperKey::Back | FlipperKey::Escape => {
-                if self.app_list.path.pop().is_some() {
-                    self.app_list.selected = 0;
-                    self.app_list.scroll = 0;
-                } else {
-                    self.router.show(&self.screen, Screen::Menu);
-                }
-            }
-            _ => {}
-        }
-        let rows = app_rows(&self.app_list.apps, &self.app_list.path);
-        let visible = flipper_ui::theme::count::LIST_VISIBLE_ROWS;
-        self.app_list.selected = self.app_list.selected.min((rows.len() as i32 - 1).max(0));
-        self.app_list.scroll = self.app_list.scroll.clamp(
-            (self.app_list.selected - visible + 1).max(0),
-            self.app_list.selected.min((rows.len() as i32 - visible).max(0)),
-        );
-        apply_app_list(
-            &self.screen,
-            &app_labels(&self.app_list.apps, &rows, &self.app_list.path),
-            self.app_list.selected,
-            &EMPTY_BUTTONS,
-            self.app_list.scroll,
-            &self.app_list.path,
-        );
+        let out = self.app_list.key(event);
+        self.run_all(out);
+        self.bind_app_list();
         Key::Taken
     }
 
@@ -877,7 +463,7 @@ impl crate::panel::Shell {
                         let front = self.pending_app().map(str::to_string);
                         stash_front(&mut self.deck.recents, front, &self.frame);
                         self.deps_view.detached = true;
-                        self.router.show(&self.screen, self.deck.launched_from);
+                        self.router.back_from_app(&self.screen);
                         eprintln!("app            left the install log; it keeps going");
                     }
                     _ => {}
@@ -906,7 +492,7 @@ impl crate::panel::Shell {
                             // than guess at what was needed.
                             _ => {
                                 self.deps_view.stage = None;
-                                self.router.show(&self.screen, self.deck.launched_from);
+                                self.router.back_from_app(&self.screen);
                             }
                         }
                     }
@@ -921,7 +507,7 @@ impl crate::panel::Shell {
                                 self.deck.recents.close(&entry.name);
                             }
                         }
-                        self.router.show(&self.screen, self.deck.launched_from);
+                        self.router.back_from_app(&self.screen);
                     }
                     // A successful install runs the app it was for.
                     FlipperKey::Ok | FlipperKey::Run if ok => {
@@ -932,7 +518,7 @@ impl crate::panel::Shell {
                                 // Back comes back to where begin_app! said it
                                 // was started, not to this log.
                                 if matches!(
-                                    self.deck.launched_from,
+                                    self.router.app_from(),
                                     Screen::Manager | Screen::ManagerInfo
                                 ) {
                                     self.mgr.dirty = true;
@@ -967,7 +553,7 @@ impl crate::panel::Shell {
                                     if self.hosting.wl_front.is_some() {
                                         self.deck
                                             .recents
-                                            .open(&entry.name, flipper_ui::switcher::Kind::App);
+                                            .open(&entry.name, flipper_vmodel::switcher::Kind::App);
                                     }
                                 }
                                 return Key::Taken;
@@ -985,29 +571,14 @@ impl crate::panel::Shell {
 
     /// Ok on the Apps list, once it has flashed: into a folder, or start the app.
     pub(crate) fn apps_act(&mut self) -> Turn {
-        let rows = app_rows(&self.app_list.apps, &self.app_list.path);
-        // A folder is walked into rather than started.
-        if let Some(AppRow::Folder(name, _)) = rows.get(self.app_list.selected as usize) {
-            self.app_list.path.push(name.clone());
-            self.app_list.selected = 0;
-            self.app_list.scroll = 0;
-            let rows = app_rows(&self.app_list.apps, &self.app_list.path);
-            apply_app_list(
-                &self.screen,
-                &app_labels(&self.app_list.apps, &rows, &self.app_list.path),
-                self.app_list.selected,
-                &EMPTY_BUTTONS,
-                self.app_list.scroll,
-                &self.app_list.path,
-            );
-            return Turn::Next;
-        }
-        // Check what it needs before starting it. An app whose
-        // packages are missing would otherwise die on import with its
-        // traceback in the journal and nothing on screen.
-        let at = match rows.get(self.app_list.selected as usize) {
-            Some(AppRow::App(at)) => *at as i32,
-            _ => -1,
+        let at = match self.app_list.act() {
+            // A folder is walked into rather than started.
+            Picked::Folder => {
+                self.bind_app_list();
+                return Turn::Next;
+            }
+            Picked::App(at) => at as i32,
+            Picked::Nothing => -1,
         };
         // Its install is already running and its log was put aside: this row
         // is how the user asks for it back. Checking again would start a
@@ -1021,6 +592,9 @@ impl crate::panel::Shell {
             eprintln!("app            back to the install log");
             return Turn::Next;
         }
+        // Check what it needs before starting it. An app whose packages are
+        // missing would otherwise die on import with its traceback in the
+        // journal and nothing on screen.
         let _ = self.begin_app(at);
         Turn::Carry
     }
@@ -1029,14 +603,14 @@ impl crate::panel::Shell {
     pub(crate) fn shop_act(&mut self) {
         // The Install tab: what it costs and what it drags along, asked
         // before a byte is fetched rather than reported afterwards.
-        use flipper_ui::app::human_size;
-        use flipper_ui::catalogue::{needs, Needs};
+        use flipper_host::catalogue::{needs, present, Needs};
+        use flipper_vmodel::apps::human_size;
         let offers = match &self.mgr.shop {
             Shop::Open(offers) => offers.as_slice(),
             _ => &[],
         };
         if let Some(offer) = offers.get(self.mgr.selected as usize) {
-            self.modal.dialog = Some(if offer.present(&self.app_roots) {
+            self.modal.dialog = Some(if present(offer, &self.app_roots) {
                 // Nothing to ask, so it goes by itself like the others.
                 let lines = vec![offer.name.clone(), "is already installed".into()];
                 self.modal.notice = Some((
@@ -1081,8 +655,8 @@ impl crate::panel::Shell {
     pub(crate) fn manager_act(&mut self) {
         if let Some(app) = self.app_list.apps.get(self.mgr.selected as usize) {
             self.mgr.info = Some(self.mgr.selected as usize);
-            let rows = manager_info_rows(app);
-            self.screen.set_detail_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
+            let rows = manager_info_rows(app, flipper_host::app::footprint(app));
+            self.screen.set_detail_rows(crate::detail::detail_rows(&rows));
             self.screen.set_detail_offset(0);
             self.screen.set_detail_at_start(false);
             self.screen.set_detail_at_end(false);
@@ -1104,15 +678,7 @@ impl crate::panel::Shell {
             }
             FlipperKey::Escape => {
                 self.mgr.info = None;
-                apply_manager(
-                    &self.screen,
-                    &self.app_list.apps,
-                    &self.mgr.offers,
-                    self.mgr.pickable,
-                    self.mgr.install,
-                    self.mgr.selected,
-                    self.mgr.scroll,
-                );
+                self.bind_manager();
                 self.router.show(&self.screen, Screen::Manager);
             }
             FlipperKey::Run => {
@@ -1146,7 +712,7 @@ impl crate::panel::Shell {
                             let _ = entry;
                             // Back comes back to where begin_app! said it was started.
                             if matches!(
-                                self.deck.launched_from,
+                                self.router.app_from(),
                                 Screen::Manager | Screen::ManagerInfo
                             ) {
                                 self.mgr.dirty = true;
@@ -1175,7 +741,7 @@ impl crate::panel::Shell {
                                 if self.hosting.wl_front.is_some() {
                                     self.deck
                                         .recents
-                                        .open(&entry.name, flipper_ui::switcher::Kind::App);
+                                        .open(&entry.name, flipper_vmodel::switcher::Kind::App);
                                     return Turn::Next;
                                 }
                             }
@@ -1266,37 +832,29 @@ impl crate::panel::Shell {
 
     /// The catalogue, once the thread that asked for it has an answer.
     pub(crate) fn shop_tick(&mut self) {
-        if let Shop::Opening(job) = &self.mgr.shop {
-            match job.poll() {
-                Poll::Ready(Ok(offers)) => {
-                    eprintln!("apps           catalogue: {} on offer", offers.len());
-                    self.mgr.offers = offer_labels(&offers, &self.app_roots);
-                    self.mgr.pickable = true;
-                    self.mgr.shop = Shop::Open(offers);
-                    self.mgr.dirty = true;
-                }
-                Poll::Ready(Err(e)) => {
-                    eprintln!("apps           catalogue: {e:?}");
-                    self.mgr.offers = offer_notice(&e.short());
-                    self.mgr.pickable = false;
-                    self.mgr.shop = Shop::Shut;
-                    self.mgr.dirty = true;
-                }
-                Poll::Pending => {}
-                Poll::Lost => {
-                    self.mgr.offers = offer_notice("the app catalogue did not answer");
-                    self.mgr.pickable = false;
-                    self.mgr.shop = Shop::Shut;
-                    self.mgr.dirty = true;
-                }
-            }
+        let Some(job) = &self.catalogue else { return };
+        let answer = match job.poll() {
+            Poll::Ready(answer) => Some(answer),
+            Poll::Pending => return,
+            Poll::Lost => None,
+        };
+        self.catalogue = None;
+        self.mgr.catalogue(answer);
+        self.relabel_offers();
+    }
+
+    /// The Install tab told again what is on disk, after the catalogue arrives or
+    /// anything is installed or removed.
+    pub(crate) fn relabel_offers(&mut self) {
+        if let Shop::Open(offers) = &self.mgr.shop {
+            self.mgr.relabel(&flipper_host::catalogue::installed(offers, &self.app_roots));
         }
     }
 
     /// An install under way, shown in the dialog it was confirmed in.
     pub(crate) fn install_tick(&mut self) {
-        if let Some(inst) = &mut self.mgr.installing {
-            use flipper_ui::app::human_size;
+        if let Some(inst) = &mut self.installing {
+            use flipper_vmodel::apps::human_size;
             let mut ended = None;
             loop {
                 match inst.job.poll() {
@@ -1348,15 +906,13 @@ impl crate::panel::Shell {
                 }
                 Some(outcome) => {
                     let name = inst.name.clone();
-                    self.mgr.installing = None;
+                    self.installing = None;
                     // Whatever happened, something may now be on disk that was not
                     // before: a queue can fail on its second file with its first one
                     // installed, so the lists are rebuilt either way.
-                    self.app_list.apps = flipper_ui::bundle::discover_all(&self.app_roots);
+                    self.app_list.apps = flipper_host::bundle::discover_all(&self.app_roots);
                     self.app_list.dirty = true;
-                    if let Shop::Open(offers) = &self.mgr.shop {
-                        self.mgr.offers = offer_labels(offers, &self.app_roots);
-                    }
+                    self.relabel_offers();
                     self.mgr.dirty = true;
                     self.modal.dialog = match outcome {
                         Ok(()) => {
@@ -1389,17 +945,20 @@ impl crate::panel::Shell {
     /// A desktop handing a bundle over, and the app in front asking for text, to
     /// leave or to record. What comes back is whether it asked to leave, and for
     /// home rather than back.
-    pub(crate) fn ipc_tick(&mut self, ipc: &mut Option<flipper_ui::ipc::Listener>) -> Option<bool> {
+    pub(crate) fn ipc_tick(
+        &mut self,
+        ipc: &mut Option<flipper_host::ipc::Listener>,
+    ) -> Option<bool> {
         #[cfg_attr(not(feature = "wayland"), allow(unused_mut))]
         let mut asked_leave: Option<bool> = None;
         while let Some(req) = ipc.as_mut().and_then(|l| l.poll()) {
             let path = match req.request.clone() {
-                flipper_ui::ipc::Request::Ping => {
+                flipper_host::ipc::Request::Ping => {
                     req.ok("flipctl");
                     continue;
                 }
-                flipper_ui::ipc::Request::Open(path) => path,
-                flipper_ui::ipc::Request::Keyboard { title, text, pid } => {
+                flipper_host::ipc::Request::Open(path) => path,
+                flipper_host::ipc::Request::Keyboard { title, text, pid } => {
                     // Over the app that asked, and only while it is the one in front:
                     // the keys are going to it, so it is the only one that can expect
                     // them to come back as text.
@@ -1419,15 +978,12 @@ impl crate::panel::Shell {
                         if let Some(app) = asker {
                             eprintln!("app            {} asks for text", app.name);
                             self.keyboard.input =
-                                Some(flipper_ui::keyboard::TextInput::new(&title, &text));
-                            self.keyboard.purpose = KbFor::App {
-                                name: app.name.clone(),
-                                asked: req,
-                                over: self.router.at(),
-                            };
+                                Some(flipper_vmodel::keyboard::TextInput::new(&title, &text));
+                            self.keyboard.purpose =
+                                KbFor::App { name: app.name.clone(), asked: req };
                             self.keyboard.dirty = true;
                             self.press.cancel();
-                            self.router.show(&self.screen, Screen::TextInput);
+                            self.router.open_app_keyboard(&self.screen);
                             self.window.request_redraw();
                         } else {
                             req.refused("only the app in front can ask, one at a time");
@@ -1440,7 +996,7 @@ impl crate::panel::Shell {
                     }
                     continue;
                 }
-                flipper_ui::ipc::Request::Leave { pid, home } => {
+                flipper_host::ipc::Request::Leave { pid, home } => {
                     // Only from the app in front, the one the Back it answers went to.
                     #[cfg(feature = "wayland")]
                     {
@@ -1464,7 +1020,7 @@ impl crate::panel::Shell {
                     }
                     continue;
                 }
-                flipper_ui::ipc::Request::ScreenRecord { pid } => {
+                flipper_host::ipc::Request::ScreenRecord { pid } => {
                     // From the app in front, which goes to the background as it is
                     // answered so that what it records is the screen underneath.
                     #[cfg(feature = "wayland")]
@@ -1480,7 +1036,7 @@ impl crate::panel::Shell {
                         match asker {
                             Some(name) => match req
                                 .stream()
-                                .and_then(|s| flipper_ui::screen_rec::Tap::new(s, name.clone()))
+                                .and_then(|s| flipper_host::screen_rec::Tap::new(s, name.clone()))
                             {
                                 Ok(tap) => {
                                     eprintln!("app            {name} records the panel");
@@ -1507,24 +1063,24 @@ impl crate::panel::Shell {
                 continue;
             }
             // A file copied a second ago is listed too.
-            self.app_list.apps = flipper_ui::bundle::discover_all(&self.app_roots);
+            self.app_list.apps = flipper_host::bundle::discover_all(&self.app_roots);
             self.app_list.dirty = true;
             let at = match self.app_list.apps.iter().position(|a| a.bundle == path) {
                 Some(at) => at,
-                None => match flipper_ui::bundle::read(&path, &[]) {
+                None => match flipper_host::bundle::read(&path, &[]) {
                     Ok(entry) => {
                         self.app_list.apps.push(entry);
                         self.app_list.apps.len() - 1
                     }
-                    Err(flipper_ui::app::Skip::NotOurs) => {
+                    Err(flipper_host::app::Skip::NotOurs) => {
                         req.err("not a flipctl app");
                         continue;
                     }
-                    Err(flipper_ui::app::Skip::NotAppImage) => {
+                    Err(flipper_host::app::Skip::NotAppImage) => {
                         req.err("not an AppImage");
                         continue;
                     }
-                    Err(flipper_ui::app::Skip::Unreadable(_)) => {
+                    Err(flipper_host::app::Skip::Unreadable(_)) => {
                         req.err("not found");
                         continue;
                     }
@@ -1546,17 +1102,7 @@ impl crate::panel::Shell {
     pub(crate) fn app_list_tick(&mut self) {
         if self.app_list.dirty && self.router.at() == Screen::Apps {
             self.app_list.dirty = false;
-            let rows = app_rows(&self.app_list.apps, &self.app_list.path);
-            self.app_list.selected = self.app_list.selected.min((rows.len() as i32 - 1).max(0));
-            self.app_list.scroll = self.app_list.scroll.min(self.app_list.selected);
-            apply_app_list(
-                &self.screen,
-                &app_labels(&self.app_list.apps, &rows, &self.app_list.path),
-                self.app_list.selected,
-                &EMPTY_BUTTONS,
-                self.app_list.scroll,
-                &self.app_list.path,
-            );
+            self.bind_app_list();
         }
     }
 
@@ -1564,15 +1110,7 @@ impl crate::panel::Shell {
     pub(crate) fn manager_tick(&mut self) {
         if self.mgr.dirty && self.router.at() == Screen::Manager {
             self.mgr.dirty = false;
-            apply_manager(
-                &self.screen,
-                &self.app_list.apps,
-                &self.mgr.offers,
-                self.mgr.pickable,
-                self.mgr.install,
-                self.mgr.selected,
-                self.mgr.scroll,
-            );
+            self.bind_manager();
         }
     }
 
@@ -1630,80 +1168,5 @@ impl crate::panel::Shell {
             }));
             self.router.show(&self.screen, Screen::AppLog);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use flipper_ui::AppEntry;
-    use std::path::PathBuf;
-
-    fn app(name: &str, group: &[&str]) -> AppEntry {
-        AppEntry {
-            name: name.into(),
-            key: format!("flipctl-shell-test-{name}"),
-            bundle: PathBuf::from(format!("/nonexistent/Apps/{name}.AppImage")),
-            group: group.iter().map(|g| g.to_string()).collect(),
-            ..Default::default()
-        }
-    }
-
-    fn shape(rows: &[AppRow]) -> Vec<String> {
-        rows.iter()
-            .map(|r| match r {
-                AppRow::Folder(name, count) => format!("{name}/{count}"),
-                AppRow::App(at) => at.to_string(),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn folders_come_first_sorted_and_count_what_is_under_them() {
-        let apps = [
-            app("Hello", &[]),
-            app("Doom", &["Games"]),
-            app("Scan", &["Network"]),
-            app("Deep", &["Network", "Tools"]),
-            app("Chess", &["Games"]),
-            app("World", &[]),
-        ];
-        assert_eq!(shape(&app_rows(&apps, &[])), ["Games/2", "Network/2", "0", "5"]);
-        assert_eq!(shape(&app_rows(&apps, &["Network".into()])), ["Tools/1", "2"]);
-        assert!(app_rows(&apps, &["Nothing".into()]).is_empty());
-    }
-
-    #[test]
-    fn trails_name_the_folders() {
-        assert_eq!(app_trail(&[]), "");
-        assert_eq!(app_trail(&["Games".into(), "Old".into()]), "> Games > Old");
-        assert_eq!(manager_info_trail(&app("Doom", &[])), "> Settings > App Manager > Doom");
-    }
-
-    #[test]
-    fn the_manager_lists_icons_and_runtimes() {
-        let mut script = app("Hello", &[]);
-        script.runtime = "py".into();
-        script.dir = PathBuf::from("/cache/hello");
-        script.icon = "icon.png".into();
-        let labels = manager_labels(&[script, app("Doom", &[])]);
-        assert_eq!(labels[0].status, "py");
-        assert_eq!(labels[0].icon, Some(PathBuf::from("/cache/hello/icon.png")));
-        assert_eq!((labels[1].status.as_str(), labels[1].icon.as_ref()), ("", None));
-        assert!(labels.iter().all(|l| !l.folder));
-    }
-
-    #[test]
-    fn the_info_page_says_where_and_what() {
-        let mut doom = app("Doom", &["Games", "Old"]);
-        assert_eq!(manager_location(&doom), "Apps/Games/Old");
-        let rows = manager_info_rows(&doom);
-        let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
-        assert_eq!(labels, ["Type", "Location", "", "Size", "App"]);
-        assert_eq!(rows[0].value, "AppImage");
-        doom.runtime = "py".into();
-        assert_eq!(manager_info_rows(&doom)[0].value, "py script");
-        doom.bundle = PathBuf::from(flipper_ui::app::SYSTEM).join("Doom.AppImage");
-        assert_eq!(manager_location(&doom), "Part of the image");
     }
 }

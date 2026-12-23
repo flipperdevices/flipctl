@@ -4,7 +4,7 @@
 // internet_radio.js draws over one. A hosted app stacks `DropLine` to make a
 // settings page and puts `DropPicker` on top of it while a row is being changed.
 //
-// Every number here was worked out in `flipper_ui::dropdown`, which is also where
+// Every number here was worked out in `flipper_vmodel::dropdown`, which is also where
 // the strings were cut to fit: a centred value is a measurement, and Slint cannot
 // measure a string it is about to draw.
 import { FlipperTheme } from "@theme";
@@ -27,7 +27,7 @@ export struct DropRow {
     selected: bool,
 }
 
-// The picker's frame, as `flipper_ui::dropdown::picker` worked it out. Its items
+// The picker's frame, as `flipper_vmodel::dropdown::picker` worked it out. Its items
 // are a model and so cannot ride in a struct, which is why they arrive beside it.
 export struct DropView {
     x: length,

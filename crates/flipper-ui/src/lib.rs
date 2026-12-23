@@ -3,23 +3,8 @@
 //! Three consumers: flipperos-installer (size-critical, maskrom-loaded),
 //! flipper-boot-menu (Falcon initramfs) and flipctl, the system launcher.
 
-pub mod anim;
-pub mod boot_menu;
-pub mod dropdown;
-pub mod idle;
-pub mod keyboard;
-pub mod layout;
-pub mod mascot;
-pub mod modem;
-pub mod old_flipctl_loader;
-pub mod popup;
-#[cfg(feature = "remote")]
-pub mod remote;
-pub mod switcher;
 #[cfg(feature = "tui")]
 pub mod tui;
-pub mod usb_power;
-pub mod wifi;
 
 /// The compiled .slint components.
 ///
@@ -34,22 +19,6 @@ pub mod ui {
 
 pub use flipper_log::{self as log, logline};
 
-// Apps and their hosting live in flipper-host, and are here under their old names.
-#[cfg(feature = "gpu")]
-pub use flipper_host::gpu;
-pub use flipper_host::{app, bundle, catalogue, claim, ipc, screen_rec, script};
-#[cfg(feature = "wayland")]
-pub use flipper_host::{sway, wl, wl_sink};
-
-// The system lives in flipper-sys, and is here under its old names too.
-#[cfg(feature = "device")]
-pub use flipper_sys::haptic;
-pub use flipper_sys::{
-    battery, boot, charging, cmd, component, fetch, job, json, leds, modem_manager, net, net_leds,
-    netlink, nl80211, profile_update, route_watch, rundir, settings, simsel, source, status,
-    sysinfo, system, update, usb_pd, wake, watch,
-};
-
 // The pixels, fonts, keys, theme and panel live in flipper-gfx, and are here
 // under their old names for everything that reaches them through this crate.
 #[cfg(feature = "slint")]
@@ -58,11 +27,9 @@ pub use flipper_gfx::slint_render;
 pub use flipper_gfx::{evdev, kms};
 pub use flipper_gfx::{font, key, paint, pixel, platform, scale, theme};
 
-pub use app::{AppEntry, Rotate};
 pub use font::BitmapFont;
 pub use key::{FlipperKey, KeyEvent};
 pub use paint::Surface;
 pub use pixel::{Gray8, Rect};
 pub use platform::{Frame, FrameSink, InputSource};
-pub use status::{Ethernet, Status, StatusSource};
 pub use theme::{PANEL_H, PANEL_W};

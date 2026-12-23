@@ -1,7 +1,7 @@
 //! Modals and the on-screen keyboard, and wrapping text to fit them.
 
 #[cfg(feature = "device")]
-use crate::apps::{apply_manager, offer_labels, Deps, Installing, Shop, Step};
+use crate::apps::{Deps, Installing, Shop, Step};
 #[cfg(feature = "device")]
 use crate::detail;
 use crate::menu;
@@ -12,9 +12,7 @@ use crate::screens::apply_boot;
 #[cfg(all(feature = "device", feature = "wayland"))]
 use crate::switcher::grey_image;
 #[cfg(feature = "device")]
-use crate::wifi;
-#[cfg(feature = "device")]
-use flipper_ui::source::Source;
+use flipper_sys::source::Source;
 #[cfg(feature = "device")]
 use flipper_ui::theme::timing;
 #[cfg(feature = "device")]
@@ -23,6 +21,8 @@ use flipper_ui::ui::Screen;
 use flipper_ui::FlipperKey;
 #[cfg(all(feature = "device", feature = "wayland"))]
 use flipper_ui::{PANEL_H, PANEL_W};
+#[cfg(feature = "device")]
+use flipper_vmodel::keyboard::Asking;
 #[cfg(feature = "device")]
 use std::time::Duration;
 #[cfg(feature = "device")]
@@ -83,9 +83,9 @@ pub(crate) fn wrap_log(line: &str) -> Vec<String> {
 }
 
 /// Put a choice popup's layout on the window.
-pub(crate) fn apply_choice(screen: &flipper_ui::ui::Root, choice: &flipper_ui::popup::Choice) {
-    let v = flipper_ui::popup::view(choice);
-    let lines = |lines: &[flipper_ui::popup::Line]| {
+pub(crate) fn apply_choice(screen: &flipper_ui::ui::Root, choice: &flipper_vmodel::popup::Choice) {
+    let v = flipper_vmodel::popup::view(choice);
+    let lines = |lines: &[flipper_vmodel::popup::Line]| {
         slint::ModelRc::new(slint::VecModel::from(
             lines
                 .iter()
@@ -137,12 +137,12 @@ pub(crate) const DIALOG_MAX_LINES: usize =
 /// Hand the placed keyboard and the field to Slint.
 pub(crate) fn apply_text_input(
     screen: &flipper_ui::ui::Root,
-    input: &flipper_ui::keyboard::TextInput,
+    input: &flipper_vmodel::keyboard::TextInput,
     warning: &str,
     cursor_on: bool,
 ) {
-    use flipper_ui::keyboard::{self, Focus};
     use flipper_ui::theme::metric::KB_INPUT_PAD;
+    use flipper_vmodel::keyboard::{self, Focus};
     let field_w = keyboard::field_w(i32::from(flipper_ui::font::TITLE.text_width(&input.text)));
     let fitted = keyboard::fit_input(&input.text, input.cursor, field_w - 2 * KB_INPUT_PAD);
     let cells: Vec<flipper_ui::ui::KbCell> = input
@@ -220,78 +220,26 @@ pub(crate) fn dialog_wrap(apt: &[String]) -> Vec<String> {
     lines
 }
 
-/// The blocking dialog, when one is open. `right` is what the run key does; the
-/// left key always just closes.
-pub(crate) struct Dialog {
-    pub(crate) lines: Vec<String>,
-    pub(crate) left: &'static str,
-    pub(crate) right: &'static str,
-    pub(crate) act: DialogAct,
-}
+#[cfg(feature = "device")]
+pub use flipper_vmodel::dialog::{Dialog, DialogAct, Modal};
 
-/// What the dialog's right button does. Only one dialog has one so far: the
-/// airplane block, whose "Turn Off" clears airplane mode and then proceeds to
-/// the row that was blocked.
-#[derive(PartialEq)]
-pub(crate) enum DialogAct {
-    None,
-    /// No buttons drawn, Back closes it (the Not implemented stub). The opening row's icon.
-    Notice(i32),
-    ClearAirplane,
-    InstallDeps,
-    /// Remove the app at this index of the list, once the person has said so.
-    Uninstall(usize),
-    /// Fetch the catalogue entry at this index, and whatever it needs with it.
-    Install(usize),
-    /// Put back the build the last profile update kept.
-    Rollback,
-    /// Update a modified profile, losing its changes outside /etc.
-    ForceUpdate,
-    /// Move the M.2 modem to the other SIM card and restart it.
-    SimSwitch,
-}
-
-/// What the keyboard is collecting. A profile's new name is checked as it is
-/// typed, and the line under the field says why it is refused; a passphrase is
-/// never refused by us, so that line carries the AP's own last refusal instead.
+/// Who the keyboard is collecting for. Our own screens judge what is typed and
+/// take the answer themselves (`keyboard::Asking`); an app gets it over its socket.
 pub(crate) enum KbFor {
-    Profile(String),
-    Passphrase {
-        ssid: String,
-        error: String,
-    },
-    /// The app in front asked: its name, its request to answer, and the screen of
-    /// ours the keyboard went up over.
+    /// The boot menu's rename.
+    Boot,
+    /// The Wi-Fi page's passphrase.
+    Wifi,
+    /// The app in front asked: its name, and its request to answer.
     #[cfg(feature = "wayland")]
-    App {
-        name: String,
-        asked: flipper_ui::ipc::Pending,
-        over: flipper_ui::ui::Screen,
-    },
-}
-
-/// A dialog as it was handed to the window: its lines and its two buttons.
-pub(crate) type Shown = (Vec<String>, &'static str, &'static str);
-
-/// The dialog over the screen, if any, and what was last handed to the window.
-pub(crate) struct Modal {
-    pub(crate) dialog: Option<Dialog>,
-    /// A dialog that only reports, and when it closes by itself: the lines it was
-    /// opened with, so a different dialog shown since is never the one closed.
-    pub(crate) notice: Option<(Vec<String>, std::time::Instant)>,
-    /// What was last pushed to the window, so an unchanged dialog is not pushed
-    /// again. See the note at the push site.
-    /// The dialog as it was last handed over, plus whether anything is covering
-    /// it: the switcher's cards, or an app in front. Both hide the question
-    /// without answering it, and uncovering has to bring it back.
-    pub(crate) shown: (bool, Option<Shown>),
+    App { name: String, asked: flipper_host::ipc::Pending },
 }
 
 /// The on-screen keyboard, and what it is collecting for.
 pub(crate) struct Keyboard {
     /// The text-input screen, open only while something is being named. It carries
     /// the name it will rename, because the list can be re-read while it is up.
-    pub(crate) input: Option<flipper_ui::keyboard::TextInput>,
+    pub(crate) input: Option<flipper_vmodel::keyboard::TextInput>,
     pub(crate) purpose: KbFor,
     pub(crate) dirty: bool,
     pub(crate) cursor_shown: bool,
@@ -309,16 +257,16 @@ const USB_ASK_ON_PLUG: bool = false;
 /// wants it. The kernel's events are only a signal. The port is read once they
 /// settle, which is after the contract is in place.
 pub(crate) struct UsbAsk {
-    pub(crate) watch: flipper_ui::usb_pd::Watch,
+    pub(crate) watch: flipper_sys::usb_pd::Watch,
     /// Steers the source while charging; paused while the popup changes the port.
-    pub(crate) charging: flipper_ui::charging::Charging,
+    pub(crate) charging: flipper_sys::charging::Charging,
     /// Read at startup too: a reboot puts the port back on the 5V set, so whatever
     /// is plugged in at boot is asked about again.
     pub(crate) settle: Option<std::time::Instant>,
     pub(crate) asked: bool,
-    pub(crate) question: Option<(flipper_ui::popup::Choice, flipper_ui::usb_pd::Port)>,
+    pub(crate) question: Option<(flipper_vmodel::popup::Choice, flipper_sys::usb_pd::Port)>,
     pub(crate) dirty: bool,
-    pub(crate) applying: Option<flipper_ui::job::Job<Result<(), String>>>,
+    pub(crate) applying: Option<flipper_sys::job::Job<Result<(), String>>>,
 }
 
 #[cfg(feature = "device")]
@@ -331,7 +279,7 @@ impl crate::panel::Shell {
         }
         if self.usb.settle.is_some_and(|at| Instant::now() >= at) {
             self.usb.settle = None;
-            if let Some(port) = flipper_ui::usb_pd::Port::read() {
+            if let Some(port) = flipper_sys::usb_pd::read_port() {
                 if port.partner.is_none() {
                     self.usb.asked = false;
                     // Unplugged mid-question: nothing is left to answer it about.
@@ -355,13 +303,14 @@ impl crate::panel::Shell {
                 }
                 // The Settings row shows the set on offer.
                 if self.router.at() == Screen::Menu {
-                    menu::apply_menu(&self.screen, self.nav.stack.last().unwrap().0, &self.net_now);
+                    self.menu.redraw();
+                    self.bind_menu();
                 }
             }
         }
         if let Some(job) = self.usb.applying.as_ref() {
             match job.poll() {
-                flipper_ui::job::Poll::Ready(result) => {
+                flipper_sys::job::Poll::Ready(result) => {
                     self.usb.applying = None;
                     self.usb.settle = Some(Instant::now());
                     if let Err(e) = result {
@@ -374,15 +323,15 @@ impl crate::panel::Shell {
                         });
                     }
                 }
-                flipper_ui::job::Poll::Pending => {}
-                flipper_ui::job::Poll::Lost => self.usb.applying = None,
+                flipper_sys::job::Poll::Pending => {}
+                flipper_sys::job::Poll::Lost => self.usb.applying = None,
             }
         }
     }
 
     /// Put the question up, over whatever is on the panel. Over an app, the app's
     /// last frame goes under the wash and the panel is ours until it is answered.
-    pub(crate) fn ask_usb_power(&mut self, port: flipper_ui::usb_pd::Port) {
+    pub(crate) fn ask_usb_power(&mut self, port: flipper_sys::usb_pd::Port) {
         #[cfg(feature = "wayland")]
         {
             let backdrop = self
@@ -398,7 +347,7 @@ impl crate::panel::Shell {
             }
         }
         self.press.cancel();
-        self.usb.question = Some((flipper_ui::usb_power::choice(&port), port));
+        self.usb.question = Some((flipper_vmodel::usb_power::choice(&port), port));
         self.usb.dirty = true;
     }
 
@@ -407,8 +356,8 @@ impl crate::panel::Shell {
     /// for a cancel, and the panel back with its current frame. Our own screen goes
     /// back to the one it was over, unless something else has changed it since.
     pub(crate) fn app_kb_done(&mut self, typed: Option<String>) {
-        if let KbFor::App { name, asked, over } =
-            std::mem::replace(&mut self.keyboard.purpose, KbFor::Profile(String::new()))
+        if let KbFor::App { name, asked } =
+            std::mem::replace(&mut self.keyboard.purpose, KbFor::Boot)
         {
             eprintln!(
                 "app            {name} text {}",
@@ -417,9 +366,7 @@ impl crate::panel::Shell {
             asked.typed(typed.as_deref());
             self.keyboard.input = None;
             self.press.cancel();
-            if self.router.at() == Screen::TextInput {
-                self.router.show(&self.screen, over);
-            }
+            self.router.close_app_keyboard(&self.screen);
             self.hosting.wl_fresh = true;
             self.window.request_redraw();
         }
@@ -436,8 +383,12 @@ impl crate::panel::Shell {
                 if self.keyboard.dirty {
                     self.keyboard.dirty = false;
                     self.keyboard.cursor_shown = cursor_on;
-                    let warning =
-                        kb_warning(&self.keyboard.purpose, &self.boot_screen, &input.text);
+                    let (warning, _) = kb_check(
+                        &self.keyboard.purpose,
+                        &self.boot_screen,
+                        &self.wifi_page,
+                        &input.text,
+                    );
                     apply_text_input(&self.screen, input, &warning, cursor_on);
                 }
             }
@@ -469,65 +420,15 @@ impl crate::panel::Shell {
 
     /// The dialog, the notice and the USB-C question, as the panel shows them.
     pub(crate) fn dialog_view_tick(&mut self) {
-        if self.modal.notice.as_ref().is_some_and(|(_, until)| Instant::now() >= *until)
-            && !self.press.showing()
-        {
-            if let Some((lines, _)) = self.modal.notice.take() {
-                if self.modal.dialog.as_ref().is_some_and(|d| d.lines == lines) {
-                    self.modal.dialog = None;
-                }
-            }
-        }
-        // Only when the dialog actually changed.
-        //
-        // Handing Slint a freshly built model is a change even when its contents
-        // are identical, so doing this every iteration marked the whole window
-        // dirty every iteration and the panel repainted forever. On a static
-        // screen that pinned the remote view at its frame cap and kept the SPI
-        // bus busy for nothing. Setting a scalar property to the same value is
-        // free, because Slint compares it; a model is not.
-        // The switcher is part of the key: a dialog does not draw over the cards,
-        // and closing the switcher has to put it back, which means the comparison
-        // has to notice the switcher opening and closing.
-        let covered = self.deck.switcher.is_some();
-        let dialog_key = (
-            covered,
-            self.modal
-                .dialog
-                .as_ref()
-                .filter(|_| !covered)
-                .map(|d| (d.lines.clone(), d.left, d.right)),
-        );
-        if dialog_key != self.modal.shown {
-            self.modal.shown = dialog_key;
-            let notice = self
-                .modal
-                .dialog
-                .as_ref()
-                .filter(|d| !covered && matches!(d.act, DialogAct::Notice(_)));
-            self.screen.set_text_page_icon(match notice.map(|d| &d.act) {
-                Some(DialogAct::Notice(i)) => *i,
-                _ => 0,
-            });
-            self.screen.set_text_page_title(notice.map_or("", |d| d.lines[0].as_str()).into());
-            self.screen.set_text_page_body(
-                notice.and_then(|d| d.lines.get(1)).map_or("", |l| l.as_str()).into(),
-            );
-            self.screen.set_modal_lines(slint::ModelRc::new(slint::VecModel::from(
-                self.modal
-                    .dialog
-                    .as_ref()
-                    .filter(|d| !covered && !matches!(d.act, DialogAct::Notice(_)))
-                    .map(|d| {
-                        d.lines
-                            .iter()
-                            .map(|l| slint::SharedString::from(l.as_str()))
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default(),
-            )));
-            self.screen.set_modal_left(self.modal.dialog.as_ref().map_or("", |d| d.left).into());
-            self.screen.set_modal_right(self.modal.dialog.as_ref().map_or("", |d| d.right).into());
+        self.modal.expire(Instant::now(), self.press.showing());
+        if let Some(view) = self.modal.view(self.deck.switcher.is_some()) {
+            let (icon, title, body) = view.notice.unwrap_or_default();
+            self.screen.set_text_page_icon(icon);
+            self.screen.set_text_page_title(title.as_str().into());
+            self.screen.set_text_page_body(body.as_str().into());
+            self.screen.set_modal_lines(crate::detail::strings(&view.lines));
+            self.screen.set_modal_left(view.left.into());
+            self.screen.set_modal_right(view.right.into());
         }
         // The USB-C question sits over any dialog, and the flash is its own.
         self.screen.set_modal_pressed_slot(if self.usb.question.is_some() {
@@ -565,36 +466,30 @@ impl crate::panel::Shell {
                 FlipperKey::Run => self.press.only(4, Instant::now() + self.flash),
                 _ => {}
             }
-            let warning = kb_warning(&self.keyboard.purpose, &self.boot_screen, &input.text);
-            // A passphrase of a length WPA takes is sent even under the
-            // AP's last refusal, which typing clears: only the AP can say
-            // it is wrong.
-            let saveable = match &self.keyboard.purpose {
-                KbFor::Passphrase { .. } => wifi::passphrase_warning(&input.text).is_empty(),
-                KbFor::Profile(_) => warning.is_empty(),
-                // Answered in a block of its own, before this one.
-                #[cfg(feature = "wayland")]
-                KbFor::App { .. } => true,
-            };
+            let (_, saveable) =
+                kb_check(&self.keyboard.purpose, &self.boot_screen, &self.wifi_page, &input.text);
             let typed = match input.key(event.key, saveable) {
-                Some(flipper_ui::keyboard::Exit::Save(text)) => Some(Some(text)),
-                Some(flipper_ui::keyboard::Exit::Cancel) => Some(None),
+                Some(flipper_vmodel::keyboard::Exit::Save(text)) => Some(Some(text)),
+                Some(flipper_vmodel::keyboard::Exit::Cancel) => Some(None),
                 None => None,
             };
-            if let KbFor::Passphrase { error, .. } = &mut self.keyboard.purpose {
-                if !error.is_empty() {
-                    error.clear();
-                    self.keyboard.dirty = true;
-                }
+            let asker: Option<&mut dyn Asking> = match self.keyboard.purpose {
+                KbFor::Boot => self.boot_screen.menu.as_mut().map(|m| m as &mut dyn Asking),
+                KbFor::Wifi => Some(&mut self.wifi_page),
+                #[cfg(feature = "wayland")]
+                KbFor::App { .. } => None,
+            };
+            if asker.is_some_and(|a| a.edited()) {
+                self.keyboard.dirty = true;
             }
             match (typed, &self.keyboard.purpose) {
                 (None, _) => self.keyboard.dirty = true,
                 // A profile's rename, committed or abandoned: the menu is
                 // told either way, since it is showing the name being
                 // edited while this is up.
-                (Some(text), KbFor::Profile(name)) => {
+                (Some(text), KbFor::Boot) => {
                     if let Some(menu) = self.boot_screen.menu.as_mut() {
-                        menu.renamed(name, text.as_deref());
+                        menu.typed(text.as_deref());
                         apply_boot(&self.screen, menu);
                     }
                     self.keyboard.input = None;
@@ -604,22 +499,13 @@ impl crate::panel::Shell {
                 // A passphrase. Joining takes as long as it takes, so the
                 // page comes back with the spinner over its list rather
                 // than the keyboard sitting there under a wash.
-                (Some(text), KbFor::Passphrase { ssid, .. }) => {
-                    if let Some(password) = text {
-                        let ssid = ssid.clone();
-                        let joining = ssid.clone();
-                        if self.effects.allow(format!("wifi join {joining}")) {
-                            self.wifi_page.op = Some((
-                                wifi::Op::JoinKeyed(ssid),
-                                wifi::spawn_op(move || {
-                                    flipper_ui::wifi::connect(&joining, &password)
-                                }),
-                            ));
-                        }
+                (Some(text), KbFor::Wifi) => {
+                    if let Some(join) = self.wifi_page.typed(text) {
+                        self.run(join);
                     }
+                    self.wifi_page.redraw();
                     self.keyboard.input = None;
                     self.press.cancel();
-                    self.wifi_page.dirty = true;
                     self.router.show(&self.screen, Screen::Wifi);
                 }
                 #[cfg(feature = "wayland")]
@@ -666,7 +552,7 @@ impl crate::panel::Shell {
             if let Some(app) =
                 self.hosting.wl_apps.iter_mut().find(|a| Some(a.name.as_str()) == front)
             {
-                let sent = app.rotate.turn_key(event.key);
+                let sent = flipper_host::app::turn_key(app.rotate, event.key);
                 if self.hosting.wl_held.contains(&sent) {
                     self.hosting.wl_held.retain(|k| *k != sent);
                     app.session.key(u32::from(sent.to_evdev()), false);
@@ -687,46 +573,17 @@ impl crate::panel::Shell {
             _ => {}
         }
         match input.key(event.key, true) {
-            Some(flipper_ui::keyboard::Exit::Save(text)) => self.app_kb_done(Some(text)),
-            Some(flipper_ui::keyboard::Exit::Cancel) => self.app_kb_done(None),
+            Some(flipper_vmodel::keyboard::Exit::Save(text)) => self.app_kb_done(Some(text)),
+            Some(flipper_vmodel::keyboard::Exit::Cancel) => self.app_kb_done(None),
             None => self.keyboard.dirty = true,
         }
         Key::Taken
     }
 
-    /// A dialog owns every key while it is open, exactly as the
-    /// prototype's modal does: `handleInput` returns before the scene sees
-    /// anything. Both buttons flash for 30ms before acting.
+    /// A dialog owns every key while it is open.
     pub(crate) fn dialog_key(&mut self, event: flipper_ui::KeyEvent) -> Key {
-        match event.key {
-            // Not with no button to say so: that is a download showing its
-            // progress, and it is still running.
-            FlipperKey::Escape | FlipperKey::Back
-                if !self.modal.dialog.as_ref().unwrap().left.is_empty()
-                    || matches!(self.modal.dialog.as_ref().unwrap().act, DialogAct::Notice(_)) =>
-            {
-                self.press.button(FlipperKey::Escape, 0, Instant::now() + self.flash);
-            }
-            FlipperKey::Ok | FlipperKey::Run
-                if !self.modal.dialog.as_ref().unwrap().right.is_empty() =>
-            {
-                self.press.button(FlipperKey::Run, 4, Instant::now() + self.flash);
-            }
-            // A dialog with one button is telling you something rather than
-            // asking, and Ok is the key a person reaches for to say they
-            // have read it. It acts on the only button there is.
-            //
-            // A dialog with no buttons at all is not one of those: a
-            // download reports its progress in this frame, and Ok there
-            // would dismiss the transfer's own display while it ran.
-            FlipperKey::Ok
-                if self.modal.dialog.as_ref().unwrap().right.is_empty()
-                    && !self.modal.dialog.as_ref().unwrap().left.is_empty() =>
-            {
-                self.press.button(FlipperKey::Escape, 0, Instant::now() + self.flash);
-            }
-            _ => {}
-        }
+        let out = self.modal.key(event);
+        self.run_all(out);
         Key::Taken
     }
 
@@ -734,8 +591,8 @@ impl crate::panel::Shell {
     pub(crate) fn usb_act(
         &mut self,
         slot: Option<usize>,
-        choice: flipper_ui::popup::Choice,
-        port: flipper_ui::usb_pd::Port,
+        choice: flipper_vmodel::popup::Choice,
+        port: flipper_sys::usb_pd::Port,
     ) {
         self.usb.dirty = true;
         // The app underneath, if any, takes the panel back with its
@@ -745,15 +602,15 @@ impl crate::panel::Shell {
             self.hosting.wl_fresh = true;
         }
         if slot == Some(4) {
-            if let Some(pick) = flipper_ui::usb_power::pick(&port, choice.selected)
+            if let Some(pick) = flipper_vmodel::usb_power::pick(&port, choice.selected)
                 .filter(|pick| self.effects.allow(format!("usb power {pick:?}")))
             {
                 eprintln!("usb power      {pick:?}");
                 let charging = self.usb.charging.handle();
-                self.usb.applying = Some(flipper_ui::job::Job::once("usb-power", move || {
+                self.usb.applying = Some(flipper_sys::job::Job::once("usb-power", move || {
                     // Past two PD requests, each of which may take 10s.
                     let applied = if charging.pause(Duration::from_secs(25)) {
-                        flipper_ui::usb_pd::apply(&port, &pick)
+                        flipper_sys::usb_pd::apply(&port, &pick)
                     } else {
                         Err("the charging policy did not hand the port back".into())
                     };
@@ -785,16 +642,17 @@ impl crate::panel::Shell {
                             self.deck.recents.close(&entry.name);
                         }
                     }
-                    self.router.show(&self.screen, self.deck.launched_from);
+                    self.router.back_from_app(&self.screen);
                 }
             }
         } else if d.act == DialogAct::ForceUpdate {
-            if let Some(detail::Live::Profile(p)) =
-                self.detail_page.live.as_ref().filter(|_| slot == Some(4))
+            if matches!(self.detail_page.live, Some(detail::Live::Profile(_)))
+                && slot == Some(4)
+                && self.effects.allow("forced profile update")
             {
-                if self.effects.allow("forced profile update") && p.start_update() {
+                if let Some(run) = self.detail_page.start_profile_update() {
                     eprintln!("action         forced profile update starting");
-                    self.detail_page.dirty = true;
+                    self.detail_feeds.run(run);
                 }
             }
         } else if d.act == DialogAct::SimSwitch {
@@ -806,11 +664,11 @@ impl crate::panel::Shell {
             {
                 if let Some(card) = m.card() {
                     let switched = if self.effects.allow(format!("sim {}", card.other().name())) {
-                        flipper_ui::simsel::set(card.other())
+                        flipper_sys::simsel::set(card.other())
                     } else {
                         Ok(())
                     };
-                    m.forget_card();
+                    self.detail_feeds.reread();
                     match switched {
                         Ok(()) => {
                             eprintln!("modem          sim {}", card.other().name());
@@ -818,12 +676,10 @@ impl crate::panel::Shell {
                             if let Some(dev) =
                                 m.physdev().filter(|_| self.effects.allow("modem reset"))
                             {
-                                flipper_ui::modem_manager::reset(&dev);
+                                flipper_sys::modem_manager::reset(&dev);
                             }
-                            m.page = flipper_ui::modem::Page::Main;
-                            let trail = menu::crumb(&self.nav.stack, menu::Detail::Modem.title());
-                            self.screen.set_breadcrumb(trail.as_str().into());
-                            self.router.show(&self.screen, Screen::Modem);
+                            m.page = flipper_vmodel::modem::Page::Main;
+                            self.show_detail();
                         }
                         Err(e) => eprintln!("modem          sim switch: {e}"),
                     }
@@ -831,18 +687,21 @@ impl crate::panel::Shell {
                 }
             }
         } else if d.act == DialogAct::Rollback {
-            if let Some(detail::Live::Profile(p)) =
-                self.detail_page.live.as_ref().filter(|_| slot == Some(4))
+            if matches!(self.detail_page.live, Some(detail::Live::Profile(_)))
+                && slot == Some(4)
+                && self.effects.allow("profile rollback")
             {
-                if self.effects.allow("profile rollback") && p.start_rollback() {
+                if let Some(run) = self.detail_page.start_rollback() {
                     eprintln!("action         profile rollback starting");
-                    self.detail_page.dirty = true;
+                    self.detail_feeds.run(run);
                 }
             }
         } else if slot == Some(4) && d.act == DialogAct::ClearAirplane {
             self.net.set_airplane(false);
             if self.effects.allow("modem reset all") {
-                flipper_ui::modem_manager::reset_all_after(flipper_ui::modem_manager::RADIO_SETTLE);
+                flipper_sys::modem_manager::reset_all_after(
+                    flipper_sys::modem_manager::RADIO_SETTLE,
+                );
             }
             // menu.js proceeds to the action the dialog interrupted.
             self.open_detail(menu::Detail::Modem);
@@ -860,7 +719,7 @@ impl crate::panel::Shell {
             .filter(|offer| {
                 slot == Some(4) && self.effects.allow(format!("install {}", offer.name))
             }) {
-                use flipper_ui::catalogue::{needs, Needs};
+                use flipper_host::catalogue::{needs, Needs};
                 let offers = match &self.mgr.shop {
                     Shop::Open(offers) => offers.as_slice(),
                     _ => &[],
@@ -873,18 +732,18 @@ impl crate::panel::Shell {
                 let total: u64 = queue.iter().map(|q| q.size).sum();
                 let of = queue.len();
                 let first = queue[0].name.clone();
-                let root = flipper_ui::app::root();
-                let job = flipper_ui::job::Job::stream("app-install", move |tell| {
+                let root = flipper_host::app::root();
+                let job = flipper_sys::job::Job::stream("app-install", move |tell| {
                     for (i, item) in queue.iter().enumerate() {
                         tell.send(Step::Begin(item.name.clone(), i, of));
                         let mut failed = None;
-                        flipper_ui::catalogue::install(item, &root, |p| {
+                        flipper_host::catalogue::install(item, &root, |p| {
                             match p {
-                                flipper_ui::fetch::Progress::Fetching(so_far, all) => {
+                                flipper_sys::fetch::Progress::Fetching(so_far, all) => {
                                     tell.send(Step::Fetching(so_far, all));
                                 }
-                                flipper_ui::fetch::Progress::Failed(e) => failed = Some(e),
-                                flipper_ui::fetch::Progress::Ready(_) => {}
+                                flipper_sys::fetch::Progress::Failed(e) => failed = Some(e),
+                                flipper_sys::fetch::Progress::Ready(_) => {}
                             };
                         });
                         if let Some(e) = failed {
@@ -895,7 +754,7 @@ impl crate::panel::Shell {
                     tell.send(Step::Done);
                 });
                 eprintln!("apps           installing {first}");
-                self.mgr.installing =
+                self.installing =
                     Some(Installing { name: first.clone(), at: 0, of, so_far: 0, total, job });
                 // The same dialog frame carries the progress, so the
                 // question becomes the answer in place rather than
@@ -925,7 +784,7 @@ impl crate::panel::Shell {
                     });
                 } else {
                     let removed = if self.effects.allow(format!("uninstall {}", app.name)) {
-                        app.uninstall()
+                        flipper_host::app::uninstall(&app)
                     } else {
                         Ok(())
                     };
@@ -933,28 +792,19 @@ impl crate::panel::Shell {
                         Ok(()) => {
                             eprintln!("apps           {} uninstalled", app.name);
                             self.deck.recents.close(&app.name);
-                            self.app_list.apps = flipper_ui::bundle::discover_all(&self.app_roots);
+                            self.app_list.apps =
+                                flipper_host::bundle::discover_all(&self.app_roots);
                             self.app_list.dirty = true;
                             // The Install tab marks what is already here,
                             // so removing something makes its rows wrong:
                             // the app would still read as installed, with
                             // no way offered to get it back.
-                            if let Shop::Open(offers) = &self.mgr.shop {
-                                self.mgr.offers = offer_labels(offers, &self.app_roots);
-                            }
+                            self.relabel_offers();
                             self.mgr.info = None;
                             self.mgr.selected =
                                 self.mgr.selected.min((self.app_list.apps.len() as i32 - 1).max(0));
                             self.mgr.scroll = 0;
-                            apply_manager(
-                                &self.screen,
-                                &self.app_list.apps,
-                                &self.mgr.offers,
-                                self.mgr.pickable,
-                                self.mgr.install,
-                                self.mgr.selected,
-                                self.mgr.scroll,
-                            );
+                            self.bind_manager();
                             self.router.show(&self.screen, Screen::Manager);
                             // The list it returns to is one row shorter,
                             // which is evidence but not an answer: the
@@ -991,22 +841,20 @@ impl crate::panel::Shell {
     }
 }
 
-/// The line under the text field, for whatever the keyboard is collecting.
+/// The line under the text field and whether Save is offered, as whoever asked
+/// judges `text`. An app judges its own, after it gets it.
 #[cfg(feature = "device")]
-pub(crate) fn kb_warning(
+pub(crate) fn kb_check(
     purpose: &KbFor,
     boot_screen: &crate::screens::BootScreen,
+    wifi_page: &flipper_vmodel::wifi_page::Page,
     text: &str,
-) -> String {
-    match purpose {
-        KbFor::Profile(name) => {
-            let being = flipper_ui::boot::Profile { name: name.clone(), ..Default::default() };
-            let existing = boot_screen.menu.as_ref().map(|m| m.profiles()).unwrap_or(&[]);
-            flipper_ui::boot::rename_warning(text, &being, existing)
-        }
-        KbFor::Passphrase { error, .. } if !error.is_empty() => error.clone(),
-        KbFor::Passphrase { .. } => crate::wifi::passphrase_warning(text).into(),
+) -> (String, bool) {
+    let asker: Option<&dyn Asking> = match purpose {
+        KbFor::Boot => boot_screen.menu.as_ref().map(|m| m as &dyn Asking),
+        KbFor::Wifi => Some(wifi_page),
         #[cfg(feature = "wayland")]
-        KbFor::App { .. } => String::new(),
-    }
+        KbFor::App { .. } => None,
+    };
+    asker.map_or((String::new(), true), |a| (a.warning(text), a.saveable(text)))
 }

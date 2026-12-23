@@ -8,8 +8,8 @@
 use std::path::Path;
 use std::rc::Rc;
 
+use flipper_host::Rotate;
 use flipper_ui::slint_render::{render_frame, render_rotated, FlipperSlintPlatform};
-use flipper_ui::Rotate;
 use slint::platform::software_renderer::MinimalSoftwareWindow;
 
 use crate::theme::{PANEL_H, PANEL_W};

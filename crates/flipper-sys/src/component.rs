@@ -24,6 +24,8 @@
 //! The installer's `install` record in the metadata partition stays as it wrote it,
 //! and each update is recorded beside it under `updates.<part>`.
 
+pub use flipper_data::component::*;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -60,44 +62,16 @@ const MCU_DEADLINE: Duration = Duration::from_secs(180);
 /// The recovery LU, `id = 3` in the installer's UFS provisioning.
 const RECOVERY_LUN: u32 = 3;
 
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub enum Part {
-    BootMenu,
-    Recovery,
-    Mcu,
+/// Where each part comes from and lands, here.
+trait Place {
+    fn builder(self) -> &'static str;
+    fn kind(self) -> &'static str;
+    fn codebase(self) -> &'static str;
+    fn file(self, target: &str) -> String;
+    fn download_path(self) -> PathBuf;
 }
 
-impl Part {
-    /// In the order they are written: the MCU last, as the installer does, so a run
-    /// that fails earlier leaves its firmware alone.
-    pub const ALL: [Part; 3] = [Part::BootMenu, Part::Recovery, Part::Mcu];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Part::BootMenu => "Boot Menu",
-            Part::Recovery => "Recovery",
-            Part::Mcu => "MCU Firmware",
-        }
-    }
-
-    /// What a run is doing while it is on this part.
-    pub fn doing(self) -> &'static str {
-        match self {
-            Part::BootMenu => "Writing Boot Menu",
-            Part::Recovery => "Writing Recovery",
-            Part::Mcu => "Updating MCU Firmware",
-        }
-    }
-
-    /// The installer's name for it in `components`, and so this one's in `updates`.
-    pub fn key(self) -> &'static str {
-        match self {
-            Part::BootMenu => "boot-menu",
-            Part::Recovery => "recovery",
-            Part::Mcu => "mcu-firmware",
-        }
-    }
-
+impl Place for Part {
     fn builder(self) -> &'static str {
         match self {
             Part::BootMenu => "falcon-bootmenu",
@@ -195,55 +169,6 @@ fn sectors(path: &str) -> Option<u64> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
-/// Where the parts are offered from.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Source {
-    /// The update directory's channel of this name.
-    Directory(String),
-    /// The build server, the newest build of each builder on this branch.
-    Builders(String),
-}
-
-/// A channel of the update directory, as the installer lists it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DirChannel {
-    pub id: String,
-    /// Newest first: each version, and the rootfs build its profiles are from.
-    pub versions: Vec<(String, u32)>,
-}
-
-impl DirChannel {
-    pub fn label(&self) -> String {
-        channel_label(&self.id)
-    }
-
-    /// Whether a version of this channel has its profiles from rootfs build `build`.
-    pub fn has(&self, build: u32) -> bool {
-        self.versions.iter().any(|(_, b)| *b == build)
-    }
-}
-
-/// The channels listed first, in the installer's order; the rest follow by name.
-const CHANNEL_ORDER: [&str; 4] = ["release", "release-candidate", "nightly", "dev"];
-
-/// A channel's label, as the installer makes it: `release-candidate` is
-/// `Release candidate`.
-pub fn channel_label(id: &str) -> String {
-    let name = id.replace('-', " ");
-    let mut chars = name.chars();
-    chars.next().map_or_else(String::new, |c| c.to_uppercase().collect::<String>() + chars.as_str())
-}
-
-/// An offer's channel as the panel shows it: a directory channel by its label, a
-/// build server branch as it is.
-pub fn branch_label(branch: &str) -> String {
-    if CHANNEL_ORDER.contains(&branch) {
-        channel_label(branch)
-    } else {
-        branch.to_string()
-    }
-}
-
 /// Every channel of the directory, in the installer's order.
 pub fn channels(directory: &str) -> Vec<DirChannel> {
     let mut out: Vec<DirChannel> = json::records(directory, "channels")
@@ -274,20 +199,6 @@ pub(crate) fn channel_order(a: &str, b: &str) -> std::cmp::Ordering {
     let rank =
         |id: &str| CHANNEL_ORDER.iter().position(|o| *o == id).unwrap_or(CHANNEL_ORDER.len());
     rank(a).cmp(&rank(b)).then_with(|| a.cmp(b))
-}
-
-/// A file offered for a part.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Build {
-    /// What the row shows: the directory's version, or the builder's build number.
-    pub version: String,
-    pub url: String,
-    pub bytes: u64,
-    pub sha256: String,
-    /// The part's codebase's revision, when the source says it.
-    pub revision: Option<String>,
-    /// What the metadata partition records of it.
-    record: String,
 }
 
 /// The newest version of `channel` in the directory, as its text. Newest by its
@@ -359,54 +270,6 @@ fn newest(part: Part, branch: &str, target: &str) -> Result<Option<Build>, Strin
         }
     }
     Ok(None)
-}
-
-/// Where a part stands against its channel.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum State {
-    /// Not read yet.
-    Checking,
-    /// This machine has nowhere to put it.
-    Absent,
-    /// Nothing to offer: no build on the channel, or the server did not answer.
-    Unknown(String),
-    Current,
-    /// Newer than what is there, or what is there could not be read.
-    Offer(Build),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Status {
-    pub part: Part,
-    pub state: State,
-}
-
-impl Status {
-    pub fn checking(part: Part) -> Self {
-        Self { part, state: State::Checking }
-    }
-
-    /// The row's right-hand side.
-    pub fn value(&self) -> String {
-        match &self.state {
-            State::Checking => "..".into(),
-            State::Absent | State::Unknown(_) => "-".into(),
-            State::Current => "Up to date".into(),
-            State::Offer(b) => b.version.clone(),
-        }
-    }
-
-    pub fn offer(&self) -> Option<&Build> {
-        match &self.state {
-            State::Offer(b) => Some(b),
-            _ => None,
-        }
-    }
-}
-
-/// The parts `statuses` offers something newer for, each with what it offers.
-pub fn pending(statuses: &[Status]) -> Vec<(Part, Build)> {
-    statuses.iter().filter_map(|s| Some((s.part, s.offer()?.clone()))).collect()
 }
 
 /// Read where every part stands against `source`, a thread per part once the update
@@ -822,14 +685,6 @@ mod tests {
         assert!(channels("").is_empty());
     }
 
-    #[test]
-    fn a_channel_reads_as_its_label_and_a_branch_as_it_is() {
-        assert_eq!(branch_label("nightly"), "Nightly");
-        assert_eq!(branch_label("release-candidate"), "Release candidate");
-        assert_eq!(branch_label("refs/pull/242/head"), "refs/pull/242/head");
-        assert_eq!(branch_label("profile-rename"), "profile-rename");
-    }
-
     /// What is recorded of a directory version reads as JSON naming it.
     #[test]
     fn a_directory_record_names_the_version() {
@@ -903,16 +758,6 @@ mod tests {
         assert!(!carries(rc, "51570a6c", "0.2.0-rc3"));
         assert!(carries(b"61fa612\0dev\x002026-12-04\0", "61fa612", "dev"));
         assert!(!carries(b"ed8ef07c\0\0\0\0", "", ""));
-    }
-
-    #[test]
-    fn the_row_says_where_a_part_stands() {
-        let s = |state| Status { part: Part::BootMenu, state };
-        let b = Build { version: "20261207-71d7136".into(), ..Default::default() };
-        assert_eq!(s(State::Offer(b)).value(), "20261207-71d7136");
-        assert_eq!(s(State::Current).value(), "Up to date");
-        assert_eq!(s(State::Unknown("x".into())).value(), "-");
-        assert_eq!(s(State::Checking).value(), "..");
     }
 
     /// Against the real update server, so `#[ignore]`: it needs the network. The only

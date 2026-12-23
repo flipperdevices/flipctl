@@ -9,8 +9,8 @@
 //! Everything here is measured in HaxrCorp 4090, which is what a boot row is drawn
 //! in: this screen keeps one font in every state.
 
-use flipper_ui::boot::Medium;
-use flipper_ui::boot_menu::status_fits;
+use flipper_sys::boot::Medium;
+use flipper_vmodel::boot_menu::status_fits;
 
 /// A factory profile, and a derived one showing its label in brackets: the long names
 /// are the ones a user makes.

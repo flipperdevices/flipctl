@@ -20,6 +20,7 @@ pub mod net;
 pub mod net_leds;
 pub mod netlink;
 pub mod nl80211;
+pub mod old_flipctl_loader;
 pub mod profile_update;
 pub mod route_watch;
 pub mod rundir;
@@ -33,5 +34,6 @@ pub mod update;
 pub mod usb_pd;
 pub mod wake;
 pub mod watch;
+pub mod wifi;
 
 pub use status::{Ethernet, Status, StatusSource};

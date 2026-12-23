@@ -54,9 +54,9 @@ fn main() -> ExitCode {
             wayland: has("--wayland"),
             // Old kernels are hidden unless asked for: see the boot menu.
             kernels: if has("--all-kernels") {
-                flipper_ui::boot::Kernels::All
+                flipper_sys::boot::Kernels::All
             } else {
-                flipper_ui::boot::Kernels::Modern
+                flipper_sys::boot::Kernels::Modern
             },
         })
     } else if let Some(path) = value("--png") {
@@ -84,7 +84,7 @@ fn main() -> ExitCode {
 /// `flipctl sd-modes`: what the SD card supports and has selected, for System info,
 /// which runs it through sudo. Takes no device: it asks the SD card and nothing else.
 fn sd_modes() -> ExitCode {
-    use flipper_ui::sysinfo;
+    use flipper_sys::sysinfo;
     match sysinfo::sd_disk().and_then(|disk| sysinfo::sd_switch_status(&disk)) {
         Some(status) => {
             print!("{}", sysinfo::sd_switch_of(&status).to_text());
@@ -98,7 +98,7 @@ fn sd_modes() -> ExitCode {
 /// modem on, or put it on one. The 5G Modem app runs it through sudo, since only
 /// root may open the SoC's GPIO chips.
 fn sim_sel(to: Option<&str>) -> ExitCode {
-    use flipper_ui::simsel::{self, Card};
+    use flipper_sys::simsel::{self, Card};
     let Some(to) = to else {
         return match simsel::read_here() {
             Some(card) => {
@@ -126,7 +126,7 @@ fn sim_sel(to: Option<&str>) -> ExitCode {
 /// Exit 0 when the app is on the panel, 1 when flipctl refused, 2 when nothing is
 /// listening, so AppRun can tell the three apart.
 fn open_bundle(path: Option<&str>) -> ExitCode {
-    use flipper_ui::ipc::{send, Reply, Request};
+    use flipper_host::ipc::{send, Reply, Request};
     let Some(path) = path else {
         eprintln!("usage: flipctl open FILE");
         return ExitCode::from(1);

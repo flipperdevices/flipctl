@@ -2,9 +2,9 @@
 //!
 //! The panel opens its on-screen keyboard for this, because a d-pad is what it has.
 //! A terminal has a keyboard already, so it gets a field to type in and none of the
-//! grid: the same answer reaches `BootMenu::renamed` either way.
+//! grid: the same answer reaches `BootMenu::typed` either way.
 //!
-//! And the same gate. The panel refuses to save while `boot::rename_warning` has
+//! And the same gate. The panel refuses to save while `RenameRules::check` has
 //! something to say, so this does too, and says the same thing under the field: a
 //! name typed here that the panel would have rejected must not get through because it
 //! arrived by the other door.
@@ -15,29 +15,13 @@ use cursive::view::{Nameable, Resizable};
 use cursive::views::{Dialog, EditView, LinearLayout, OnEventView, TextView};
 use cursive::Cursive;
 
-use crate::boot::{rename_warning, Profile};
+use flipper_vmodel::boot_menu::RenameRules;
 
 use super::TerminalEvent;
 
 /// The field's name, which is also how the handle asks whether the dialog is up.
 pub const FIELD: &str = "rename-field";
 const WARNING: &str = "rename-warning";
-
-/// What a name has to get past, snapshotted when the dialog opens.
-///
-/// A copy rather than a borrow: the profiles belong to the loop that owns the menu,
-/// and this runs on the cursive thread.
-pub struct Rules {
-    /// The profile being renamed, which is not a clash with itself.
-    pub being: Profile,
-    pub profiles: Vec<Profile>,
-}
-
-impl Rules {
-    fn check(&self, text: &str) -> String {
-        rename_warning(text, &self.being, &self.profiles)
-    }
-}
 
 /// A dialog seeded with the profile's current label.
 ///
@@ -48,7 +32,7 @@ impl Rules {
 pub fn rename_dialog(
     title: &str,
     seed: &str,
-    rules: Rules,
+    rules: RenameRules,
     tx: Sender<TerminalEvent>,
 ) -> impl cursive::View {
     let rules = std::sync::Arc::new(rules);

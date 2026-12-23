@@ -22,6 +22,8 @@
 //! board's, and nothing is touched on any other: another RK3576 board has the same
 //! controller with something else on C0.
 
+pub use flipper_data::simsel::Card;
+
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd};
@@ -37,40 +39,6 @@ const LINE: u32 = 16;
 fn on_board() -> bool {
     std::fs::read("/proc/device-tree/compatible")
         .is_ok_and(|said| said.split(|&b| b == 0).any(|c| c == BOARD.as_bytes()))
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Card {
-    Physical,
-    Esim,
-}
-
-impl Card {
-    pub fn name(self) -> &'static str {
-        match self {
-            Card::Physical => "Physical",
-            Card::Esim => "Flipper eSIM",
-        }
-    }
-
-    pub fn other(self) -> Card {
-        match self {
-            Card::Physical => Card::Esim,
-            Card::Esim => Card::Physical,
-        }
-    }
-
-    /// The word `flipctl sim-sel` takes and prints.
-    pub fn word(self) -> &'static str {
-        match self {
-            Card::Physical => "physical",
-            Card::Esim => "esim",
-        }
-    }
-
-    pub fn from_word(word: &str) -> Option<Card> {
-        [Card::Physical, Card::Esim].into_iter().find(|c| c.word() == word)
-    }
 }
 
 // The uAPI's v2 structures, from <linux/gpio.h>.

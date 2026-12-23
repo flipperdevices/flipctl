@@ -1,13 +1,12 @@
 //! The browser view, as the panel loop sees it: a second sink over the same frames
 //! and a second source of the same key events.
 
-use crate::apps::{offer_labels, Shop};
 use std::time::{Duration, Instant};
 
 /// The browser view and what it takes to bind it again.
 pub(crate) struct Web {
     /// None until the port could be bound: one taken at startup is retried.
-    pub(crate) view: Option<flipper_ui::remote::RemoteView>,
+    pub(crate) view: Option<flipper_remote::RemoteView>,
     pub(crate) remote: Option<String>,
     pub(crate) assets_dir: std::path::PathBuf,
     pub(crate) peer: Option<String>,
@@ -35,7 +34,7 @@ impl crate::panel::Shell {
             let addr = self.web.remote.clone().unwrap_or_default();
             let dir = self.web.assets_dir.clone();
             if let Ok(view) =
-                flipper_ui::remote::RemoteView::bind_with_peer(&addr, dir, self.web.peer.clone())
+                flipper_remote::RemoteView::bind_with_peer(&addr, dir, self.web.peer.clone())
             {
                 eprintln!("remote view    http://{}/ (bound on retry)", view.addr());
                 self.web.view = Some(view);
@@ -52,11 +51,9 @@ impl crate::panel::Shell {
             #[cfg(not(feature = "wayland"))]
             view.set_running(Vec::new());
             if view.take_apps_changed() {
-                self.app_list.apps = flipper_ui::bundle::discover_all(&self.app_roots);
+                self.app_list.apps = flipper_host::bundle::discover_all(&self.app_roots);
                 self.app_list.dirty = true;
-                if let Shop::Open(offers) = &self.mgr.shop {
-                    self.mgr.offers = offer_labels(offers, &self.app_roots);
-                }
+                self.relabel_offers();
                 self.mgr.dirty = true;
                 eprintln!(
                     "apps           {} found after a change from the page",
@@ -67,7 +64,7 @@ impl crate::panel::Shell {
 
         // Debug Mode, from the System Update page.
         if let Some(on) = self.web.view.as_ref().and_then(|view| view.take_debug()) {
-            if on != flipper_ui::settings::debug_mode() {
+            if on != flipper_sys::settings::debug_mode() {
                 self.set_debug(on);
                 self.window.request_redraw();
             }

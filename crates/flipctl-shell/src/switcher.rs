@@ -5,8 +5,6 @@ use crate::menu;
 #[cfg(feature = "device")]
 use crate::panel::{Key, Turn};
 #[cfg(feature = "device")]
-use crate::wifi;
-#[cfg(feature = "device")]
 use flipper_ui::ui::Screen;
 #[cfg(feature = "device")]
 use flipper_ui::FlipperKey;
@@ -18,22 +16,19 @@ use std::time::{Duration, Instant};
 ///
 /// Both live in the same stack, so the switcher does not have to know the
 /// difference; this is the one place that does.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn launch_card(
-    screen: &flipper_ui::ui::Root,
-    recents: &mut flipper_ui::switcher::Recents,
-    stack: &mut Vec<(&'static menu::Menu, i32, i32)>,
+    recents: &mut flipper_vmodel::switcher::Recents,
+    nav: &mut menu::Nav,
     name: &str,
-    kind: flipper_ui::switcher::Kind,
-    net: &flipper_ui::net::Net,
+    kind: flipper_vmodel::switcher::Kind,
 ) -> Option<flipper_ui::ui::Screen> {
     use flipper_ui::ui::Screen;
-    if kind == flipper_ui::switcher::Kind::App {
+    if kind == flipper_vmodel::switcher::Kind::App {
         // An app's card is answered where its session is, by the compositor host or
         // by the console. Reaching here means the process is gone: the app was
         // started and is still waiting on a question, so going back to it means
         // going back to where the question is, which is the list.
-        recents.open(name, flipper_ui::switcher::Kind::App);
+        recents.open(name, flipper_vmodel::switcher::Kind::App);
         return Some(Screen::Apps);
     }
     if name == MANAGER_TITLE {
@@ -41,8 +36,7 @@ pub(crate) fn launch_card(
         // other route back into the manager leaves it too. Settings goes under it,
         // so Close lands where walking in would have.
         recents.open(name, kind);
-        stack.truncate(1);
-        stack.push((&menu::SETTINGS, 0, 0));
+        nav.card(&menu::SETTINGS);
         return Some(Screen::Manager);
     }
     let Some(menu) = menu::card_menu(name) else {
@@ -53,9 +47,7 @@ pub(crate) fn launch_card(
     recents.open(name, kind);
     // Back out to the main menu first, so the trail reads the same as it would
     // have if the user had walked here.
-    stack.truncate(1);
-    stack.push((menu, 0, 0));
-    menu::apply_menu(screen, menu, net);
+    nav.card(menu);
     Some(Screen::Menu)
 }
 
@@ -103,7 +95,7 @@ pub(crate) fn front_card(
 /// card's picture is what the user last saw of it, and a card with no picture is a
 /// white rectangle with a name on it.
 pub(crate) fn stash_front(
-    recents: &mut flipper_ui::switcher::Recents,
+    recents: &mut flipper_vmodel::switcher::Recents,
     front: Option<String>,
     frame: &[flipper_ui::pixel::Gray8],
 ) {
@@ -113,7 +105,9 @@ pub(crate) fn stash_front(
 }
 
 /// The panel as it stands, kept as a card's thumbnail.
-pub(crate) fn snapshot_of(frame: &[flipper_ui::pixel::Gray8]) -> flipper_ui::switcher::Snapshot {
+pub(crate) fn snapshot_of(
+    frame: &[flipper_ui::pixel::Gray8],
+) -> flipper_vmodel::switcher::Snapshot {
     std::sync::Arc::new(frame.iter().map(|p| p.0).collect())
 }
 
@@ -137,8 +131,8 @@ pub(crate) fn grey_image(grey: &[u8], w: u16, h: u16) -> slint::Image {
 /// addresses kept being recycled, which at ten cards a second is always. Holding the
 /// `Arc` keeps the address alive, so identity means what it says.
 pub(crate) fn card_of(
-    p: &flipper_ui::switcher::Placed,
-    cache: &mut Vec<(flipper_ui::switcher::Snapshot, slint::Image)>,
+    p: &flipper_vmodel::switcher::Placed,
+    cache: &mut Vec<(flipper_vmodel::switcher::Snapshot, slint::Image)>,
 ) -> flipper_ui::ui::SwitchCard {
     use flipper_ui::theme::{PANEL_H, PANEL_W};
 
@@ -187,21 +181,12 @@ pub(crate) fn card_of(
 pub(crate) struct Deck {
     /// The switcher's own stack, which outlives any one switcher session, and the
     /// session itself while it is open.
-    pub(crate) recents: flipper_ui::switcher::Recents,
-    pub(crate) switcher: Option<flipper_ui::switcher::Switcher>,
+    pub(crate) recents: flipper_vmodel::switcher::Recents,
+    pub(crate) switcher: Option<flipper_vmodel::switcher::Switcher>,
     /// Snapshots turned into images, keyed by the buffer they came from: an
     /// animation asks for the same four images thirty times a second, and building
     /// them each time would allocate a megabyte a frame for nothing.
-    pub(crate) card_images: Vec<(flipper_ui::switcher::Snapshot, slint::Image)>,
-    /// The screen the deck was opened over, to go back to when it is dismissed.
-    /// Leaving always landed on the menu, which is a level above the Apps list and so
-    /// not where the user was: dismissing a deck should undo opening it and nothing
-    /// else.
-    pub(crate) before_switcher: flipper_ui::ui::Screen,
-    /// The screen an app was started from, which is where Back goes: from an app, or
-    /// from the deck opened over it. Never the deck itself, which is not a place the
-    /// user was.
-    pub(crate) launched_from: flipper_ui::ui::Screen,
+    pub(crate) card_images: Vec<(flipper_vmodel::switcher::Snapshot, slint::Image)>,
     /// A key whose release belongs to nobody: the one that opened the deck.
     ///
     /// The deck acts on releases, so the release of the very press that opened it
@@ -232,26 +217,17 @@ impl crate::panel::Shell {
         if let Some(sw) = self.deck.switcher.as_mut() {
             self.deck.dirty = true;
             match sw.key(event.key) {
-                Some(flipper_ui::switcher::Action::Close) => {
-                    eprintln!("switcher       closing back to {:?}", self.deck.before_switcher);
+                Some(flipper_vmodel::switcher::Action::Close) => {
+                    eprintln!("switcher       closing back to {:?}", self.router.deck_over());
                     self.deck.switcher = None;
                     // Back to the screen the deck was opened over. Nothing is
                     // focused and the recents order is untouched, so every app
-                    // that was running still is, one Tab away. A question that
-                    // was waiting when the deck opened is still waiting, so that
-                    // comes back instead, wherever it was asked.
-                    self.router.show(
-                        &self.screen,
-                        if (self.deps_view.stage.is_some() && !self.deps_view.detached)
-                            || self.modal.dialog.is_some()
-                        {
-                            Screen::Apps
-                        } else {
-                            self.deck.before_switcher
-                        },
-                    );
+                    // that was running still is, one Tab away.
+                    let waiting = (self.deps_view.stage.is_some() && !self.deps_view.detached)
+                        || self.modal.dialog.is_some();
+                    self.router.close_deck(&self.screen, waiting);
                 }
-                Some(flipper_ui::switcher::Action::Launch(name, kind)) => {
+                Some(flipper_vmodel::switcher::Action::Launch(name, kind)) => {
                     self.deck.switcher = None;
                     // A card for an app that is still being installed has nothing to
                     // launch: what it leads back to is the log.
@@ -260,19 +236,14 @@ impl crate::panel::Shell {
                         eprintln!("app            back to the install log (card)");
                         return Key::Taken;
                     }
-                    if let Some(to) = launch_card(
-                        &self.screen,
-                        &mut self.deck.recents,
-                        &mut self.nav.stack,
-                        &name,
-                        kind,
-                        &self.net_now,
-                    ) {
-                        self.router.show(&self.screen, to);
+                    match launch_card(&mut self.deck.recents, &mut self.menu, &name, kind) {
+                        Some(Screen::Menu) => self.menu_again(),
+                        Some(to) => self.router.show(&self.screen, to),
+                        None => {}
                     }
                     self.mgr.dirty |= name == MANAGER_TITLE;
                 }
-                Some(flipper_ui::switcher::Action::Kill(name, _)) => {
+                Some(flipper_vmodel::switcher::Action::Kill(name, _)) => {
                     // Dropping the session signals the app's process group, so a
                     // game and the self that launched it go together. The host
                     // compositor stays up for the other apps, so its output and
@@ -291,7 +262,7 @@ impl crate::panel::Shell {
                         drop(gone);
                         if self.hosting.wl_front.as_deref() == Some(name.as_str()) {
                             self.hosting.wl_front = None;
-                            self.router.show(&self.screen, self.deck.launched_from);
+                            self.router.back_from_app(&self.screen);
                             self.window.request_redraw();
                         }
                         self.deck.recents.close(&name);
@@ -318,12 +289,7 @@ impl crate::panel::Shell {
         // it is on screen in plain text, and a key that had to be pressed
         // twice to hide it again would be a way to leave it there.
         if self.router.at() == Screen::Wifi && event.key == FlipperKey::Ok {
-            if let wifi::Modal::Details(d) = &mut self.wifi_page.modal {
-                if d.reveal {
-                    d.reveal = false;
-                    self.wifi_page.dirty = true;
-                }
-            }
+            self.wifi_page.ok_released();
         }
         Key::Taken
     }
@@ -347,7 +313,7 @@ impl crate::panel::Shell {
         // app or one of our tracked screens, and either way that is what
         // the panel is showing right now.
         let front =
-            front_card(self.pending_front(), open_screen(self.router.at(), &self.nav.stack));
+            front_card(self.pending_front(), open_screen(self.router.at(), &self.menu.stack));
         // Something of ours in front means the focus starts one below it,
         // which is what makes Tab twice a switch to the previous app. An
         // app waiting on a question counts: it is what the user is looking
@@ -358,25 +324,19 @@ impl crate::panel::Shell {
         // without being launched sat in the second slot: the very slot the
         // focus starts on, which made every switch land back on it.
         if let Some(name) = front.as_deref() {
-            let kind = self.deck.recents.kind(name).unwrap_or(flipper_ui::switcher::Kind::App);
+            let kind = self.deck.recents.kind(name).unwrap_or(flipper_vmodel::switcher::Kind::App);
             self.deck.recents.open(name, kind);
         }
         stash_front(&mut self.deck.recents, front, &self.frame);
-        // Where dismissing the deck lands: the last screen of ours the user
-        // was on, which is never an app and never the deck itself. Recording
-        // the screen as it stands sent Back into the app the deck had been
-        // opened over, which is the one thing Back from the deck must not do:
-        // it is the way out, and the app stays running either way.
-        self.deck.before_switcher = match self.router.at() {
-            Screen::AppLog | Screen::Switcher => self.deck.launched_from,
-            other => other,
-        };
-        eprintln!("switcher       opened over {:?}", self.deck.before_switcher);
         self.deck.swallow_release = Some(FlipperKey::AppSwitch);
-        self.deck.switcher = Some(flipper_ui::switcher::Switcher::open(&self.deck.recents, on_top));
+        self.deck.switcher =
+            Some(flipper_vmodel::switcher::Switcher::open(&self.deck.recents, on_top));
         self.deck.dirty = true;
         self.press.cancel();
-        self.router.show(&self.screen, Screen::Switcher);
+        // Where dismissing the deck lands: the last screen of ours the user was on,
+        // which is never an app and never the deck itself.
+        self.router.open_deck(&self.screen);
+        eprintln!("switcher       opened over {:?}", self.router.deck_over());
         Key::Taken
     }
 
@@ -447,7 +407,7 @@ impl crate::panel::Shell {
         {
             self.deck.card_stash = Instant::now();
             let front =
-                front_card(self.pending_front(), open_screen(self.router.at(), &self.nav.stack));
+                front_card(self.pending_front(), open_screen(self.router.at(), &self.menu.stack));
             stash_front(&mut self.deck.recents, front, &self.frame);
         }
     }
@@ -456,7 +416,7 @@ impl crate::panel::Shell {
     pub(crate) fn switcher_tick(&mut self) -> Turn {
         if let Some(sw) = self.deck.switcher.as_mut() {
             match sw.tick() {
-                Some(flipper_ui::switcher::Action::Launch(name, kind)) => {
+                Some(flipper_vmodel::switcher::Action::Launch(name, kind)) => {
                     self.deck.switcher = None;
                     // A hosted app has been drawing all along on its own output, so
                     // bringing it back is naming it: the next turn of the loop reads
@@ -469,14 +429,11 @@ impl crate::panel::Shell {
                         self.hosting.wl_fresh = true;
                         // Our own UI goes back to the screen behind the deck. Left on
                         // the deck it would draw a switcher that is no longer open.
-                        self.router.show(&self.screen, self.deck.before_switcher);
-                        // Back from here goes where the deck was opened over, not
-                        // where the app happened to be started an hour ago.
-                        self.deck.launched_from = self.deck.before_switcher;
+                        self.router.front_from_deck(&self.screen);
                         self.deck.recents.open(&name, kind);
                         eprintln!(
                             "app            front is {name} (card, back goes to {:?})",
-                            self.deck.launched_from
+                            self.router.app_from()
                         );
                         return Turn::Next;
                     }
@@ -485,36 +442,24 @@ impl crate::panel::Shell {
                         eprintln!("app            back to the install log (card, tick)");
                         return Turn::Next;
                     }
-                    if let Some(to) = launch_card(
-                        &self.screen,
-                        &mut self.deck.recents,
-                        &mut self.nav.stack,
-                        &name,
-                        kind,
-                        &self.net_now,
-                    ) {
-                        self.router.show(&self.screen, to);
+                    match launch_card(&mut self.deck.recents, &mut self.menu, &name, kind) {
+                        Some(Screen::Menu) => self.menu_again(),
+                        Some(to) => self.router.show(&self.screen, to),
+                        None => {}
                     }
                     self.mgr.dirty |= name == MANAGER_TITLE;
                 }
-                Some(flipper_ui::switcher::Action::Close) => {
+                Some(flipper_vmodel::switcher::Action::Close) => {
                     eprintln!(
                         "switcher       closing back to {:?} (tick)",
-                        self.deck.before_switcher
+                        self.router.deck_over()
                     );
                     self.deck.switcher = None;
-                    self.router.show(
-                        &self.screen,
-                        if (self.deps_view.stage.is_some() && !self.deps_view.detached)
-                            || self.modal.dialog.is_some()
-                        {
-                            Screen::Apps
-                        } else {
-                            self.deck.before_switcher
-                        },
-                    );
+                    let waiting = (self.deps_view.stage.is_some() && !self.deps_view.detached)
+                        || self.modal.dialog.is_some();
+                    self.router.close_deck(&self.screen, waiting);
                 }
-                Some(flipper_ui::switcher::Action::Kill(name, _)) => {
+                Some(flipper_vmodel::switcher::Action::Kill(name, _)) => {
                     // Dropping the session signals the app's process group, so a game
                     // and the self that launched it go together. The host compositor
                     // stays up, and its output is released just below.
@@ -528,7 +473,7 @@ impl crate::panel::Shell {
                         drop(gone);
                         if self.hosting.wl_front.as_deref() == Some(name.as_str()) {
                             self.hosting.wl_front = None;
-                            self.router.show(&self.screen, self.deck.launched_from);
+                            self.router.back_from_app(&self.screen);
                             self.window.request_redraw();
                         }
                         self.deck.recents.close(&name);

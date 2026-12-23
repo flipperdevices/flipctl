@@ -8,11 +8,11 @@
 
 mod support;
 
-use flipper_ui::popup::{self, Choice};
 use flipper_ui::slint_render::{render_frame, FlipperSlintPlatform};
 use flipper_ui::theme;
 use flipper_ui::ui::{ChoiceLine, ChoiceRow, ChoiceView, ListItem, Root, Screen};
 use flipper_ui::Surface;
+use flipper_vmodel::popup::{self, Choice};
 use slint::ComponentHandle;
 
 /// The same mapping the binary does at its boundary.

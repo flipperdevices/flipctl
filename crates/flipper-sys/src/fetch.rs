@@ -10,8 +10,10 @@
 //! shells out: the alternative is TLS, certificates and redirects as dependencies,
 //! for one GET.
 
+pub use flipper_data::fetch::{megabytes, Progress};
+
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// One GET, as text. Seconds rather than minutes: a screen is waiting on this, and a
 /// server that has gone away should say so while somebody is still looking.
@@ -27,16 +29,6 @@ pub fn get(url: &str) -> Result<String, String> {
         return Err("the server did not answer".into());
     }
     String::from_utf8(out.stdout).map_err(|_| "the answer is not text".into())
-}
-
-/// How far a download has got, as the thread doing it reports it.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Progress {
-    /// Bytes so far and, when the server said, bytes expected.
-    Fetching(u64, u64),
-    /// On disk at this path, and verified.
-    Ready(PathBuf),
-    Failed(String),
 }
 
 /// Fetch `url` to `to`, reporting as it goes.
@@ -121,9 +113,4 @@ pub fn verify(file: &Path, want: &str) -> Result<(), String> {
     } else {
         Err("the download does not match its checksum".into())
     }
-}
-
-/// A size for the screen, in the few characters a row's right edge allows.
-pub fn megabytes(bytes: u64) -> String {
-    format!("{:.0}MB", bytes as f64 / 1_048_576.0)
 }

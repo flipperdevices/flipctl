@@ -47,7 +47,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use flipper_ui::status::{Status, StatusSource};
+use flipper_sys::status::{Status, StatusSource};
 use flipper_ui::theme::{count, timing};
 
 use crate::{Flashes, Key};

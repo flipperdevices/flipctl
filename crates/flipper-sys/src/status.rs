@@ -10,22 +10,12 @@
 //! flipctl's socket (`ipc`), so the two bars agree and an app reads nothing of the
 //! system itself. It reads locally only when no flipctl answers.
 
+pub use flipper_data::status::{Ethernet, Link};
+
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
-/// What the ethernet indicator should show.
-///
-/// The prototype distinguishes a real link from the USB gadget so the bar can
-/// signal "back-channel only" rather than implying a network.
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
-pub enum Ethernet {
-    #[default]
-    Down,
-    Real,
-    Usb,
-}
 
 #[derive(Copy, Clone, PartialEq, Debug)]
 pub struct Status {
@@ -405,14 +395,6 @@ fn read_modem() -> (bool, &'static str, i32) {
     let tech = crate::modem_manager::Tech::from_bits(m.access_tech)
         .map_or("--", crate::modem_manager::Tech::badge);
     (true, tech, crate::modem_manager::percent(m).map_or(0, i32::from))
-}
-
-/// One network interface worth showing on the idle screen, with every address it has.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct Link {
-    pub name: String,
-    pub v4: Vec<String>,
-    pub v6: Vec<String>,
 }
 
 /// Everything the idle screen shows beyond the status bar.

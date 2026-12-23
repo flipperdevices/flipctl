@@ -23,8 +23,8 @@ use cursive::view::CannotFocus;
 use cursive::{Cursive, Printer, Vec2};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::boot_menu::{Row, View};
 use crate::key::{FlipperKey, KeyEvent};
+use flipper_vmodel::boot_menu::{Row, View};
 
 use super::TerminalEvent;
 
@@ -666,7 +666,7 @@ impl cursive::View for BootScreen {
                 // every queued callback before it draws once, so clearing the flag
                 // from here would undo it without a frame in between and nothing
                 // would be sent. One poll interval is enough to get that frame.
-                crate::job::detach("tui-unblank", move || {
+                let _ = std::thread::Builder::new().name("tui-unblank".into()).spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(60));
                     let _ = again.send(Box::new(|siv: &mut Cursive| {
                         siv.call_on_name(NAME, |s: &mut BootScreen| {
@@ -725,7 +725,7 @@ pub fn map(event: &Event) -> Option<FlipperKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::boot_menu::PopupLine;
+    use flipper_vmodel::boot_menu::PopupLine;
 
     fn row(label: &str, status: &str, auto: bool, medium: i32) -> Row {
         Row {

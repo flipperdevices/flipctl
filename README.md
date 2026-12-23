@@ -47,18 +47,21 @@ So, in the terms the rest of the org states this in:
 | `crates/flipper-ui/tokens.toml` | Every colour, offset, radius, timing and count. The single source of truth. |
 | `crates/flipper-ui/build.rs` | Generates the Slint theme from it, and compiles the components. |
 | `crates/flipper-ui/ui/` | `root.slint` (the one window), `idle.slint`, `list.slint`, `statusbar.slint`, `frame.slint`. |
-| `crates/flipper-host/` | Apps: finding them without running them, starting them, the socket they ask flipctl on, and hosting their windows. flipper-ui re-exports it. |
+| `crates/flipper-host/` | Apps: finding them without running them, starting them, the socket they ask flipctl on, and hosting their windows. |
 | `crates/flipper-host/src/app.rs` | An app's manifest, what it needs installed, and how it is launched. |
 | `crates/flipper-host/src/bundle.rs` | The `~/Apps` walk, and the AppImages in it: read without being run, remembered by stamp. |
 | `crates/flipper-host/src/script.rs` | A script as an app: the manifest in its head, and the runtime it is run through. |
 | `crates/flipper-host/src/ipc.rs` | The socket a desktop hands a bundle to, behind `flipctl open`. |
-| `crates/flipper-ui/src/remote/` | Browser view: frame stream, input endpoint, comparison page. |
+| `crates/flipper-remote/` | Browser view: frame stream, input endpoint, comparison page, app installs and OS updates from a PC. |
+| `crates/flipper-vmodel/` | The view models: each screen's state, keys and rows as plain Rust, returning `Outcome`s and a view, and how each reading shows. Given flipper-data records; draws nothing and reads nothing. |
+| `crates/flipper-boot/` | Runs what the boot menu asks for (the list, arms, actions, the boot), for flipctl and the boot menu image alike. |
 | `crates/flipper-ui/src/tui/` | The same view models in a character grid, for a serial console. Cursive over crossterm, behind the `tui` feature. |
 | `tools/` | Converters for the prototype's packed fonts and 6-bit greyscale sprites. |
 | `crates/flipper-gfx/` | What the panel is drawn with: grey pixels, the bitmap fonts, the Rust theme generated from `tokens.toml`, the keys, Slint's software renderer glue. flipper-ui re-exports it. |
 | `crates/flipper-gfx/src/kms.rs` | DRM/KMS panel sink. |
 | `crates/flipper-gfx/src/evdev.rs` | Raw evdev button reader, no libinput. |
-| `crates/flipper-sys/` | The system, read and changed: network, power, modems, boot profiles and updates. Nothing drawn and nothing hosted. flipper-ui re-exports it. |
+| `crates/flipper-sys/` | The system, read and changed: network, power, modems, boot profiles and updates. Nothing drawn and nothing hosted. |
+| `crates/flipper-data/` | What sys and host read, as plain records and the pure rules on them, for flipper-vmodel to show. Reads nothing. |
 | `crates/flipper-sys/src/status.rs` | Live battery, temperatures, power, hostname, profile and addresses, from sysfs and procfs. |
 | `crates/flipper-log/` | Log lines to the kernel log, one write each, for every crate here. |
 | `crates/flipper-tokens/` | The theme generators, as a library both flipctl's build script and an app's can call. |
@@ -140,7 +143,9 @@ since its server binds 8899 and its browser asks for it.
 
 ## Tests
 
-    cargo test -p flipper-ui --features slint,remote
+    cargo test -p flipper-ui --features slint
+    cargo test -p flipper-vmodel
+    cargo test -p flipper-remote
 
 `FLIPPER_UI_BLESS=1` regenerates the goldens. Most goldens come from our own
 output, so they only prove self-consistency; `tests/reference/soft_button_bar.png`

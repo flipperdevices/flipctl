@@ -11,6 +11,8 @@ mod dialog;
 mod hosted;
 #[cfg(feature = "slint")]
 mod menu;
+#[cfg(all(feature = "device", feature = "slint"))]
+mod outcome;
 mod panel;
 mod png;
 #[cfg(all(feature = "device", feature = "slint"))]

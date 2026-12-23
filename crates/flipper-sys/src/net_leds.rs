@@ -18,6 +18,8 @@ use std::sync::{Mutex, Once, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+pub use flipper_data::net_leds::*;
+
 use crate::netlink::{self, Socket};
 use crate::wake::{wait, Bell};
 
@@ -35,30 +37,16 @@ const SIGMA_OUT: f32 = 0.17;
 /// through.
 const DROP: f32 = 0.30;
 
-/// One adjustable timing of the animation.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Param {
-    FadeIn,
-    Breathe,
-    Floor,
-    Solid,
-    FadeOut,
+/// Where a timing is saved and the steps it moves through.
+trait Steps {
+    fn key(self) -> &'static str;
+    fn last(self) -> u8;
+    fn default(self) -> u8;
+    fn at(self, at: u8) -> u32;
+    fn index(self) -> usize;
 }
 
-impl Param {
-    pub const ALL: [Param; 5] =
-        [Param::FadeIn, Param::Breathe, Param::Floor, Param::Solid, Param::FadeOut];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Param::FadeOut => "Fade Out",
-            Param::FadeIn => "Fade In",
-            Param::Breathe => "Breathe",
-            Param::Solid => "Solid",
-            Param::Floor => "Floor",
-        }
-    }
-
+impl Steps for Param {
     fn key(self) -> &'static str {
         match self {
             Param::FadeOut => "led_fade_out_ms",
@@ -126,14 +114,6 @@ fn store(p: Param, at: u8) {
 /// The current value: milliseconds for a time, percent for the floor.
 pub fn value(p: Param) -> u32 {
     p.at(steps()[p.index()].load(Ordering::Relaxed))
-}
-
-/// How the value reads on screen.
-pub fn label(p: Param) -> String {
-    match p {
-        Param::Floor => format!("{}%", value(p)),
-        _ => format!("{:.1}s", value(p) as f32 / 1000.0),
-    }
 }
 
 /// Whether the value is at the start or the end of its range.

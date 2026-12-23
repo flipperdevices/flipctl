@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use flipper_ui::key::FlipperKey::{AppSwitch, Back, Down, Escape, Ok, Run, Up};
-use flipper_ui::switcher::{self, Action, Deck, Kind, Phase, Recents, State, Switcher};
+use flipper_vmodel::switcher::{self, Action, Deck, Kind, Phase, Recents, State, Switcher};
 
 fn recents(names: &[&str]) -> Recents {
     let mut r = Recents::default();

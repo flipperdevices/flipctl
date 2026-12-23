@@ -33,8 +33,8 @@ use cursive::reexports::crossbeam_channel::{bounded, unbounded, Receiver, Sender
 use cursive::view::Nameable;
 use cursive::{CbSink, Cursive};
 
-use crate::boot_menu::View;
 use crate::key::KeyEvent;
+use flipper_vmodel::boot_menu::View;
 
 /// What the terminal has to say to the loop that owns the state.
 pub enum TerminalEvent {
@@ -349,7 +349,12 @@ impl Terminal {
     ///
     /// `rules` is what the panel checks the same name against, snapshotted: the
     /// dialog runs on its own thread and cannot reach back into the menu.
-    pub fn prompt_rename(&self, title: &str, seed: &str, rules: text::Rules) {
+    pub fn prompt_rename(
+        &self,
+        title: &str,
+        seed: &str,
+        rules: flipper_vmodel::boot_menu::RenameRules,
+    ) {
         let (title, seed, tx) = (title.to_string(), seed.to_string(), self.tx.clone());
         let _ = self.cb.send(Box::new(move |siv: &mut Cursive| {
             siv.add_layer(text::rename_dialog(&title, &seed, rules, tx));

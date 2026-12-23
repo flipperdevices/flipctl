@@ -5,10 +5,10 @@
 //! with that profile's own kernel, initrd and device tree. It supplies no kernel of
 //! its own and boots nothing by itself.
 //!
-//! Everything it knows lives in flipper-ui: the screen is flipctl's own boot menu
-//! body, the decisions are `boot_menu::BootMenu`, and the profiles come from the
-//! btrfs tools. What is here is the loop, the panel, the keys, and the keyboard a
-//! rename needs.
+//! Everything it knows is shared with flipctl: the screen is flipctl's own boot menu
+//! body, the decisions are `boot_menu::BootMenu`, flipper-boot's `Runner` does what
+//! it asks, and the profiles come from the btrfs tools. What is here is the loop, the
+//! panel, the keys, and the keyboard a rename needs.
 //!
 //! When stdio is a terminal, the same menu is drawn on it as well, so a boot can be
 //! watched and driven from a debug probe. One `BootMenu` answers both: the terminal
@@ -19,15 +19,16 @@
 use std::os::unix::process::CommandExt;
 use std::time::{Duration, Instant};
 
-use flipper_ui::boot::Kernels;
-use flipper_ui::boot_menu::{AutoStart, BootMenu, Outcome, View as BootView};
+use flipper_sys::boot::Kernels;
+use flipper_sys::haptic::Haptic;
 use flipper_ui::evdev::{EvdevSource, TouchpadSource};
-use flipper_ui::haptic::Haptic;
 use flipper_ui::kms::KmsSink;
 use flipper_ui::slint_render::{render_into, FlipperSlintPlatform};
 use flipper_ui::theme::count::BOOT_VISIBLE_ROWS;
-use flipper_ui::tui::{text::Rules, Terminal, TerminalEvent};
-use flipper_ui::{keyboard, Frame, FrameSink, InputSource, PANEL_H, PANEL_W};
+use flipper_ui::tui::{Terminal, TerminalEvent};
+use flipper_ui::{Frame, FrameSink, InputSource, PANEL_H, PANEL_W};
+use flipper_vmodel::boot_menu::{AutoStart, BootMenu, Outcome, View as BootView};
+use flipper_vmodel::keyboard::{self, Asking};
 use slint::ComponentHandle;
 
 slint::include_modules!();
@@ -102,10 +103,10 @@ fn run(card: Option<&str>, kernels: Kernels, want_tui: bool) -> std::io::Result<
     let ui = Menu::new().map_err(|e| std::io::Error::other(e.to_string()))?;
     ui.show().map_err(|e| std::io::Error::other(e.to_string()))?;
 
-    let mut menu = BootMenu::open(BOOT_VISIBLE_ROWS, AutoStart::Countdown, kernels);
+    let mut menu = flipper_boot::open(BOOT_VISIBLE_ROWS, AutoStart::Countdown, kernels);
+    let mut runner = flipper_boot::Runner::new();
     // The keyboard a rename asks for, and the profile it is renaming.
     let mut kb: Option<keyboard::TextInput> = None;
-    let mut kb_for = String::new();
     let mut warning = String::new();
 
     let mut frame: Vec<flipper_ui::Gray8> = Vec::new();
@@ -140,7 +141,7 @@ fn run(card: Option<&str>, kernels: Kernels, want_tui: bool) -> std::io::Result<
         // both have to be seen on the turn they land, or a held key reads as stuck.
         while let Some(event) = input.as_mut().and_then(InputSource::poll) {
             dirty = true;
-            press(event, &mut menu, &mut kb, &mut kb_for, &mut warning, tui.as_ref());
+            press(event, &mut menu, &mut kb, &mut warning, tui.as_ref());
         }
 
         // The terminal, drained the same way and into the same place. A key typed on
@@ -150,12 +151,12 @@ fn run(card: Option<&str>, kernels: Kernels, want_tui: bool) -> std::io::Result<
             dirty = true;
             match event {
                 TerminalEvent::Key(event) => {
-                    press(event, &mut menu, &mut kb, &mut kb_for, &mut warning, tui.as_ref())
+                    press(event, &mut menu, &mut kb, &mut warning, tui.as_ref())
                 }
                 // Typed rather than picked out of the on-screen keyboard, but the
                 // same answer to the same question: the panel's field goes with it.
                 TerminalEvent::Renamed(text) => {
-                    menu.renamed(&kb_for, text.as_deref());
+                    menu.typed(text.as_deref());
                     kb = None;
                 }
                 // A shell, for somebody diagnosing a boot from the probe. Disarm
@@ -163,9 +164,7 @@ fn run(card: Option<&str>, kernels: Kernels, want_tui: bool) -> std::io::Result<
                 // what asking for a shell asked for. init respawns the menu when the
                 // shell exits, because exec keeps this PID.
                 TerminalEvent::Quit => {
-                    if menu.holds_an_arm() {
-                        flipper_ui::boot::disarm();
-                    }
+                    runner.leave(&menu);
                     if let Some(terminal) = tui.take() {
                         terminal.stop();
                     }
@@ -192,7 +191,7 @@ fn run(card: Option<&str>, kernels: Kernels, want_tui: bool) -> std::io::Result<
             dirty = true;
         }
 
-        if menu.tick() {
+        if runner.pump(&mut menu) {
             dirty = true;
         }
         if let Some(field) = kb.as_mut() {
@@ -301,18 +300,11 @@ fn press(
     event: flipper_ui::KeyEvent,
     menu: &mut BootMenu,
     kb: &mut Option<keyboard::TextInput>,
-    kb_for: &mut String,
     warning: &mut String,
     tui: Option<&Terminal>,
 ) {
     // What makes the name invalid, which also gates saving it.
-    *warning = match kb.as_ref() {
-        Some(field) => {
-            let being = flipper_ui::boot::Profile { name: kb_for.clone(), ..Default::default() };
-            flipper_ui::boot::rename_warning(&field.text, &being, menu.profiles())
-        }
-        None => String::new(),
-    };
+    *warning = kb.as_ref().map(|field| menu.warning(&field.text)).unwrap_or_default();
     match kb.as_mut() {
         // The keyboard owns every key while it is up, and a release is not a press:
         // acting on both typed every character twice. The only thing that wants the
@@ -323,14 +315,14 @@ fn press(
         }
         Some(field) => match field.key(event.key, warning.is_empty()) {
             Some(keyboard::Exit::Save(text)) => {
-                menu.renamed(kb_for, Some(&text));
+                menu.typed(Some(&text));
                 *kb = None;
                 if let Some(terminal) = tui {
                     terminal.dismiss_prompt();
                 }
             }
             Some(keyboard::Exit::Cancel) => {
-                menu.renamed(kb_for, None);
+                menu.typed(None);
                 *kb = None;
                 if let Some(terminal) = tui {
                     terminal.dismiss_prompt();
@@ -346,13 +338,9 @@ fn press(
             Outcome::Leave => menu.reread(),
             Outcome::Rename { name, label } => {
                 if let Some(terminal) = tui {
-                    let being =
-                        flipper_ui::boot::Profile { name: name.clone(), ..Default::default() };
-                    let rules = Rules { being, profiles: menu.profiles().to_vec() };
-                    terminal.prompt_rename("Profile name", &label, rules);
+                    terminal.prompt_rename("Profile name", &label, menu.rename_rules(&name));
                 }
                 *kb = Some(keyboard::TextInput::new("Profile name", &label));
-                *kb_for = name;
             }
         },
     }

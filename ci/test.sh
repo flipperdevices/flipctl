@@ -5,8 +5,6 @@
 # a bare `cargo test` compiles none of them and reports success while they are
 # broken. That happened: a change to the ListItem struct left three of them
 # failing to compile and the suite still went green.
-#
-# The browser view's tests are gated the same way, on `remote`.
 set -e
 
 echo "== token and font tests (no renderer) =="
@@ -15,9 +13,6 @@ cargo test --quiet
 echo "== rendering tests (needs the compiled components) =="
 cargo test --quiet -p flipper-gfx --features slint
 cargo test --quiet -p flipper-ui --features screens
-
-echo "== the browser view (needs the remote feature) =="
-cargo test --quiet -p flipper-ui --features remote
 
 echo "== the terminal front end (needs the tui feature) =="
 # --examples for the same reason the other probes are built: tui_probe is the only
@@ -66,6 +61,30 @@ if grep -rn 'get_screen\|set_screen' crates/flipctl-shell/src | grep -v 'src/rou
     exit 1
 fi
 echo "router: the only way to the screen"
+
+echo "== the shell tells the window, never asks it =="
+# State read back from the window is state with two owners, and the view models
+# are the one that counts. links_h is the exception: a height the idle layout
+# works out, which is a measurement rather than state.
+if grep -rn 'screen\.get_' crates/flipctl-shell/src | grep -v 'get_links_h()'; then
+    echo "the shell reads the window: keep that state in Rust"
+    exit 1
+fi
+echo "window: written, not read"
+
+echo "== the view models are given data, never read it =="
+# flipper-vmodel sees the machine only through flipper-data's records, which the
+# shell fills in. A dependency on sys or host would hand it the means to read for
+# itself, and flipper-data stays plain records by having nothing to read with.
+if cargo tree --quiet -p flipper-vmodel -e normal,dev --prefix none | grep -E '^flipper-(sys|host) '; then
+    echo "flipper-vmodel depends on a crate that does I/O"
+    exit 1
+fi
+if grep -rnE 'std::(fs|process|env|net|os)|libc::|Command::new|File::' crates/flipper-data/src; then
+    echo "flipper-data reads or runs something: that belongs in flipper-sys or flipper-host"
+    exit 1
+fi
+echo "view models: data in, nothing read"
 
 # Both of these need a tool that is not part of the build, so they say what is
 # missing rather than failing the suite on a machine that has not installed it.

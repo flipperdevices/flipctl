@@ -8,8 +8,8 @@
 //!     cargo run -p flipper-ui --features tui --example tui_probe -- --dump
 //!     cargo run -p flipper-ui --features tui --example tui_probe
 
-use flipper_ui::boot_menu::{PopupLine, Row, View};
 use flipper_ui::tui::boot;
+use flipper_vmodel::boot_menu::{PopupLine, Row, View};
 
 fn row(label: &str, status: &str, auto: bool, medium: i32) -> Row {
     Row {

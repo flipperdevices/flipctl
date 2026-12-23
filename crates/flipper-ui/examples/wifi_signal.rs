@@ -28,7 +28,7 @@ fn main() {
             "  /proc/net/wireless: {}",
             if std::path::Path::new("/proc/net/wireless").exists() { "present" } else { "absent" }
         );
-        match flipper_ui::nl80211::signal_percent(&name) {
+        match flipper_sys::nl80211::signal_percent(&name) {
             Some(pct) => println!("  nl80211 signal_percent: {pct}"),
             None => println!("  nl80211 signal_percent: None  <- the badge draws 0 for this"),
         }

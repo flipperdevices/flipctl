@@ -23,6 +23,9 @@ description = "The Flipper One boot menu: choose a profile, kexec into it"
 # is no terminal to draw on, which is every boot that is not being watched from a
 # debug probe: the screen is only opened once stdio turns out to be a tty.
 flipper-ui = { workspace = true, features = ["device", "slint", "tui"] }
+flipper-sys = { path = "../../crates/flipper-sys", features = ["device"] }
+flipper-vmodel = { path = "../../crates/flipper-vmodel" }
+flipper-boot = { path = "../../crates/flipper-boot" }
 slint = { version = "1.17", default-features = false, features = ["compat-1-2", "renderer-software", "std", "unsafe-single-threaded"] }
 
 [build-dependencies]

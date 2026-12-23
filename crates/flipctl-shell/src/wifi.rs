@@ -1,168 +1,55 @@
-//! The Wi-Fi screen's state machine, and the mapping onto Slint's own structs.
+//! The Wi-Fi page's binding: its view model's outcomes carried out, what it reads
+//! read for it, and its view handed to the window as Slint's own structs.
 //!
-//! The rows and every measurement they need live in `flipper_ui::wifi`, where a
-//! test can build them without a window. What is here is what only this binary
-//! has: the pollers a page owns while it is open, which modal is over it, the
-//! nmcli write that is out, and the four `From` impls that hand the rows over.
+//! The page itself, keys to state to view, is `flipper_vmodel::wifi_page`, where a test
+//! can drive it without a window. What is here is what only this binary has.
 
-#[cfg(feature = "device")]
-use crate::dialog::{Dialog, DialogAct, KbFor};
-#[cfg(feature = "device")]
-use crate::dialog::{DIALOG_MAX_LINES, DIALOG_TEXT_W, KB_WARNING_W};
 #[cfg(feature = "device")]
 use crate::panel::Key;
 #[cfg(feature = "device")]
-use crate::screens::apply_wifi;
-use flipper_ui::job::Job;
+use flipper_sys::job::{Job, Poll};
 #[cfg(feature = "device")]
-use flipper_ui::job::Poll;
+use flipper_sys::watch::Watch;
+#[cfg(feature = "device")]
+use flipper_sys::wifi::{Details, Saved, ScanSource};
 #[cfg(feature = "device")]
 use flipper_ui::theme::timing;
 #[cfg(feature = "device")]
 use flipper_ui::ui::Screen;
-pub use flipper_ui::wifi::{
-    detail_layout, detail_rows, ensure_visible, fit_password, keep_row_visible, next_selectable,
-    one_line, page_rows, passphrase_warning, reason, saved_content_h, saved_layout, saved_match,
-    saved_names, saved_rows, selectable, visible_layout, visible_rows, whole, Act, DetailAct,
-    DetailView, Layout, SAVED_TAB, VISIBLE_TAB,
-};
-use flipper_ui::wifi::{DetailRow, Details, NetRow, Row, Saved};
+use flipper_vmodel::wifi::{DetailRow, NetRow, Row};
 #[cfg(feature = "device")]
-use flipper_ui::FlipperKey;
+use flipper_vmodel::wifi_page::Write;
 #[cfg(feature = "device")]
-use std::time::{Duration, Instant};
+use flipper_vmodel::wifi_page::{ModalRows, WifiView};
+#[cfg(feature = "device")]
+use std::time::Instant;
 
-/// The page's pollers, running only while the page is open.
+/// What the page reads, held while it is open and dropped when it is left.
 ///
-/// Dropping this is the prototype's `exit()`: both threads stop, and with them
-/// every `nmcli` this screen was costing.
-pub struct Live {
-    pub scan: flipper_ui::wifi::ScanSource,
-    pub saved: flipper_ui::watch::Watch<Option<Vec<Saved>>>,
+/// Dropping this is the prototype's `exit()`: both pollers stop, and with them
+/// every `nmcli` this screen was costing. A read or a write that is out is let go
+/// too; nmcli carries on, but nobody is waiting for its answer.
+#[cfg(feature = "device")]
+pub(crate) struct Feeds {
+    scan: ScanSource,
+    saved: Watch<Option<Vec<Saved>>>,
+    details: Option<(String, Job<Details>)>,
+    write: Option<Job<Result<(), String>>>,
 }
 
-impl Live {
-    pub fn open() -> Self {
-        Self { scan: flipper_ui::wifi::ScanSource::spawn(), saved: flipper_ui::wifi::saved_watch() }
-    }
-
-    /// Whether either poller has something new. Both are asked, so neither
-    /// keeps a change back until the other moves.
-    pub fn take_dirty(&self) -> bool {
-        let scan = self.scan.take_dirty();
-        let saved = self.saved.take_dirty();
-        scan || saved
-    }
-}
-
-/// One of the two list modals: where the cursor is and what is scrolled away.
-#[derive(Default)]
-pub struct List {
-    pub selected: i32,
-    /// Rows for the visible list, pixels for the saved one. The visible list
-    /// sizes its frame to a whole number of rows and so can index by them; the
-    /// saved list cannot.
-    pub scroll: i32,
-}
-
-/// The settings modal for one profile.
-pub struct Detail {
-    /// The connection's name, which is what every nmcli call takes.
-    pub name: String,
-    /// The tab's label, which is the SSID where the two differ.
-    pub title: String,
-    pub selected: i32,
-    /// Pixels scrolled off the top.
-    pub scroll: i32,
-    pub details: Option<Details>,
-    /// The read, while it is out.
-    pub rx: Option<Job<Details>>,
-    /// Whether this profile is the live connection, which is what puts
-    /// Disconnect at the top of it.
-    pub active: bool,
-    /// OK is being held on the passphrase row.
-    pub reveal: bool,
-}
-
-impl Detail {
-    /// Open it, and start the read.
-    pub fn open(name: &str, title: &str, active: bool) -> Self {
+#[cfg(feature = "device")]
+impl Feeds {
+    /// Both pollers, started as the page opens, which is what wifi.js's enter()
+    /// does: a scan list and the saved profiles are several nmcli processes a
+    /// minute between them, and nothing else on the device wants either.
+    pub(crate) fn open() -> Self {
         Self {
-            name: name.to_string(),
-            title: title.to_string(),
-            selected: 0,
-            scroll: 0,
+            scan: ScanSource::spawn(),
+            saved: flipper_sys::wifi::saved_watch(),
             details: None,
-            rx: Some(read_details(name)),
-            active,
-            reveal: false,
+            write: None,
         }
     }
-
-    pub fn loading(&self) -> bool {
-        self.details.is_none()
-    }
-
-    /// Flip Auto Join, and tell NetworkManager.
-    ///
-    /// Optimistic, like the radio toggles: the row flips on the frame the key
-    /// was pressed on and the command runs detached, because
-    /// `nmcli connection modify` takes long enough that waiting for it would
-    /// show as a stuck row. wifi.js only flips its own copy and leaves the
-    /// write for later, so this is the row doing what it says.
-    /// `write` false flips the row and leaves the profile alone, as in a test.
-    pub fn set_autoconnect(&mut self, write: bool) {
-        let Some(details) = self.details.as_mut() else {
-            return;
-        };
-        details.autoconnect = !details.autoconnect;
-        if write {
-            flipper_ui::wifi::set_autoconnect(&self.name, details.autoconnect);
-        }
-    }
-
-    /// The rows as they stand, for both the key handler and the frame.
-    pub fn view(&self) -> DetailView {
-        detail_rows(self.details.as_ref(), self.loading(), self.active, self.reveal)
-    }
-}
-
-pub enum Modal {
-    None,
-    Visible(List),
-    Saved(List),
-    Details(Box<Detail>),
-}
-
-/// A write that is out, and what its failure means.
-///
-/// nmcli takes long enough over all of these that the render loop cannot wait
-/// on any of them: a join is ten to twenty-five seconds on a slow AP.
-pub enum Op {
-    /// Joining a network whose profile already exists. A failure means the
-    /// saved passphrase is no longer the right one, so it asks for a new one.
-    JoinSaved(String),
-    /// Joining an open network. There is no passphrase to ask for, so a
-    /// failure is only worth saying.
-    JoinOpen,
-    /// Joining with a passphrase that was just typed. A failure goes back to
-    /// the keyboard with the reason on it.
-    JoinKeyed(String),
-    /// Leaving or deleting. Either way the modal closes when it lands.
-    Profile,
-}
-
-/// Read one profile's settings off the render loop.
-pub fn read_details(name: &str) -> Job<Details> {
-    let name = name.to_string();
-    Job::once("wifi-details", move || flipper_ui::wifi::details(&name))
-}
-
-/// Run one nmcli write off the render loop.
-pub fn spawn_op(
-    work: impl FnOnce() -> Result<(), String> + Send + 'static,
-) -> Job<Result<(), String>> {
-    Job::once("wifi-op", work)
 }
 
 /// The page's rows, as Slint's own struct.
@@ -215,465 +102,139 @@ pub fn detail_model(rows: &[DetailRow]) -> slint::ModelRc<flipper_ui::ui::WifiDe
     ))
 }
 
-/// The Wi-Fi page: where the cursor is, what is polling for it, and whichever
-/// modal is over it. The pollers live in `live` so that leaving the page drops
-/// them, which is what the prototype's exit() does.
-pub(crate) struct Page {
-    pub(crate) selected: i32,
-    pub(crate) live: Option<Live>,
-    pub(crate) modal: Modal,
-    pub(crate) dirty: bool,
-    /// The nmcli write that is out, and what its failure means.
-    pub(crate) op: Option<(Op, Job<Result<(), String>>)>,
-    /// A pill at the foot of the open modal, and when it goes.
-    pub(crate) toast: Option<(String, std::time::Instant)>,
-    pub(crate) spin: i32,
+/// Hand the page's view to the window.
+#[cfg(feature = "device")]
+pub(crate) fn bind(screen: &flipper_ui::ui::Root, view: &WifiView) {
+    screen.set_wifi_rows(row_model(&view.rows));
+    screen.set_wifi_selected(view.selected);
+    screen.set_wifi_modal_spin_frame(view.spin);
+    screen.set_wifi_modal_toast(view.toast.as_str().into());
+    screen.set_wifi_modal_busy(view.busy);
+    screen.set_wifi_modal_pressed(view.pressed);
+    // Only the visible list carries a signal column and only the saved list drills
+    // in, so both are off unless the modal that wants them is the one open.
+    let modal = view.modal.as_ref();
+    screen.set_wifi_modal_signal(modal.is_some_and(|m| m.signal));
+    screen.set_wifi_modal_chevron(modal.is_some_and(|m| m.chevron));
+    screen.set_wifi_modal_loading(modal.is_some_and(|m| m.loading));
+    screen.set_wifi_modal_placeholder(modal.map_or("", |m| m.placeholder.as_str()).into());
+    screen.set_wifi_modal_placeholder_centred(modal.is_some_and(|m| m.placeholder_centred));
+    let Some(modal) = modal else {
+        screen.set_wifi_overlay(0);
+        return;
+    };
+    let overlay = match &modal.rows {
+        ModalRows::Nets(rows) => {
+            screen.set_wifi_net_rows(net_model(rows));
+            1
+        }
+        ModalRows::Details(rows) => {
+            screen.set_wifi_detail_rows(detail_model(rows));
+            2
+        }
+    };
+    screen.set_wifi_modal_tab(modal.tab.as_str().into());
+    screen.set_wifi_modal_selected(modal.selected);
+    screen.set_wifi_modal_offset(modal.offset as f32);
+    let (total, visible, offset) = modal.bar;
+    screen.set_wifi_modal_bar_total(total);
+    screen.set_wifi_modal_bar_visible(visible);
+    screen.set_wifi_modal_bar_offset(offset);
+    let l = &modal.layout;
+    screen.set_wifi_modal_x(l.frame_x as f32);
+    screen.set_wifi_modal_w(l.frame_w as f32);
+    screen.set_wifi_modal_y(l.frame_y as f32);
+    screen.set_wifi_modal_h(l.frame_h as f32);
+    screen.set_wifi_modal_inner_top(l.inner_top as f32);
+    screen.set_wifi_modal_inner_h(l.inner_h as f32);
+    screen.set_wifi_overlay(overlay);
 }
 
 #[cfg(feature = "device")]
 impl crate::panel::Shell {
-    /// The Wi-Fi page owns its keys, and a modal over it owns them first:
-    /// the prototype's handleInput hands everything to the modal and returns
-    /// before the page sees any of it.
-    ///
-    /// Opening a modal is immediate rather than flashed. These rows have no
-    /// pressed state to show -- the page draws no fill under them -- so there
-    /// would be nothing for a deferral to make visible. A modal's own rows do
-    /// invert, and those go through the flash.
+    /// The page owns its keys, and a modal over it owns them first.
     pub(crate) fn wifi_key(&mut self, event: flipper_ui::KeyEvent) -> Key {
-        let page = page_rows(&self.net_now);
-        let dir = match event.key {
-            FlipperKey::Down => 1,
-            FlipperKey::Up => -1,
-            _ => 0,
-        };
-        let leaving = matches!(event.key, FlipperKey::Escape | FlipperKey::Back);
-        // Assigned after the match rather than inside it: the arms hold a
-        // borrow of the modal they would be replacing.
-        let mut next: Option<Modal> = None;
-        match &mut self.wifi_page.modal {
-            Modal::None => {
-                let act = page.get(self.wifi_page.selected as usize).map(|r| r.act);
-                let radio = act == Some(Act::Radio);
-                match event.key {
-                    FlipperKey::Down | FlipperKey::Up => {
-                        let reachable: Vec<bool> =
-                            page.iter().map(|r| r.act != Act::Divider).collect();
-                        let at = next_selectable(&reachable, self.wifi_page.selected, dir);
-                        if at >= 0 {
-                            self.wifi_page.selected = at;
-                        }
-                        self.wifi_page.dirty = true;
-                    }
-                    // Left, right and ok all flip the radio: wifi.js wires
-                    // onToggle to all three. Only the chevron flashes -
-                    // nothing is opening, so the selector must not fill.
-                    FlipperKey::Left | FlipperKey::Right if radio => {
-                        self.net.set_wifi_enabled(!self.net_now.wifi_enabled);
-                        self.nav.arrow = Some((
-                            if event.key == FlipperKey::Left { 1 } else { 2 },
-                            Instant::now() + Duration::from_millis(timing::CHEVRON_FLASH_MS as u64),
-                        ));
-                        self.wifi_page.dirty = true;
-                    }
-                    FlipperKey::Ok | FlipperKey::Run if radio => {
-                        self.net.set_wifi_enabled(!self.net_now.wifi_enabled);
-                        self.wifi_page.dirty = true;
-                    }
-                    FlipperKey::Ok | FlipperKey::Run => {
-                        next =
-                            match act {
-                                Some(Act::Connected) => Some(Modal::Details(Box::new(
-                                    Detail::open(&self.net_now.ssid, &self.net_now.ssid, true),
-                                ))),
-                                Some(Act::Visible) => Some(Modal::Visible(List::default())),
-                                Some(Act::Saved) => Some(Modal::Saved(List::default())),
-                                // wifi.js has no flow behind the hidden-network
-                                // row either. Say so, as the menu does for its
-                                // unported rows: a row that swallows the key
-                                // looks like a bug.
-                                Some(Act::Hidden) => {
-                                    let row = &page[self.wifi_page.selected as usize];
-                                    self.modal.dialog = Some(Dialog {
-                                        lines: vec![row.text.clone(), "Not implemented".into()],
-                                        left: "",
-                                        right: "",
-                                        // The Wi-Fi row's icon.
-                                        act: DialogAct::Notice(12),
-                                    });
-                                    None
-                                }
-                                _ => None,
-                            };
-                        self.wifi_page.dirty = true;
-                    }
-                    _ if leaving => {
-                        // Leaving gives up what the page was waiting on as
-                        // well as what it was polling. The command itself
-                        // carries on -- nmcli is not ours to stop -- but a
-                        // result nobody is looking at must not sit here
-                        // blocking the next one.
-                        self.wifi_page.live = None;
-                        self.wifi_page.op = None;
-                        self.wifi_page.toast = None;
-                        self.menu_again();
-                    }
-                    _ => {}
-                }
-            }
-            Modal::Visible(list) => {
-                let scan = self.wifi_page.live.as_ref().map(|l| l.scan.get()).unwrap_or_default();
-                let count = scan.networks.len() as i32;
-                let layout = visible_layout(scan.ready, count);
-                match event.key {
-                    FlipperKey::Down | FlipperKey::Up if count > 0 => {
-                        list.selected = (list.selected + dir).rem_euclid(count);
-                        list.scroll =
-                            keep_row_visible(list.selected, list.scroll, layout.visible, count);
-                        self.wifi_page.dirty = true;
-                    }
-                    // One join at a time: a spinner is already up because
-                    // nmcli is busy with the last one.
-                    FlipperKey::Ok | FlipperKey::Run
-                        if count > 0 && self.wifi_page.op.is_none() =>
-                    {
-                        self.press.row(FlipperKey::Ok, Instant::now() + self.flash);
-                        self.wifi_page.dirty = true;
-                    }
-                    _ if leaving => {
-                        next = Some(Modal::None);
-                        self.wifi_page.toast = None;
-                        self.wifi_page.dirty = true;
-                    }
-                    _ => {}
-                }
-            }
-            Modal::Saved(list) => {
-                let saved = self.wifi_page.live.as_ref().and_then(|l| l.saved.get());
-                let names = saved_names(saved.as_deref().unwrap_or(&[]));
-                let count = names.len() as i32;
-                let layout = saved_layout(&names);
-                match event.key {
-                    FlipperKey::Down | FlipperKey::Up if count > 0 => {
-                        list.selected = (list.selected + dir).rem_euclid(count);
-                        list.scroll = ensure_visible(
-                            list.selected * flipper_ui::theme::metric::WIFI_ROW_PITCH,
-                            flipper_ui::theme::metric::WIFI_ROW_H,
-                            layout.inner_h,
-                            saved_content_h(count),
-                            list.scroll,
-                        );
-                        self.wifi_page.dirty = true;
-                    }
-                    FlipperKey::Ok | FlipperKey::Run if count > 0 => {
-                        self.press.row(FlipperKey::Ok, Instant::now() + self.flash);
-                        self.wifi_page.dirty = true;
-                    }
-                    _ if leaving => {
-                        next = Some(Modal::None);
-                        self.wifi_page.dirty = true;
-                    }
-                    _ => {}
-                }
-            }
-            Modal::Details(d) => {
-                let view = d.view();
-                let layout = detail_layout(view.content_h);
-                let act =
-                    view.rows.get(d.selected as usize).map(|r| r.act).unwrap_or(DetailAct::None);
-                match event.key {
-                    FlipperKey::Down | FlipperKey::Up => {
-                        let reachable = selectable(&view.rows);
-                        let at = next_selectable(&reachable, d.selected, dir);
-                        if at >= 0 {
-                            d.selected = at;
-                            let row = &view.rows[at as usize];
-                            d.scroll = ensure_visible(
-                                row.y as i32,
-                                row.h as i32,
-                                layout.inner_h,
-                                view.content_h,
-                                d.scroll,
-                            );
-                        }
-                        self.wifi_page.dirty = true;
-                    }
-                    FlipperKey::Left | FlipperKey::Right if act == DetailAct::AutoJoin => {
-                        d.set_autoconnect(self.effects.allow(format!("wifi autojoin {}", d.name)));
-                        self.wifi_page.dirty = true;
-                    }
-                    FlipperKey::Ok | FlipperKey::Run => match act {
-                        // Held, not pressed: the reveal lasts as long as the
-                        // key is down, and since there is nothing for a
-                        // press to do the row does not flash either.
-                        DetailAct::Password => {
-                            d.reveal = true;
-                            self.wifi_page.dirty = true;
-                        }
-                        DetailAct::None => {}
-                        _ if self.wifi_page.op.is_none() => {
-                            self.press.row(FlipperKey::Ok, Instant::now() + self.flash);
-                            self.wifi_page.dirty = true;
-                        }
-                        _ => {}
-                    },
-                    _ if leaving => {
-                        next = Some(Modal::None);
-                        self.wifi_page.dirty = true;
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if let Some(modal) = next {
-            self.wifi_page.modal = modal;
-        }
+        let outcomes = self.wifi_page.key(event, &self.net_now);
+        self.run_all(outcomes);
         Key::Taken
     }
 
-    /// A modal's row has shown its press; now do what it says. Every one
-    /// of these hands the work to a thread: nmcli takes ten to
-    /// twenty-five seconds over a join on a slow AP.
+    /// A modal's row has shown its press; now do what it says.
     pub(crate) fn wifi_act(&mut self) {
-        let toast_for = Duration::from_millis(timing::TOAST_MS as u64);
-        let mut next: Option<Modal> = None;
-        match &mut self.wifi_page.modal {
-            Modal::Visible(list) => {
-                let scan = self.wifi_page.live.as_ref().map(|l| l.scan.get()).unwrap_or_default();
-                let saved =
-                    self.wifi_page.live.as_ref().and_then(|l| l.saved.get()).unwrap_or_default();
-                if let Some(picked) = scan.networks.get(list.selected as usize) {
-                    let ssid = picked.ssid.clone();
-                    let known = saved_match(&saved, &ssid);
-                    if self.net_now.wifi_connected && self.net_now.ssid == ssid {
-                        // Nothing to do, said out loud: without this the
-                        // press looks like it was swallowed.
-                        self.wifi_page.toast =
-                            Some(("Already connected".into(), Instant::now() + toast_for));
-                    } else if let Some(profile) = known {
-                        // A profile for it already exists, so nmcli has
-                        // the passphrase and there is nothing to ask.
-                        let name = profile.clone();
-                        if self.effects.allow(format!("wifi join {name}")) {
-                            self.wifi_page.op = Some((
-                                Op::JoinSaved(ssid),
-                                spawn_op(move || flipper_ui::wifi::connect(&name, "")),
-                            ));
-                        }
-                    } else if picked.security.is_empty() {
-                        // An open network has no passphrase to collect.
-                        let name = ssid.clone();
-                        if self.effects.allow(format!("wifi join {name}")) {
-                            self.wifi_page.op = Some((
-                                Op::JoinOpen,
-                                spawn_op(move || flipper_ui::wifi::connect(&name, "")),
-                            ));
-                        }
-                    } else {
-                        self.keyboard.input = Some(flipper_ui::keyboard::TextInput::new(
-                            &format!("Password for {ssid}"),
-                            "",
-                        ));
-                        self.keyboard.purpose = KbFor::Passphrase { ssid, error: String::new() };
-                        self.keyboard.dirty = true;
-                        self.router.show(&self.screen, Screen::TextInput);
-                    }
-                }
-                self.wifi_page.dirty = true;
-            }
-            // A saved profile opens its settings, and the list it was
-            // picked from closes rather than staying behind it: back
-            // from the settings is back to the page, which is what
-            // wifi.js does here.
-            Modal::Saved(list) => {
-                let saved =
-                    self.wifi_page.live.as_ref().and_then(|l| l.saved.get()).unwrap_or_default();
-                if let Some(profile) = saved.get(list.selected as usize) {
-                    let title = if profile.ssid.is_empty() { &profile.name } else { &profile.ssid };
-                    let active = self.net_now.wifi_connected && self.net_now.ssid == profile.name;
-                    next =
-                        Some(Modal::Details(Box::new(Detail::open(&profile.name, title, active))));
-                }
-                self.wifi_page.dirty = true;
-            }
-            Modal::Details(d) => {
-                let view = d.view();
-                let name = d.name.clone();
-                match view.rows.get(d.selected as usize).map(|r| r.act) {
-                    Some(DetailAct::Disconnect) => {
-                        if self.effects.allow(format!("wifi disconnect {name}")) {
-                            self.wifi_page.op = Some((
-                                Op::Profile,
-                                spawn_op(move || flipper_ui::wifi::disconnect(&name)),
-                            ));
-                        }
-                    }
-                    Some(DetailAct::Forget) => {
-                        if self.effects.allow(format!("wifi forget {name}")) {
-                            self.wifi_page.op = Some((
-                                Op::Profile,
-                                spawn_op(move || flipper_ui::wifi::forget(&name)),
-                            ));
-                        }
-                    }
-                    // A toggle flips on ok as well as on left and right,
-                    // matching the onToggle branch there.
-                    Some(DetailAct::AutoJoin) => {
-                        d.set_autoconnect(self.effects.allow(format!("wifi autojoin {name}")))
-                    }
-                    // The address editor behind a card is not written
-                    // yet, there or here.
-                    Some(DetailAct::Card) => {
-                        let ipv6 = view.rows[..d.selected as usize]
-                            .iter()
-                            .any(|r| r.act == DetailAct::Card);
-                        self.modal.dialog = Some(Dialog {
-                            lines: vec![
-                                if ipv6 { "IPv6" } else { "IPv4" }.into(),
-                                "Not implemented".into(),
-                            ],
-                            left: "",
-                            right: "",
-                            // The Wi-Fi row's icon.
-                            act: DialogAct::Notice(12),
-                        });
-                    }
-                    _ => {}
-                }
-                self.wifi_page.dirty = true;
-            }
-            Modal::None => {}
-        }
-        if let Some(modal) = next {
-            self.wifi_page.modal = modal;
-        }
+        let outcomes = self.wifi_page.act(&self.net_now);
+        self.run_all(outcomes);
     }
 
     /// The Wi-Fi page, while it is the screen: what landed since the last frame,
     /// and then the frame.
     pub(crate) fn wifi_tick(&mut self, started: Instant) {
-        if self.router.at() == Screen::Wifi {
-            // A profile's settings arrived.
-            if let Modal::Details(d) = &mut self.wifi_page.modal {
-                if let Some(rx) = d.rx.as_ref() {
-                    match rx.poll() {
-                        Poll::Ready(details) => {
-                            d.details = Some(details);
-                            d.rx = None;
-                            self.wifi_page.dirty = true;
-                        }
-                        Poll::Pending => {}
-                        Poll::Lost => d.rx = None,
-                    }
+        if self.router.at() != Screen::Wifi {
+            return;
+        }
+        self.wifi_reads();
+        let spin = (started.elapsed().as_millis() / timing::SPIN_FRAME_MS.max(1) as u128) as i32
+            % flipper_ui::theme::metric::SPIN_FRAMES;
+        let outcomes = self.wifi_page.tick(&self.net_now, spin);
+        self.run_all(outcomes);
+        if self.wifi_page.take_dirty() {
+            bind(&self.screen, &self.wifi_page.view(&self.net_now, self.press.row_pressed()));
+        }
+    }
+
+    /// Hand the page what landed: the two pollers' news, a profile's settings,
+    /// and the result of a write. Asked both pollers, so neither keeps a change
+    /// back until the other moves.
+    fn wifi_reads(&mut self) {
+        let Some(feeds) = self.wifi_feeds.as_mut() else { return };
+        let scan = feeds.scan.take_dirty();
+        let saved = feeds.saved.take_dirty();
+        if scan || saved {
+            self.wifi_page.feed(feeds.scan.get(), feeds.saved.get());
+        }
+        if let Some((name, job)) = &feeds.details {
+            match job.poll() {
+                Poll::Ready(details) => {
+                    self.wifi_page.details(name, details);
+                    feeds.details = None;
                 }
-            }
-
-            // A write landed. What its failure means depends on what was asked
-            // for, which is why the op is remembered alongside the receiver.
-            if let Some((op, rx)) = self.wifi_page.op.take() {
-                let toast_for = Duration::from_millis(timing::TOAST_MS as u64);
-                match rx.poll() {
-                    // Joined, left or deleted. Either way the modal was about a
-                    // state that has just changed, so it closes and the page behind
-                    // it reports the new one; its own poller picks the rest up.
-                    Poll::Ready(Ok(())) => {
-                        self.wifi_page.modal = Modal::None;
-                        self.wifi_page.dirty = true;
-                    }
-                    Poll::Ready(Err(e)) => {
-                        eprintln!("wifi           {e}");
-                        match &op {
-                            // The saved passphrase is not the right one any more,
-                            // or the one just typed was wrong. Either way the
-                            // keyboard comes back with nmcli's own reason on it.
-                            Op::JoinSaved(ssid) | Op::JoinKeyed(ssid) => {
-                                self.keyboard.input = Some(flipper_ui::keyboard::TextInput::new(
-                                    &format!("Password for {ssid}"),
-                                    "",
-                                ));
-                                self.keyboard.purpose =
-                                    KbFor::Passphrase { ssid: ssid.clone(), error: reason(&e) };
-                                // More than the keyboard's two lines can hold is
-                                // read in full first, over it.
-                                let whole = whole(&e);
-                                if flipper_ui::font::wrap(&whole, KB_WARNING_W, usize::MAX).len()
-                                    > 2
-                                {
-                                    self.modal.dialog = Some(Dialog {
-                                        lines: flipper_ui::font::wrap(
-                                            &whole,
-                                            DIALOG_TEXT_W,
-                                            DIALOG_MAX_LINES,
-                                        ),
-                                        left: "Back",
-                                        right: "",
-                                        act: DialogAct::None,
-                                    });
-                                }
-                                self.keyboard.dirty = true;
-                                self.router.show(&self.screen, Screen::TextInput);
-                            }
-                            // An open network has no passphrase to ask for, so
-                            // there is nowhere to go but back to the list.
-                            Op::JoinOpen => {
-                                self.wifi_page.toast =
-                                    Some(("Connection failed".into(), Instant::now() + toast_for));
-                            }
-                            Op::Profile => {
-                                self.wifi_page.toast = Some((
-                                    one_line(
-                                        &e,
-                                        flipper_ui::theme::metric::WIFI_MODAL_W
-                                            - 2 * flipper_ui::theme::metric::WIFI_TOAST_PAD,
-                                    ),
-                                    Instant::now() + toast_for,
-                                ));
-                            }
-                        }
-                        self.wifi_page.dirty = true;
-                    }
-                    // Still out: put it back and look again next frame.
-                    Poll::Pending => self.wifi_page.op = Some((op, rx)),
-                    Poll::Lost => {}
-                }
-            }
-
-            if self.wifi_page.toast.as_ref().is_some_and(|(_, until)| Instant::now() >= *until) {
-                self.wifi_page.toast = None;
-                self.wifi_page.dirty = true;
-            }
-
-            // The spinner turns while a modal is waiting on something. The loop
-            // repaints only when something moved, so the frame index is what says
-            // it did.
-            let waiting = self.wifi_page.op.is_some()
-                || match &self.wifi_page.modal {
-                    Modal::Visible(_) => {
-                        !self.wifi_page.live.as_ref().is_some_and(|l| l.scan.get().ready)
-                    }
-                    Modal::Details(d) => d.loading(),
-                    _ => false,
-                };
-            if waiting {
-                let frame = (started.elapsed().as_millis() / timing::SPIN_FRAME_MS.max(1) as u128)
-                    as i32
-                    % flipper_ui::theme::metric::SPIN_FRAMES;
-                if frame != self.wifi_page.spin {
-                    self.wifi_page.spin = frame;
-                    self.wifi_page.dirty = true;
-                }
-            }
-
-            if self.wifi_page.live.as_ref().is_some_and(|l| l.take_dirty()) || self.wifi_page.dirty
-            {
-                self.wifi_page.dirty = false;
-                // The rows can shrink underneath the cursor: turning the radio off
-                // leaves the toggle and nothing else.
-                let page = page_rows(&self.net_now);
-                self.wifi_page.selected =
-                    self.wifi_page.selected.clamp(0, (page.len() as i32 - 1).max(0));
-                apply_wifi(&self.screen, &self.net_now, &self.wifi_page, self.press.row_pressed());
+                Poll::Pending => {}
+                Poll::Lost => feeds.details = None,
             }
         }
+        if let Some(job) = &feeds.write {
+            let landed = match job.poll() {
+                Poll::Ready(result) => Some(result),
+                Poll::Pending => return,
+                Poll::Lost => None,
+            };
+            feeds.write = None;
+            match landed {
+                Some(result) => {
+                    let outcomes = self.wifi_page.wrote(result);
+                    self.run_all(outcomes);
+                }
+                None => self.wifi_page.write_lost(),
+            }
+        }
+    }
+
+    /// Read one profile's settings for the page.
+    pub(crate) fn wifi_details(&mut self, name: String) {
+        if let Some(feeds) = self.wifi_feeds.as_mut() {
+            let read = name.clone();
+            feeds.details =
+                Some((name, Job::once("wifi-details", move || flipper_sys::wifi::details(&read))));
+        }
+    }
+
+    /// Run a write the page asked for and the shell allowed.
+    pub(crate) fn wifi_write(&mut self, write: Write) {
+        let Some(feeds) = self.wifi_feeds.as_mut() else { return };
+        self.wifi_page.run(&write);
+        feeds.write = Some(Job::once("wifi-op", move || match write {
+            Write::Join { name, password, .. } => flipper_sys::wifi::connect(&name, &password),
+            Write::Disconnect(name) => flipper_sys::wifi::disconnect(&name),
+            Write::Forget(name) => flipper_sys::wifi::forget(&name),
+        }));
     }
 }

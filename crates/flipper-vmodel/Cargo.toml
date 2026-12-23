@@ -1,0 +1,16 @@
+[package]
+name = "flipper-vmodel"
+# Literal rather than inherited, like flipper-ui: an app's build takes these crates
+# by path from outside the workspace.
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The view models of flipctl's screens: state, keys and rows, drawn by flipper-ui"
+
+[dependencies]
+flipper-data = { path = "../flipper-data" }
+flipper-gfx = { path = "../flipper-gfx" }
+flipper-log = { path = "../flipper-log" }
+
+[dev-dependencies]
+flipper-data = { path = "../flipper-data", features = ["test-support"] }

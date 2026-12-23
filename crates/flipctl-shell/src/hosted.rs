@@ -10,8 +10,6 @@ use crate::dialog::KbFor;
 use crate::panel::{pace, Turn};
 #[cfg(all(feature = "device", feature = "slint"))]
 use flipper_ui::slint_render::render_into;
-#[cfg(all(feature = "device", feature = "slint"))]
-use flipper_ui::ui::Screen;
 #[cfg(all(feature = "device", feature = "slint", feature = "remote"))]
 use flipper_ui::FrameSink;
 #[cfg(all(feature = "device", feature = "slint"))]
@@ -28,9 +26,9 @@ use flipper_ui::{PANEL_H, PANEL_W};
 #[cfg(feature = "wayland")]
 pub(crate) struct WlApp {
     pub(crate) name: String,
-    pub(crate) session: flipper_ui::wl::Session,
+    pub(crate) session: flipper_host::wl::Session,
     /// Which output shows it and which workspace holds it.
-    pub(crate) place: flipper_ui::sway::Placement,
+    pub(crate) place: flipper_host::sway::Placement,
     /// Whether the compositor has been told which window is this app's.
     ///
     /// Not true at launch: the window does not exist yet. Asked for until it takes,
@@ -42,7 +40,7 @@ pub(crate) struct WlApp {
     /// Whether flipctl paints its status bar over this app's frames.
     pub(crate) status: bool,
     /// Which edge is the app's own top, so the bar goes there rather than on ours.
-    pub(crate) rotate: flipper_ui::Rotate,
+    pub(crate) rotate: flipper_host::Rotate,
     /// Whether Back goes to the app, which asks for the background itself.
     pub(crate) takes_back: bool,
 }
@@ -65,7 +63,7 @@ impl WlApp {
     /// the program is a grandchild of that one in a bundle.
     pub(crate) fn owns(&self, pid: u32) -> bool {
         let started = self.session.pid();
-        pid == started || flipper_ui::app::ancestors(pid).contains(&started)
+        pid == started || flipper_host::app::ancestors(pid).contains(&started)
     }
 }
 
@@ -89,9 +87,9 @@ pub(crate) const BROWSER_BUNDLE: &str = "browser-aarch64.fap.AppImage";
 /// `args` go to the app itself, after the bundle.
 #[cfg(all(feature = "device", feature = "slint", feature = "wayland"))]
 pub(crate) fn start_hosted(
-    entry: &flipper_ui::app::AppEntry,
-    apps: &[flipper_ui::app::AppEntry],
-    host: &mut Option<flipper_ui::sway::Host>,
+    entry: &flipper_host::app::AppEntry,
+    apps: &[flipper_host::app::AppEntry],
+    host: &mut Option<flipper_host::sway::Host>,
     running: &mut Vec<WlApp>,
     args: &[String],
 ) -> Option<String> {
@@ -103,7 +101,7 @@ pub(crate) fn start_hosted(
     }
     // The runtime's bundle, which begin_app! has already insisted on: this is the
     // launch, so a list that changed since then is the only way it can be missing.
-    let via = match flipper_ui::app::launcher_for(apps, entry) {
+    let via = match flipper_host::app::launcher_for(apps, entry) {
         Ok(via) => via,
         Err(e) => {
             eprintln!("app            {} {e}", entry.name);
@@ -111,7 +109,7 @@ pub(crate) fn start_hosted(
         }
     };
     // Somewhere writable to run in: the bundle itself is a read-only image.
-    let work = entry.work_dir();
+    let work = flipper_host::app::work_dir(entry);
     if let Err(e) = std::fs::create_dir_all(&work) {
         eprintln!("app            {}: cannot make {}: {e}", entry.name, work.display());
         return None;
@@ -120,7 +118,7 @@ pub(crate) fn start_hosted(
     // The compositor starts with the first app rather than with flipctl: a device that
     // never hosts anything should not be paying for one.
     if host.is_none() {
-        match flipper_ui::sway::Host::start() {
+        match flipper_host::sway::Host::start() {
             Ok(started) => {
                 eprintln!("host           compositor up for hosted apps");
                 *host = Some(started);
@@ -150,9 +148,9 @@ pub(crate) fn start_hosted(
     let (dir, display) = (dir.to_path_buf(), display.to_string());
 
     // The manifest's own environment last, so it can override what the launch adds.
-    let mut env = flipper_ui::bundle::launch_env();
+    let mut env = flipper_host::bundle::launch_env();
     env.extend(entry.env.iter().cloned());
-    match flipper_ui::wl::Session::attach(
+    match flipper_host::wl::Session::attach(
         &dir,
         &display,
         &place.output,
@@ -199,10 +197,10 @@ pub(crate) fn start_hosted(
 /// An app that names a size gets exactly that, rotation or not -- it has said what it
 /// draws and is taken at its word.
 #[cfg(all(feature = "device", feature = "slint", feature = "wayland"))]
-pub(crate) fn app_size(entry: &flipper_ui::app::AppEntry) -> (u32, u32) {
+pub(crate) fn app_size(entry: &flipper_host::app::AppEntry) -> (u32, u32) {
     let (pw, ph) = (u32::from(flipper_ui::PANEL_W), u32::from(flipper_ui::PANEL_H));
     entry.size.unwrap_or(match entry.rotate {
-        flipper_ui::Rotate::None => (pw, ph),
+        flipper_host::Rotate::None => (pw, ph),
         _ => (ph, pw),
     })
 }
@@ -281,7 +279,7 @@ pub(crate) fn paint_status(
     frame: &mut [flipper_ui::Gray8],
     strip: &[flipper_ui::Gray8],
     long: u16,
-    turn: flipper_ui::Rotate,
+    turn: flipper_host::Rotate,
 ) {
     use flipper_ui::theme::metric::STATUS_BAR_H;
     let (pw, ph) = (usize::from(flipper_ui::PANEL_W), usize::from(flipper_ui::PANEL_H));
@@ -293,18 +291,18 @@ pub(crate) fn paint_status(
             };
             let (fx, fy) = match turn {
                 // Landscape: the strip is the top rows as it stands.
-                flipper_ui::Rotate::None => (x, y),
+                flipper_host::Rotate::None => (x, y),
                 // The panel's left edge is the app's top, so the strip runs down it,
                 // turned the way the device is held: its start is at the bottom of the
                 // panel and its rows run outward. The obvious mapping puts it upside
                 // down, which is how this was found.
-                flipper_ui::Rotate::Left => (y, ph - 1 - x),
+                flipper_host::Rotate::Left => (y, ph - 1 - x),
                 // The other edge, mirrored: `turn_from_xrgb`'s right case puts the page's
                 // top on the panel's right-hand column, so the strip runs down that column
                 // and its rows go across. `pw - 1 - y` is the column and `x` the row, which
                 // is the same piece of frame `Left` covers, reflected. The mapping this
                 // replaces turned the strip a further 180 degrees.
-                flipper_ui::Rotate::Right => (pw - 1 - y, x),
+                flipper_host::Rotate::Right => (pw - 1 - y, x),
             };
             if fx < pw && fy < ph {
                 frame[fy * pw + fx] = ink;
@@ -354,10 +352,10 @@ pub(crate) struct Hosting {
     /// One compositor for every hosted app, started with the first of them. flipctl owns
     /// the panel throughout: sway runs headless and its frames reach the panel only
     /// because they are captured.
-    pub(crate) host: Option<flipper_ui::sway::Host>,
+    pub(crate) host: Option<flipper_host::sway::Host>,
     /// What each app's output was last set to, so an unchanged one is not re-moded on
     /// every turn of the loop.
-    pub(crate) attention: std::collections::HashMap<String, flipper_ui::sway::Attention>,
+    pub(crate) attention: std::collections::HashMap<String, flipper_host::sway::Attention>,
     /// What it costs to put a hosted app's frame on the panel. A buffer of our own only
     /// when the app asked for the status bar, since painting it means owning the copy.
     pub(crate) app_view: Vec<flipper_ui::pixel::Gray8>,
@@ -370,9 +368,9 @@ pub(crate) struct Hosting {
     /// strip yet. A landscape bar is 256 long and a turned one 144, so wearing one on
     /// the wrong app is a garbled bar at best; the name is here too because two apps
     /// can be turned the same way and still want their own.
-    pub(crate) strip_for: Option<(String, flipper_ui::Rotate)>,
+    pub(crate) strip_for: Option<(String, flipper_host::Rotate)>,
     /// The app recording the panel, while one is: every frame committed goes to it too.
-    pub(crate) rec_tap: Option<flipper_ui::screen_rec::Tap>,
+    pub(crate) rec_tap: Option<flipper_host::screen_rec::Tap>,
     /// What a canvas app costs, per second while one is sending. The pixels arrive in
     /// the panel's own format, are expanded to RGB for Slint and reduced again on the
     /// way out, and the question is what that is worth.
@@ -463,13 +461,13 @@ impl crate::panel::Shell {
                         self.deck.dirty = true;
                         if sw.is_empty() {
                             self.deck.switcher = None;
-                            self.router.show(&self.screen, self.deck.launched_from);
+                            self.router.back_from_app(&self.screen);
                         }
                     }
                 }
                 if self.hosting.wl_front.as_deref() == Some(gone.name.as_str()) {
                     self.hosting.wl_front = None;
-                    self.router.show(&self.screen, self.deck.launched_from);
+                    self.router.back_from_app(&self.screen);
                     self.window.request_redraw();
                 }
             }
@@ -521,14 +519,14 @@ impl crate::panel::Shell {
                     // the front rate, so a pause between frames is not mistaken for an
                     // app that has settled.
                     if app.session.still() > 30 {
-                        flipper_ui::sway::Attention::Calm
+                        flipper_host::sway::Attention::Calm
                     } else {
-                        flipper_ui::sway::Attention::Front
+                        flipper_host::sway::Attention::Front
                     }
                 } else if watched.iter().any(|name| name == &app.name) {
-                    flipper_ui::sway::Attention::Card
+                    flipper_host::sway::Attention::Card
                 } else {
-                    flipper_ui::sway::Attention::Idle
+                    flipper_host::sway::Attention::Idle
                 };
                 if self.hosting.attention.get(&app.name) != Some(&want)
                     && host.attend(&app.place, want, app.size.0, app.size.1).is_ok()
@@ -554,7 +552,7 @@ impl crate::panel::Shell {
             self.hosting.host = None;
             if self.hosting.wl_front.is_some() {
                 self.hosting.wl_front = None;
-                self.router.show(&self.screen, self.deck.launched_from);
+                self.router.back_from_app(&self.screen);
                 self.window.request_redraw();
             }
         }
@@ -599,7 +597,7 @@ impl crate::panel::Shell {
                             // its frame onto the glass, so the panel's up is the page's
                             // right and the d-pad has to turn with it. `Ok` and the soft
                             // row are named buttons and pass through untouched.
-                            let sent = app.rotate.turn_key(key);
+                            let sent = flipper_host::app::turn_key(app.rotate, key);
                             app.session.key(u32::from(sent.to_evdev()), event.down);
                             // What the app was given is what has to come back up: a held
                             // direction is tracked turned, or the release lands on a key
@@ -725,7 +723,7 @@ impl crate::panel::Shell {
                 // Recorded only once there is a strip to show for it, so a render
                 // that failed is tried again on the next turn rather than leaving the
                 // app wearing whatever the last app's bar said.
-                let lifted = if turn == flipper_ui::Rotate::None {
+                let lifted = if turn == flipper_host::Rotate::None {
                     // Landscape: flipctl's own bar, taken from its own scene, so it is
                     // the same bar in the same font rather than a copy of the idea.
                     self.window.request_redraw();
@@ -810,7 +808,7 @@ impl crate::panel::Shell {
                     }
                 }
                 self.hosting.wl_front = None;
-                self.router.show(&self.screen, self.deck.launched_from);
+                self.router.back_from_app(&self.screen);
                 self.window.request_redraw();
             }
 
@@ -833,14 +831,15 @@ impl crate::panel::Shell {
                     // over the app: Back from the deck is the way out, and it must
                     // not land back inside what it was opened over.
                     Away::Deck => {
-                        self.deck.before_switcher = self.deck.launched_from;
                         self.deck.swallow_release = Some(FlipperKey::AppSwitch);
-                        self.deck.switcher =
-                            Some(flipper_ui::switcher::Switcher::open(&self.deck.recents, true));
+                        self.deck.switcher = Some(flipper_vmodel::switcher::Switcher::open(
+                            &self.deck.recents,
+                            true,
+                        ));
                         self.deck.dirty = true;
-                        self.router.show(&self.screen, Screen::Switcher);
+                        self.router.open_deck_from_app(&self.screen);
                     }
-                    Away::Back => self.router.show(&self.screen, self.deck.launched_from),
+                    Away::Back => self.router.back_from_app(&self.screen),
                     Away::Home => self.go_home(),
                 }
             }
@@ -848,7 +847,7 @@ impl crate::panel::Shell {
             // Anything that exited in the background, so its card stops claiming it
             // is running and its output goes back to the host rather than being
             // leaked, since sway can create an output and cannot destroy one.
-            let mut ended: Vec<(flipper_ui::sway::Placement, (u32, u32), String)> = Vec::new();
+            let mut ended: Vec<(flipper_host::sway::Placement, (u32, u32), String)> = Vec::new();
             self.hosting.wl_apps.retain_mut(|a| {
                 if a.session.alive() {
                     true

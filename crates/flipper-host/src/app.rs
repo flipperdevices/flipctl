@@ -19,247 +19,79 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+pub use flipper_data::app::*;
 use flipper_gfx::key::FlipperKey;
 use flipper_sys::cmd::run_logged;
 
 /// The manifest, at the root of a bundle.
 pub const MANIFEST: &str = "app.toml";
 
-/// Which edge of the panel is the app's own top.
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
-pub enum Rotate {
-    /// Landscape, like the panel and like flipctl.
-    #[default]
-    None,
-    /// Portrait, read with the device turned so the panel's left edge is up.
-    Left,
-    /// Portrait the other way, the panel's right edge up.
-    Right,
-}
-
-impl Rotate {
-    /// A key as the app sees it, given the way the panel is turned.
-    ///
-    /// The compositor turns the app's frame onto the glass, so the app's `up` is not the
-    /// panel's up: with the panel's left edge held upward, the app's top edge is the
-    /// panel's left edge, and the four directions are a quarter turn around. Forwarding
-    /// them unturned is a page whose d-pad works in panel coordinates - pressing Right
-    /// walks down the list, which looks like a broken app rather than a turned one.
-    ///
-    /// Only the four directions turn. Everything else is a named button and keeps its
-    /// meaning: Ok is Ok wherever it is, and the soft row's order is the silkscreen's,
-    /// which is a property of the hardware and not of the app's frame.
-    pub fn turn_key(self, key: FlipperKey) -> FlipperKey {
-        match (self, key) {
-            // Read with the panel's left edge up: the page's right is the panel's up, so
-            // the app's directions come back one quarter counter-clockwise.
-            (Self::Left, FlipperKey::Up) => FlipperKey::Right,
-            (Self::Left, FlipperKey::Right) => FlipperKey::Down,
-            (Self::Left, FlipperKey::Down) => FlipperKey::Left,
-            (Self::Left, FlipperKey::Left) => FlipperKey::Up,
-            // The other way round, so the quarter turn goes the other way.
-            (Self::Right, FlipperKey::Up) => FlipperKey::Left,
-            (Self::Right, FlipperKey::Left) => FlipperKey::Down,
-            (Self::Right, FlipperKey::Down) => FlipperKey::Right,
-            (Self::Right, FlipperKey::Right) => FlipperKey::Up,
-            _ => key,
-        }
+/// A key as the app sees it, given the way the panel is turned.
+///
+/// The compositor turns the app's frame onto the glass, so the app's `up` is not the
+/// panel's up: with the panel's left edge held upward, the app's top edge is the
+/// panel's left edge, and the four directions are a quarter turn around. Forwarding
+/// them unturned is a page whose d-pad works in panel coordinates - pressing Right
+/// walks down the list, which looks like a broken app rather than a turned one.
+///
+/// Only the four directions turn. Everything else is a named button and keeps its
+/// meaning: Ok is Ok wherever it is, and the soft row's order is the silkscreen's,
+/// which is a property of the hardware and not of the app's frame.
+pub fn turn_key(rotate: Rotate, key: FlipperKey) -> FlipperKey {
+    match (rotate, key) {
+        // Read with the panel's left edge up: the page's right is the panel's up, so
+        // the app's directions come back one quarter counter-clockwise.
+        (Rotate::Left, FlipperKey::Up) => FlipperKey::Right,
+        (Rotate::Left, FlipperKey::Right) => FlipperKey::Down,
+        (Rotate::Left, FlipperKey::Down) => FlipperKey::Left,
+        (Rotate::Left, FlipperKey::Left) => FlipperKey::Up,
+        // The other way round, so the quarter turn goes the other way.
+        (Rotate::Right, FlipperKey::Up) => FlipperKey::Left,
+        (Rotate::Right, FlipperKey::Left) => FlipperKey::Down,
+        (Rotate::Right, FlipperKey::Down) => FlipperKey::Right,
+        (Rotate::Right, FlipperKey::Right) => FlipperKey::Up,
+        _ => key,
     }
 }
 
-/// An app found on disk, before it runs.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct AppEntry {
-    /// The declared name, or the bundle's file name when it says nothing.
-    pub name: String,
-    /// Where the manifest and the icon are: the bundle's cache directory, which is
-    /// also what names its working directory.
-    pub dir: PathBuf,
-    /// The file this was read from: an `.AppImage`, or a script.
-    pub bundle: PathBuf,
-    /// What the app is filed under: its path below the Apps folder with the
-    /// separators turned into dashes and the extension dropped. Two apps of one name
-    /// in two folders keep their own cache and their own working directory.
-    pub key: String,
-    /// The folders this app sits in under `Apps`, outermost first, empty at the
-    /// top level. Apps are grouped by where they live rather than by a category in
-    /// the manifest: the folder is already the answer, and two apps cannot
-    /// disagree about which folder they are in.
-    pub group: Vec<String>,
-    /// A file in `dir`. Empty when absent.
-    pub icon: String,
-    /// Debian packages the app needs from the device.
-    pub apt: Vec<String>,
-    /// The command line inside the bundle. AppRun is what runs it; here it only has
-    /// to be non-empty, which is what says the manifest describes an app.
-    pub wayland: String,
-    /// The size the program insists on drawing, when it is not the panel's.
-    ///
-    /// Doom is the case this exists for: it renders 320x200 and will not accept a
-    /// smaller window, so tiling it into a 256x144 output shows a corner of the
-    /// frame rather than the frame. Declaring the size lets flipctl scale the
-    /// output while that app is in front, so the compositor fits the whole picture
-    /// onto the panel instead.
-    pub size: Option<(u32, u32)>,
-    /// Whether the app is allowed to reach the sound server.
-    ///
-    /// Off by default, because a hosted app gets a runtime directory of its own and
-    /// the sockets live in the real one: silence is what absence produces. Declaring
-    /// it links PipeWire's sockets in and pins the app to the panel's own speaker, so
-    /// it plays there rather than following whatever sink the desktop chose, which on
-    /// this device is usually HDMI.
-    ///
-    /// It covers capture as well as playback: a client that can reach the socket can
-    /// record, and separating the two would mean PipeWire access rules rather than
-    /// anything of ours.
-    pub audio: bool,
-    /// Whether flipctl paints its own status bar over the app's picture.
-    ///
-    /// For an app that cannot draw the bar itself: it has no idea what the battery or
-    /// the radios are doing, so it asks flipctl for the panel's usual top row rather
-    /// than drawing a picture of one, and simply loses its top 13 pixels. An app on the
-    /// framework fills the real bar in itself and leaves this off.
-    pub status: bool,
-    /// Whether Back sends the app straight to the background, `back_leaves = true`.
-    ///
-    /// Off by default: an app gets Back, goes back a step itself and asks flipctl
-    /// for the background with `POST /leave` when there is none left. A program not
-    /// written for the panel cannot ask, so it turns this on and flipctl keeps Back
-    /// for itself, or the app would have no way out.
-    pub back_leaves: bool,
-    /// Which way the app's picture is turned relative to the panel.
-    ///
-    /// The panel is landscape and some apps are drawn portrait, to be read with the
-    /// device turned. flipctl needs to know because it paints over their frames: a
-    /// status bar belongs on the edge that is the app's top, not on the panel's.
-    pub rotate: Rotate,
-    /// Environment for the command, each entry `NAME=value`.
-    pub env: Vec<String>,
-    /// The runtime this app is run through, e.g. `python`. Empty for a program of
-    /// its own. A launcher bundle declaring the same word in `provides` is what runs
-    /// it; the launchers themselves are not written yet, so today this only names
-    /// what is missing.
-    pub runtime: String,
-    /// The runtime this bundle provides. Only a launcher says anything here.
-    pub provides: String,
-    /// How a comment starts in the language this launcher runs, for a language whose
-    /// scripts flipctl could not otherwise find the manifest in. Only needed for a
-    /// marker outside the handful tried by default.
-    pub comment: String,
+/// A writable directory of the app's own, which is where it runs.
+///
+/// A bundle is a read-only image and a script's folder is the user's, so a
+/// program that writes beside itself needs somewhere else, and this is the same
+/// place every launch.
+pub fn work_dir(app: &AppEntry) -> PathBuf {
+    xdg_home("XDG_DATA_HOME", ".local/share").join("flipctl/apps").join(&app.key)
 }
 
-impl AppEntry {
-    /// Whether Back goes to the app when it runs through `via`. A script's keys are
-    /// its launcher's code, so the launcher's manifest is the one that says.
-    pub fn takes_back(&self, via: Option<&AppEntry>) -> bool {
-        !via.unwrap_or(self).back_leaves
-    }
-
-    /// The program to run and the arguments to pass it.
-    ///
-    /// Through a shell, because what runs is a command line: the bundle, quoted, or
-    /// the launcher with the bundle as its argument.
-    pub fn command(&self) -> (PathBuf, Vec<PathBuf>) {
-        (
-            PathBuf::from("/bin/sh"),
-            vec![PathBuf::from("-c"), PathBuf::from(self.launch_line(None, &[]))],
-        )
-    }
-
-    /// The command line the shell runs: the bundle, or `via` with the bundle as its
-    /// argument, and then `args` for the app itself, each single-quoted so a space in
-    /// a file name stays in the name and nothing in an argument is the shell's.
-    pub fn launch_line(&self, via: Option<&AppEntry>, args: &[String]) -> String {
-        let mut line = match via {
-            Some(launcher) => format!("{} {}", quoted(&launcher.bundle), quoted(&self.bundle)),
-            None => quoted(&self.bundle),
-        };
-        for arg in args {
-            line.push(' ');
-            line.push_str(&quoted(Path::new(arg)));
-        }
-        line
-    }
-
-    /// A writable directory of the app's own, which is where it runs.
-    ///
-    /// A bundle is a read-only image and a script's folder is the user's, so a
-    /// program that writes beside itself needs somewhere else, and this is the same
-    /// place every launch.
-    pub fn work_dir(&self) -> PathBuf {
-        xdg_home("XDG_DATA_HOME", ".local/share").join("flipctl/apps").join(&self.key)
-    }
-
-    /// The short word the list shows beside the name of an app that is run through
-    /// something, and nothing for a bundle, which is the panel's own format.
-    ///
-    /// It is the runtime itself, which for a script is its extension: `py` beside a
-    /// Python one, `js` beside a JavaScript one, and the same word the message names
-    /// when nothing provides it.
-    pub fn tag(&self) -> &str {
-        &self.runtime
-    }
-
-    pub fn icon_path(&self) -> Option<PathBuf> {
-        (!self.icon.is_empty()).then(|| self.dir.join(&self.icon))
-    }
-
-    /// Whether the image put this here. A shipped app is the profile's, updates
-    /// with it, and is not the user's to remove.
-    pub fn shipped(&self) -> bool {
-        shipped(&self.bundle)
-    }
-
-    /// What this app occupies: the file itself, what it has written while running,
-    /// and what flipctl keeps about it.
-    pub fn footprint(&self) -> Footprint {
-        Footprint {
-            file: tree_size(&self.bundle),
-            data: tree_size(&self.work_dir()),
-            cache: tree_size(&cache_dir(&self.key)),
-        }
-    }
-
-    /// Remove the app: its file, its working directory and its cache.
-    ///
-    /// Only the user's own. A shipped app is refused rather than attempted, because
-    /// the failure would otherwise be a permissions error on a path the person did
-    /// not choose, and the fact worth telling them is that the image owns it.
-    ///
-    /// A script's folder is left alone: it is the user's Apps tree, and may hold
-    /// other apps.
-    pub fn uninstall(&self) -> std::io::Result<()> {
-        if self.shipped() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                "part of the image",
-            ));
-        }
-        std::fs::remove_file(&self.bundle)?;
-        for dir in [self.work_dir(), cache_dir(&self.key)] {
-            if dir.is_dir() {
-                std::fs::remove_dir_all(&dir)?;
-            }
-        }
-        Ok(())
+/// What this app occupies: the file itself, what it has written while running,
+/// and what flipctl keeps about it.
+pub fn footprint(app: &AppEntry) -> Footprint {
+    Footprint {
+        file: tree_size(&app.bundle),
+        data: tree_size(&work_dir(app)),
+        cache: tree_size(&cache_dir(&app.key)),
     }
 }
 
-/// Bytes an app accounts for, in the three places it can.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Footprint {
-    /// The AppImage or the script.
-    pub file: u64,
-    /// Its working directory: saves, configuration, whatever it wrote.
-    pub data: u64,
-    /// The manifest and icon flipctl copied out of a bundle.
-    pub cache: u64,
-}
-
-impl Footprint {
-    pub fn total(&self) -> u64 {
-        self.file + self.data + self.cache
+/// Remove the app: its file, its working directory and its cache.
+///
+/// Only the user's own. A shipped app is refused rather than attempted, because
+/// the failure would otherwise be a permissions error on a path the person did
+/// not choose, and the fact worth telling them is that the image owns it.
+///
+/// A script's folder is left alone: it is the user's Apps tree, and may hold
+/// other apps.
+pub fn uninstall(app: &AppEntry) -> std::io::Result<()> {
+    if app.shipped() {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "part of the image"));
     }
+    std::fs::remove_file(&app.bundle)?;
+    for dir in [work_dir(app), cache_dir(&app.key)] {
+        if dir.is_dir() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+    }
+    Ok(())
 }
 
 /// Bytes under `path`: the file's own size, or the sum of everything below a
@@ -275,30 +107,6 @@ pub fn tree_size(path: &Path) -> u64 {
     entries.flatten().map(|e| tree_size(&e.path())).sum()
 }
 
-/// A byte count in the few characters a row's right edge allows: whole units, one
-/// decimal only below ten so "1.5 MB" survives and "40 MB" does not become "40.3".
-pub fn human_size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else if value < 10.0 {
-        format!("{value:.1} {}", UNITS[unit])
-    } else {
-        format!("{value:.0} {}", UNITS[unit])
-    }
-}
-
-/// A path as one shell word.
-fn quoted(path: &Path) -> String {
-    format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
-}
-
 /// The user's home, or the device's user when the environment does not say.
 pub(crate) fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/home/user"))
@@ -312,10 +120,6 @@ pub(crate) fn xdg_home(var: &str, fallback: &str) -> PathBuf {
         .unwrap_or_else(|| home().join(fallback))
 }
 
-/// Where the image puts the apps it ships: part of the profile root, so it updates
-/// with a profile reinstall and survives a wiped home.
-pub const SYSTEM: &str = "/usr/share/flipctl/apps";
-
 /// The user's own folder, which is where anything dropped on the device lands.
 pub fn root() -> PathBuf {
     home().join("Apps")
@@ -328,12 +132,6 @@ pub fn root() -> PathBuf {
 /// is not there finds nothing, which is the same answer.
 pub fn roots() -> Vec<PathBuf> {
     vec![PathBuf::from(SYSTEM), root()]
-}
-
-/// Whether a file is one the image shipped rather than one the user added: the one
-/// distinction that decides what may be deleted.
-pub fn shipped(path: &Path) -> bool {
-    path.starts_with(SYSTEM)
 }
 
 /// Where a bundle's manifest and icon are kept once read, by key. Under the user's
@@ -678,6 +476,24 @@ pub fn install(missing: &Missing, mut log: impl FnMut(String)) -> Result<(), Str
     Ok(())
 }
 
+/// A folder's own icon, which is a PNG called `icon.png` inside it.
+///
+/// The same shape a bundle's icon has, animated strip and all, so a folder says what
+/// it is the way an app does rather than by a rule written in here about its name.
+pub fn folder_icon(path: &[String], name: &str) -> Option<std::path::PathBuf> {
+    // A folder can be in either root, and so can its icon: the shipped Test Tools
+    // carries one, and a folder of the user's own beside it carries its own. Asked
+    // in the same order a duplicate app is resolved, so the later root answers first.
+    roots().iter().rev().find_map(|root| {
+        let mut dir = root.clone();
+        for step in path {
+            dir.push(step);
+        }
+        let icon = dir.join(name).join("icon.png");
+        icon.is_file().then_some(icon)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -718,16 +534,16 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, vec![0u8; 300]).unwrap();
         let app = entry_at(file, "footprint");
-        assert_eq!(app.footprint(), Footprint { file: 300, data: 0, cache: 0 }, "nothing run yet");
+        assert_eq!(footprint(&app), Footprint { file: 300, data: 0, cache: 0 }, "nothing run yet");
 
-        let work = app.work_dir();
+        let work = work_dir(&app);
         std::fs::create_dir_all(work.join("deep")).unwrap();
         std::fs::write(work.join("save"), vec![0u8; 1000]).unwrap();
         std::fs::write(work.join("deep/more"), vec![0u8; 24]).unwrap();
         let cache = cache_dir(&app.key);
         std::fs::create_dir_all(&cache).unwrap();
         std::fs::write(cache.join("app.toml"), vec![0u8; 50]).unwrap();
-        let fp = app.footprint();
+        let fp = footprint(&app);
         assert_eq!((fp.file, fp.data, fp.cache), (300, 1024, 50));
         assert_eq!(fp.total(), 1374);
     }
@@ -752,12 +568,12 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         std::fs::write(apps.join("other.py"), b"y").unwrap();
         let app = entry_at(file.clone(), "uninstall");
-        std::fs::create_dir_all(app.work_dir()).unwrap();
+        std::fs::create_dir_all(work_dir(&app)).unwrap();
         std::fs::create_dir_all(cache_dir(&app.key)).unwrap();
 
-        app.uninstall().unwrap();
+        uninstall(&app).unwrap();
         assert!(!file.exists());
-        assert!(!app.work_dir().exists());
+        assert!(!work_dir(&app).exists());
         assert!(!cache_dir(&app.key).exists());
         assert!(apps.join("other.py").exists(), "the folder and its other apps stay");
     }
@@ -767,19 +583,10 @@ mod tests {
         let app =
             entry_at(PathBuf::from(super::SYSTEM).join("radio-aarch64.fap.AppImage"), "shipped");
         assert!(app.shipped());
-        let err = app.uninstall().unwrap_err();
+        let err = uninstall(&app).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
         assert_eq!(err.to_string(), "part of the image");
         assert!(!entry_at(PathBuf::from("/home/user/Apps/x.py"), "mine").shipped());
-    }
-
-    #[test]
-    fn sizes_read_in_whole_units() {
-        assert_eq!(human_size(0), "0 B");
-        assert_eq!(human_size(900), "900 B");
-        assert_eq!(human_size(1536), "1.5 KB");
-        assert_eq!(human_size(41_716_736), "40 MB");
-        assert_eq!(human_size(1_400_000), "1.3 MB");
     }
 
     #[test]
@@ -874,7 +681,7 @@ mod tests {
         assert_eq!(program, Path::new("/bin/sh"));
         assert_eq!(args[0], Path::new("-c"));
         assert_eq!(args[1], Path::new("'/home/user/Apps/My Radio.AppImage'"));
-        assert!(app.work_dir().ends_with("flipctl/apps/My Radio"));
+        assert!(work_dir(&app).ends_with("flipctl/apps/My Radio"));
     }
 
     /// A portrait app's d-pad is a quarter turn from the panel's.
@@ -888,25 +695,25 @@ mod tests {
         const DIRS: [FlipperKey; 4] = [Up, Right, Down, Left];
         const TURNED_LEFT: [FlipperKey; 4] = [Right, Down, Left, Up];
         for (panel, page) in DIRS.iter().zip(TURNED_LEFT) {
-            assert_eq!(Rotate::Left.turn_key(*panel), page, "left: {panel:?}");
+            assert_eq!(turn_key(Rotate::Left, *panel), page, "left: {panel:?}");
         }
         // The other turn is the opposite rotation, so its four run the other way:
         // Up -> Left, Right -> Up, Down -> Right, Left -> Down.
         const TURNED_RIGHT: [FlipperKey; 4] = [Left, Up, Right, Down];
         for (panel, page) in DIRS.iter().zip(TURNED_RIGHT) {
-            assert_eq!(Rotate::Right.turn_key(*panel), page, "right: {panel:?}");
+            assert_eq!(turn_key(Rotate::Right, *panel), page, "right: {panel:?}");
         }
         // A quarter turn is its own inverse after four presses, which is what makes the two
         // directions a rotation rather than an arbitrary table.
         let mut k = Up;
         for _ in 0..4 {
-            k = Rotate::Left.turn_key(k);
+            k = turn_key(Rotate::Left, k);
         }
         assert_eq!(k, Up, "four turns of a key are the key again");
         // And the two directions undo each other, which is what a device held the other way
         // up needs them to do.
         for k in DIRS {
-            assert_eq!(Rotate::Left.turn_key(Rotate::Right.turn_key(k)), k);
+            assert_eq!(turn_key(Rotate::Left, turn_key(Rotate::Right, k)), k);
         }
     }
 
@@ -917,12 +724,12 @@ mod tests {
         let named = [Ok, Back, Escape, View, Power, Edit, Run, Ptt, AppSwitch];
         for turn in [Rotate::None, Rotate::Left, Rotate::Right] {
             for key in named {
-                assert_eq!(turn.turn_key(key), key, "{turn:?} moved {key:?}");
+                assert_eq!(turn_key(turn, key), key, "{turn:?} moved {key:?}");
             }
         }
         // Landscape is the identity on every key.
         for key in FlipperKey::ALL {
-            assert_eq!(Rotate::None.turn_key(key), key);
+            assert_eq!(turn_key(Rotate::None, key), key);
         }
     }
 }

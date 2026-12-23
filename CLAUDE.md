@@ -13,14 +13,14 @@ goes on.
     ./ci/no-raw-colours.sh           refuses a colour or panel dimension outside tokens.toml
 
 **`cargo test` alone is a trap.** The rendering tests are gated on the `screens`
-feature and the browser view's on `remote`, so a bare run compiles neither and
-reports success while they are broken. That has happened. `ci/test.sh` runs every
+feature, so a bare run compiles none of them and reports success while they are
+broken. That has happened. `ci/test.sh` runs every
 pass, the bundle tests (`--features bundle`) and the bundler's own included.
 
-    cargo test -p flipper-ui --lib wifi                          unit tests, by name
+    cargo test -p flipper-vmodel wifi                             view model tests, by name
     cargo test -p flipper-ui --features tui tui::                 the terminal front end
     cargo test -p flipper-ui --features screens --test wifi      one golden test file
-    cargo test -p flipper-ui --features remote --test remote      the browser view
+    cargo test -p flipper-remote                                  the browser view
     FLIPPER_UI_BLESS=1 cargo test -p flipper-ui --features screens    rewrite goldens
 
 A blessed golden is not a passing test until somebody has looked at it. They are
@@ -99,22 +99,35 @@ every build.
 **One `Window`.** `ui/root.slint` is it; the platform hands out a single
 `MinimalSoftwareWindow` and a second `Window` component would silently steal the
 panel. Screens are property blocks on `Root` selected by the `Screen` enum. Adding
-one means: a `struct` per row kind, a `*Body` component, a property block on `Root`,
-an enum variant, an `apply_*` function in `flipctl-shell`, and a branch in the key
-handler. `ui/wifi.slint` plus `crates/flipctl-shell/src/wifi.rs` is the fullest
-worked example; `boot.slint` plus `src/boot_menu.rs` is the other.
+one means: a view model in `flipper-vmodel` that takes keys and returns `screen::Outcome`s
+and a view, a `struct` per row kind, a `*Body` component, a property block on
+`Root`, an enum variant, and a `bind` in `flipctl-shell` that copies the view into
+it. `crates/flipper-vmodel/src/wifi_page.rs`, `ui/wifi.slint` and
+`crates/flipctl-shell/src/wifi.rs` are the fullest worked example; `boot.slint` plus
+`crates/flipper-vmodel/src/boot_menu.rs` is the other.
+
+**A view model reads and writes nothing.** It asks: a screen returns
+`Outcome::Fetch` and the shell runs the read and hands the answer back (`feed`,
+`catalogue`); the boot menu queues `Request`s that `flipper-boot`'s `Runner` runs for
+both flipctl and the boot menu image. What it is given are `flipper-data` records,
+which sys and host fill in and re-export. It may not depend on `flipper-sys` or
+`flipper-host`: `ci/test.sh` refuses both, as it refuses any I/O in `flipper-data`.
+How a reading shows on screen is the view model's (`led_label`, `format_speed`,
+`human_size`); `display_name` stays in `flipper-data` because sys words its own
+messages with it.
 
 **Geometry and measurement in Rust, drawing in Slint.** This is the line that
 matters. Slint cannot measure across a model, cannot accumulate a running total in
 a loop, and cannot be built by a test without a window. So a screen's rows and
-every number that positions them are plain Rust in `flipper-ui` (`wifi::Row`,
+every number that positions them are plain Rust in `flipper-vmodel` (`wifi::Row`,
 `boot_menu::View`), unit-tested there, and `flipctl-shell` maps them onto the Slint
 structs at the boundary. Row `y` and `h` are given, not computed in the component.
 When a component does need a string's width, measure it with a hidden `Text` and
 take `(ref.width - 1px)`.
 
-**There are two drawing sides now, and the view models belong to neither.** `ui/` is
-the panel; `src/tui/` (feature `tui`, cursive over crossterm) is a terminal, used by
+**There are two drawing sides now, and the view models belong to neither.** They
+live in `flipper-vmodel`, which depends on no UI crate. In `flipper-ui`, `ui/` is the
+panel and `src/tui/` (feature `tui`, cursive over crossterm) is a terminal, used by
 the boot menu on the debug UART. A view model may not mention either: `boot_menu.rs`
 says so at the top of the file and is the worked example. The pixel fields of a view
 (`popup_w`, `PopupLine::y`) are simply ignored by the terminal, which measures in

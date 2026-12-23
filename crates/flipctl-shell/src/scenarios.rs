@@ -35,7 +35,7 @@ impl Run {
 
     fn with_roots(roots: Vec<std::path::PathBuf>) -> Self {
         let alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-        flipper_ui::settings::hold_debug_mode(false);
+        flipper_sys::settings::hold_debug_mode(false);
         let mut run = Self { shell: Shell::for_test(roots), lp: Loop::for_test(), _alone: alone };
         run.turn();
         run
@@ -85,18 +85,18 @@ impl Run {
     }
 
     fn depth(&self) -> usize {
-        self.shell.nav.stack.len()
+        self.shell.menu.stack.len()
     }
 
     /// The label of the selected row in the open menu.
     fn selected(&self) -> &'static str {
-        let rows = menu::rows(self.shell.nav.stack.last().unwrap().0);
-        menu::label(rows[self.shell.nav.selected as usize])
+        let m = menu::machine();
+        menu::label(self.shell.menu.row(&m).unwrap(), &m)
     }
 
     /// Down until the row called `label` is selected.
     fn select(&mut self, label: &str) {
-        let count = menu::rows(self.shell.nav.stack.last().unwrap().0).len();
+        let count = self.shell.menu.rows(&menu::machine()).len();
         for _ in 0..count {
             if self.selected() == label {
                 return;
@@ -140,7 +140,7 @@ impl Run {
 fn quiet(lp: &Loop) -> bool {
     let wait = Duration::from_millis(50);
     let t = std::time::Instant::now();
-    flipper_ui::wake::wait(&lp.keys, Some(wait));
+    flipper_sys::wake::wait(&lp.keys, Some(wait));
     t.elapsed() >= wait
 }
 
@@ -175,7 +175,7 @@ fn a_press_acts_only_once_its_flash_has_been_drawn() {
     assert_eq!(run.depth(), 1, "and has not acted yet");
     run.settle();
     assert_eq!(run.depth(), 2);
-    assert_eq!(run.shell.nav.stack.last().unwrap().0.title, "Network");
+    assert_eq!(run.shell.menu.menu().title, "Network");
 }
 
 #[test]
@@ -203,12 +203,11 @@ fn esc_goes_home_from_any_depth() {
 fn reboot_appears_in_debug_mode_and_is_asked_for_not_done() {
     let mut run = Run::new();
     run.open(&["Settings", "System"]);
-    assert!(!menu::rows(run.shell.nav.stack.last().unwrap().0)
-        .iter()
-        .any(|r| menu::label(r) == "Reboot"));
+    let m = menu::machine();
+    assert!(!run.shell.menu.rows(&m).iter().any(|r| menu::label(r, &m) == "Reboot"));
     run.select("Debug Mode");
     run.press(FlipperKey::Ok);
-    assert!(flipper_ui::settings::debug_mode(), "the row flipped the mode");
+    assert!(flipper_sys::settings::debug_mode(), "the row flipped the mode");
     run.select("Reboot");
     run.press(FlipperKey::Ok);
     assert_eq!(run.done(), ["save debug mode true", "reboot"]);
@@ -231,11 +230,11 @@ fn airplane_mode_flips_in_place_without_a_flash() {
 fn the_deck_takes_every_press_while_it_is_open() {
     let mut run = Run::new();
     run.open(&["Network"]);
-    let selected = run.shell.nav.selected;
+    let selected = run.shell.menu.selected;
     run.press(FlipperKey::AppSwitch);
     assert!(run.shell.deck.switcher.is_some(), "Tab opened the deck");
     run.press(FlipperKey::Down);
-    assert_eq!(run.shell.nav.selected, selected, "the menu under it did not move");
+    assert_eq!(run.shell.menu.selected, selected, "the menu under it did not move");
     run.press(FlipperKey::Back);
     run.until("the deck closing", |s| s.deck.switcher.is_none());
     assert_eq!(run.screen(), Screen::Menu);
@@ -312,4 +311,45 @@ fn an_app_is_started_once_its_check_is_done() {
     run.press(FlipperKey::Ok);
     run.until("the start", |s| !s.effects.done().is_empty());
     assert_eq!(run.done(), ["start Clock"]);
+}
+
+/// Each overlay goes back to what it covered: the deck to the screen under it, but
+/// never into the install log; a card chosen there makes that screen where the app's
+/// Back goes; and an app's keyboard to the screen it went up over.
+#[test]
+fn every_overlay_goes_back_to_what_it_covered() {
+    let mut run = Run::new();
+    let s = &mut run.shell;
+    s.router.show(&s.screen, Screen::Manager);
+    s.router.launching_from(Screen::Manager);
+
+    s.router.open_deck(&s.screen);
+    assert_eq!(s.router.at(), Screen::Switcher);
+    s.router.close_deck(&s.screen, false);
+    assert_eq!(s.router.at(), Screen::Manager);
+
+    s.router.show(&s.screen, Screen::AppLog);
+    s.router.open_deck(&s.screen);
+    assert_eq!(s.router.deck_over(), Screen::Manager, "the deck would close into the log");
+    s.router.close_deck(&s.screen, true);
+    assert_eq!(s.router.at(), Screen::Apps, "a waiting question did not come back");
+
+    s.router.show(&s.screen, Screen::Detail);
+    s.router.open_deck(&s.screen);
+    s.router.front_from_deck(&s.screen);
+    assert_eq!(s.router.at(), Screen::Detail);
+    assert_eq!(s.router.app_from(), Screen::Detail);
+    s.router.back_from_app(&s.screen);
+    assert_eq!(s.router.at(), Screen::Detail);
+
+    s.router.show(&s.screen, Screen::Wifi);
+    s.router.open_app_keyboard(&s.screen);
+    assert_eq!(s.router.at(), Screen::TextInput);
+    s.router.close_app_keyboard(&s.screen);
+    assert_eq!(s.router.at(), Screen::Wifi);
+    // Something else moved the screen meanwhile: closing leaves it there.
+    s.router.open_app_keyboard(&s.screen);
+    s.router.show(&s.screen, Screen::Menu);
+    s.router.close_app_keyboard(&s.screen);
+    assert_eq!(s.router.at(), Screen::Menu);
 }

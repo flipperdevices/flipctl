@@ -5,7 +5,7 @@
 //! output from the device. The entries are pinned against real files for the same
 //! reason: which kernel a row boots is decided by what is read out of them.
 
-use flipper_ui::boot;
+use flipper_sys::boot;
 
 /// `list-profiles` output as the device prints it, booted marker and all.
 const LISTING: &str = "\
@@ -66,7 +66,7 @@ fn a_kept_build_is_named_obsolete() {
     assert!(boot::is_user_profile("@Desktop-obsolete-1230"));
     assert!(boot::is_user_profile("@Desktop__Desktop-clone__-obsolete-1230"));
     assert_eq!(
-        boot::profile_label("@Desktop__Desktop-clone__-obsolete-1230"),
+        flipper_vmodel::boot_menu::profile_label("@Desktop__Desktop-clone__-obsolete-1230"),
         "Desktop clone obsolete 1230"
     );
     // Only a build number after "-obsolete-" makes one.
@@ -84,17 +84,29 @@ fn a_kept_build_is_named_obsolete() {
 /// off its own name would give every clone the fallback icon.
 #[test]
 fn the_icon_follows_the_origin() {
-    assert_eq!(boot::icon_key("@Desktop__My-Games__", "@Desktop_968_stock"), "desktop");
-    assert_eq!(boot::icon_key("@Basic", "@Basic_968_stock"), "basic");
-    assert_eq!(boot::icon_key("@Desktop-Computer", "@Desktop-Computer_968_stock"), "desktop");
-    assert_eq!(boot::icon_key("@TV-Media-Box", "@TV-Media-Box_968_stock"), "media");
-    assert_eq!(boot::icon_key("@Router", "@Router_968_stock"), "router");
+    assert_eq!(
+        flipper_vmodel::boot_menu::icon_key("@Desktop__My-Games__", "@Desktop_968_stock"),
+        "desktop"
+    );
+    assert_eq!(flipper_vmodel::boot_menu::icon_key("@Basic", "@Basic_968_stock"), "basic");
+    assert_eq!(
+        flipper_vmodel::boot_menu::icon_key("@Desktop-Computer", "@Desktop-Computer_968_stock"),
+        "desktop"
+    );
+    assert_eq!(
+        flipper_vmodel::boot_menu::icon_key("@TV-Media-Box", "@TV-Media-Box_968_stock"),
+        "media"
+    );
+    assert_eq!(flipper_vmodel::boot_menu::icon_key("@Router", "@Router_968_stock"), "router");
     // What Basic was called before.
-    assert_eq!(boot::icon_key("@Minimal", "@Minimal_968_stock"), "basic");
-    assert_eq!(boot::icon_key("@No-Graphics", "@No-Graphics_968_stock"), "basic");
+    assert_eq!(flipper_vmodel::boot_menu::icon_key("@Minimal", "@Minimal_968_stock"), "basic");
+    assert_eq!(
+        flipper_vmodel::boot_menu::icon_key("@No-Graphics", "@No-Graphics_968_stock"),
+        "basic"
+    );
     // No origin at all: fall back to the name.
-    assert_eq!(boot::icon_key("@Router", ""), "router");
-    assert_eq!(boot::icon_key("@Whatever", ""), "");
+    assert_eq!(flipper_vmodel::boot_menu::icon_key("@Router", ""), "router");
+    assert_eq!(flipper_vmodel::boot_menu::icon_key("@Whatever", ""), "");
     assert_eq!(boot::origin_base("@Desktop_968_stock"), "Desktop");
     assert_eq!(boot::origin_base("@Desktop"), "", "not a stock name");
 }
@@ -110,17 +122,20 @@ fn used_ago_reads_as_a_person_would_say_it() {
     };
     let now = at("2026-08-20 12:00:00");
 
-    assert_eq!(boot::used_ago("never", now), "");
-    assert_eq!(boot::used_ago("", now), "");
-    assert_eq!(boot::used_ago("now", now), "Running");
-    assert_eq!(boot::used_ago("2026-08-20 11:59:30", now), "Used just now");
-    assert_eq!(boot::used_ago("2026-08-20 11:59:00", now), "Used 1 min ago");
-    assert_eq!(boot::used_ago("2026-08-20 11:00:00", now), "Used 1 hour ago");
-    assert_eq!(boot::used_ago("2026-08-20 09:00:00", now), "Used 3 hours ago");
-    assert_eq!(boot::used_ago("2026-08-18 12:00:00", now), "Used 2 days ago");
-    assert_eq!(boot::used_ago("2026-06-01 12:00:00", now), "Used 2 months ago");
+    assert_eq!(flipper_vmodel::boot_menu::used_ago("never", now), "");
+    assert_eq!(flipper_vmodel::boot_menu::used_ago("", now), "");
+    assert_eq!(flipper_vmodel::boot_menu::used_ago("now", now), "Running");
+    assert_eq!(flipper_vmodel::boot_menu::used_ago("2026-08-20 11:59:30", now), "Used just now");
+    assert_eq!(flipper_vmodel::boot_menu::used_ago("2026-08-20 11:59:00", now), "Used 1 min ago");
+    assert_eq!(flipper_vmodel::boot_menu::used_ago("2026-08-20 11:00:00", now), "Used 1 hour ago");
+    assert_eq!(flipper_vmodel::boot_menu::used_ago("2026-08-20 09:00:00", now), "Used 3 hours ago");
+    assert_eq!(flipper_vmodel::boot_menu::used_ago("2026-08-18 12:00:00", now), "Used 2 days ago");
+    assert_eq!(
+        flipper_vmodel::boot_menu::used_ago("2026-06-01 12:00:00", now),
+        "Used 2 months ago"
+    );
     // Not a timestamp: shown verbatim rather than turned into a wrong duration.
-    assert_eq!(boot::used_ago("yesterday", now), "yesterday");
+    assert_eq!(flipper_vmodel::boot_menu::used_ago("yesterday", now), "yesterday");
 }
 
 /// A factory profile cannot be renamed or deleted, and the booted one cannot be
@@ -136,7 +151,7 @@ fn the_actions_offered_depend_on_the_profile() {
         ..Default::default()
     };
     assert_eq!(
-        boot::edit_actions(&factory),
+        flipper_vmodel::boot_menu::edit_actions(&factory),
         ["Clone", "Factory Reset", "Auto Start"],
         "a factory profile's name ties it to its stock"
     );
@@ -147,17 +162,17 @@ fn the_actions_offered_depend_on_the_profile() {
         ..Default::default()
     };
     assert_eq!(
-        boot::edit_actions(&user),
+        flipper_vmodel::boot_menu::edit_actions(&user),
         ["Rename", "Clone", "Factory Reset", "Delete", "Auto Start"]
     );
 
     let booted = boot::Profile { booted: true, ..user.clone() };
     assert!(
-        !boot::edit_actions(&booted).contains(&"Delete"),
+        !flipper_vmodel::boot_menu::edit_actions(&booted).contains(&"Delete"),
         "delete-profile refuses the running profile"
     );
     assert!(
-        !boot::edit_actions(&booted).contains(&"Rename"),
+        !flipper_vmodel::boot_menu::edit_actions(&booted).contains(&"Rename"),
         "rename-profile refuses the running profile"
     );
 }
@@ -358,20 +373,23 @@ NAME                                        KIND     ID   CREATED              L
     };
 
     // A factory image: its name is its origin base.
-    assert_eq!(boot::edit_actions(&by("@Minimal")), ["Clone", "Factory Reset", "Auto Start"]);
+    assert_eq!(
+        flipper_vmodel::boot_menu::edit_actions(&by("@Minimal")),
+        ["Clone", "Factory Reset", "Auto Start"]
+    );
     // An image made outside this menu. No brackets in the list, so no Rename and
     // no Delete either, even though its name differs from the base.
     assert_eq!(boot::display_name("@Desktop_Computer"), "Desktop_Computer");
     assert_eq!(boot::display_name("@TV-Media-Box"), "TV Media Box");
     assert_eq!(
-        boot::edit_actions(&by("@Desktop_Computer")),
+        flipper_vmodel::boot_menu::edit_actions(&by("@Desktop_Computer")),
         ["Clone", "Factory Reset", "Auto Start"]
     );
     // A user profile, shown in brackets, gets everything.
     let user = by("@TV-Media-Box__TV-Media-Box-clone__");
     assert_eq!(boot::display_name(&user.name), "[TV Media Box clone]");
     assert_eq!(
-        boot::edit_actions(&user),
+        flipper_vmodel::boot_menu::edit_actions(&user),
         ["Rename", "Clone", "Factory Reset", "Delete", "Auto Start"]
     );
 }
@@ -385,7 +403,7 @@ NAME                                   KIND     ID   CREATED              LAST U
 @TV-Media-Box__movie-night__           profile  273  2026-08-20 13:40:01  never      rw  @TV-Media-Box (267)        @TV-Media-Box_968_stock (266)
 ";
     let p = boot::parse_listing(listing, boot::Medium::Internal, "", "/dev/sda", "UFS").remove(0);
-    assert_eq!(boot::profile_label(&p.name), "movie night");
+    assert_eq!(flipper_vmodel::boot_menu::profile_label(&p.name), "movie night");
     assert_eq!(boot::rename_dest(&p, "Movie Night 2"), "@TV-Media-Box__Movie-Night-2__");
     // Punctuation is not part of a subvolume name, and the edges are trimmed.
     assert_eq!(boot::encode_label("  hello, world!  "), "hello-world");
@@ -430,9 +448,9 @@ NAME             KIND     ID   CREATED              LAST USED            RO  PAR
 #[test]
 fn a_cards_profile_cannot_be_marked() {
     let mut p = boot::Profile { name: "@Minimal".into(), ..Default::default() };
-    assert!(boot::edit_actions(&p).contains(&"Auto Start"));
+    assert!(flipper_vmodel::boot_menu::edit_actions(&p).contains(&"Auto Start"));
     p.medium = boot::Medium::Sd;
-    let actions = boot::edit_actions(&p);
+    let actions = flipper_vmodel::boot_menu::edit_actions(&p);
     assert!(!actions.contains(&"Auto Start"), "got {actions:?}");
     assert!(actions.contains(&"Clone"), "the rest are unaffected: {actions:?}");
 }

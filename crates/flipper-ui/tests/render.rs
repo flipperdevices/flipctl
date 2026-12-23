@@ -426,7 +426,7 @@ fn a_pressed_soft_button_inverts() {
     let stride = usize::from(theme::PANEL_W);
     let strip_top = usize::from(theme::PANEL_H) - usize::try_from(theme::metric::BUTTON_H).unwrap();
     // Slot 1's interior, inside its 1px border.
-    let slot1 = usize::try_from(flipper_ui::layout::soft_slot_x(1)).unwrap();
+    let slot1 = usize::try_from(flipper_vmodel::layout::soft_slot_x(1)).unwrap();
     let interior = (slot1 + 2)..(slot1 + usize::try_from(theme::metric::BUTTON_W).unwrap() - 2);
 
     let census = |frame: &[flipper_ui::Gray8]| {
@@ -485,7 +485,7 @@ fn home_screen_illustrations_are_the_only_free_greys() {
     use flipper_ui::theme::metric as m;
     let allowed: Vec<u8> = theme::ALL_COLORS.iter().map(|(_, _, r, ..)| *r).collect();
     let stride = usize::from(theme::PANEL_W);
-    let anim = flipper_ui::anim::LINUX_HOME_SCREEN_ANIMATION;
+    let anim = flipper_vmodel::anim::LINUX_HOME_SCREEN_ANIMATION;
 
     let window = FlipperSlintPlatform::install();
     let screen = Root::new().unwrap();
@@ -553,7 +553,7 @@ fn home_screen_illustrations_are_the_only_free_greys() {
     screen.set_idle_anim(false);
 
     // The dolphin over the sea, quiet and then talking with its mouth open.
-    let (line, _) = flipper_ui::mascot::JOKES[0];
+    let (line, _) = flipper_vmodel::mascot::JOKES[0];
     screen.set_profile("Basic".into());
     screen.set_idle_mascot(true);
     screen.set_idle_joke(line.into());
