@@ -584,11 +584,6 @@ impl Shell {
             self.nav.arrow = None;
         }
 
-        // Every hosted app's card, once a second, in front or not. Kept out of the
-        // front-app block on purpose: it lived there at first, so cards were refreshed
-        // only while an app had the panel, which is never true while the deck is open
-        // and is the one moment they are looked at.
-        #[cfg(all(feature = "wayland", feature = "remote"))]
         // Nothing is on the panel for us, so nobody reads frames: a backgrounded app
         // keeps drawing for its own sake and we stop looking.
         #[cfg(feature = "wayland")]
@@ -636,9 +631,6 @@ impl Shell {
         // the countdown running out, the boot answering -- and then the view it
         // produces, mapped onto this program's own components.
         self.boot_tick();
-
-        // Advance the dependency flow. Each stage hands over on its own channel,
-        // so nothing here waits on a subprocess.
 
         // The install log is its own screen: it can outlast several frames and has
         // more lines than a dialog can hold.
