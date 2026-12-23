@@ -8,11 +8,13 @@ use crate::dialog::KbFor;
 use crate::dialog::{dialog_wrap, wrap_log, Dialog, DialogAct};
 #[cfg(all(feature = "device", feature = "wayland"))]
 use crate::hosted::{start_hosted, take_args};
+#[cfg(feature = "device")]
 use crate::menu;
 #[cfg(feature = "device")]
 use crate::panel::{Key, Opened, Turn, EMPTY_BUTTONS};
 #[cfg(feature = "device")]
 use crate::switcher::{front_card, open_screen, stash_front};
+#[cfg(feature = "device")]
 use flipper_sys::job::Job;
 #[cfg(feature = "device")]
 use flipper_sys::job::Poll;
@@ -176,6 +178,7 @@ pub(crate) fn apply_app_list(
 /// What an install sends back as it runs. One thread takes the whole queue, so a
 /// script and the runtime it needs are one operation that either finishes or does
 /// not, rather than two a person has to sequence.
+#[cfg(feature = "device")]
 pub(crate) enum Step {
     /// Starting on this one, of a queue this long.
     Begin(String, usize, usize),
@@ -187,6 +190,7 @@ pub(crate) enum Step {
 }
 
 /// An install under way: what it is fetching and how far it has got.
+#[cfg(feature = "device")]
 pub(crate) struct Installing {
     /// The name on the dialog, which is the file being fetched right now.
     pub(crate) name: String,
@@ -199,6 +203,7 @@ pub(crate) struct Installing {
 }
 
 /// The App Manager's read of the catalogue.
+#[cfg(feature = "device")]
 pub(crate) type CatalogueJob =
     Job<Result<Vec<flipper_host::catalogue::Listing>, flipper_host::catalogue::Unavailable>>;
 
@@ -207,6 +212,7 @@ pub(crate) type CatalogueJob =
 /// Three stages, each off the render loop because dpkg-query, apt and pip all
 /// block for a long time: a check when the app is opened, a dialog asking the
 /// user, then the install itself with its output on a log screen.
+#[cfg(feature = "device")]
 pub(crate) enum Deps {
     /// A check is running for the app at this index.
     Checking(i32, Job<flipper_host::app::Missing>),
@@ -220,12 +226,14 @@ pub(crate) enum Deps {
 
 /// What a dependency install sends back: its output a line at a time, then how
 /// it ended.
+#[cfg(feature = "device")]
 pub(crate) enum DepStep {
     Line(String),
     Done(Result<(), String>),
 }
 
 /// The dependency flow of the app being opened, and the log of its install.
+#[cfg(feature = "device")]
 pub(crate) struct DepsView {
     pub(crate) stage: Option<Deps>,
     pub(crate) log: Vec<String>,

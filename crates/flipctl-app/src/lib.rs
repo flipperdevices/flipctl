@@ -58,6 +58,7 @@ pub use port::device_port_name;
 /// no pointer, so the pad reaches nobody unless somebody reads it.
 #[cfg(feature = "device")]
 pub use flipper_sys::haptic::Haptic;
+#[cfg(feature = "device")]
 pub use flipper_ui::evdev::TouchpadSource;
 
 /// Put a status reading on the panel's bar.

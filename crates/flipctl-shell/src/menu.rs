@@ -177,6 +177,7 @@ pub fn apply_menu(screen: &Root, menu: &'static Menu, net: &flipper_sys::net::Ne
 
 /// The Desktop card's line: the HDMI or DP mode, or that nothing is plugged in.
 /// Opens the DRM devices, so it runs on a watch, not on the render loop.
+#[cfg(feature = "device")]
 pub fn hdmi_info() -> String {
     #[cfg(feature = "device")]
     if let Some(mode) = flipper_ui::kms::external_mode() {
@@ -186,6 +187,7 @@ pub fn hdmi_info() -> String {
 }
 
 /// What the window was last told about the menu, and the chevron flashing on it.
+#[cfg(feature = "device")]
 pub(crate) struct Shown {
     /// The Network menu's `5G Modem` entries as last drawn, so a change in what
     /// ModemManager says redraws the menu only when an entry reads differently: the

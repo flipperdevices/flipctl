@@ -21,13 +21,13 @@ mod router;
 mod scenarios;
 #[cfg(feature = "slint")]
 mod screens;
-#[cfg(feature = "slint")]
+#[cfg(all(feature = "device", feature = "slint"))]
 mod switcher;
 #[cfg(all(feature = "device", feature = "slint"))]
 mod turn;
 #[cfg(all(feature = "device", feature = "slint", feature = "remote"))]
 mod web;
-#[cfg(feature = "slint")]
+#[cfg(all(feature = "device", feature = "slint"))]
 mod wifi;
 
 pub use panel::{panel, Options};

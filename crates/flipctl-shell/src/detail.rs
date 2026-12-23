@@ -71,6 +71,7 @@ impl Feeds {
     }
 
     /// The loop's wait: the routing table's, which the kernel wakes.
+    #[cfg(feature = "device")]
     pub fn source(&self) -> Option<&dyn Source> {
         match &self.poller {
             Poller::Routing(r, _) => Some(r),
@@ -79,6 +80,7 @@ impl Feeds {
     }
 
     /// Read the modems again on the next turn: something here changed them.
+    #[cfg(feature = "device")]
     pub fn reread(&mut self) {
         if let Poller::Modem(m) = &mut self.poller {
             m.generation = None;
@@ -110,6 +112,7 @@ impl Feeds {
     }
 
     /// An update-profile run the page started.
+    #[cfg(feature = "device")]
     pub fn run(&mut self, run: Run) {
         self.run = Some(Job::stream("profile-update", move |tell| {
             let mut say = |step| {
@@ -126,6 +129,7 @@ impl Feeds {
 
     /// Fetch `image` and boot it, on a thread: a download is seconds and the panel
     /// has to keep drawing what it is doing.
+    #[cfg(feature = "device")]
     pub fn apply(&mut self, image: Image) {
         self.apply = Some(Job::stream("update-fetch", move |tell| {
             update::install(&image, |p| {
@@ -450,6 +454,7 @@ pub fn eth_cards(links: &[EthLink]) -> slint::ModelRc<flipper_ui::ui::EthLink> {
 }
 
 /// An interface's dump as ethernet.slint takes it.
+#[cfg(feature = "device")]
 pub fn eth_rows(rows: &[EthDetailRow]) -> slint::ModelRc<flipper_ui::ui::EthDetailRow> {
     let rows: Vec<flipper_ui::ui::EthDetailRow> = rows
         .iter()

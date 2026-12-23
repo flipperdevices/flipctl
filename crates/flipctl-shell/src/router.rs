@@ -20,6 +20,7 @@ pub(crate) struct Router {
     /// Dismissing a deck undoes opening it and nothing else.
     deck_over: Screen,
     /// The screen an app's keyboard went up over.
+    #[cfg(feature = "wayland")]
     kb_over: Screen,
 }
 
@@ -30,6 +31,7 @@ impl Router {
             at: Screen::Idle,
             app_from: Screen::Apps,
             deck_over: Screen::Menu,
+            #[cfg(feature = "wayland")]
             kb_over: Screen::Apps,
         }
     }
@@ -79,6 +81,7 @@ impl Router {
 
     /// Open the deck from an app in front. It opens over where the app was started
     /// from, not over the app.
+    #[cfg(feature = "wayland")]
     pub(crate) fn open_deck_from_app(&mut self, root: &Root) {
         self.deck_over = self.app_from;
         self.show(root, Screen::Switcher);
@@ -93,12 +96,14 @@ impl Router {
     /// A hosted app's card was chosen: our own screen goes back to the one behind the
     /// deck, and Back from the app goes there too, not where the app happened to be
     /// started an hour ago.
+    #[cfg(feature = "wayland")]
     pub(crate) fn front_from_deck(&mut self, root: &Root) {
         self.app_from = self.deck_over;
         self.show(root, self.deck_over);
     }
 
     /// An app asked for text: the keyboard goes up over whatever is showing.
+    #[cfg(feature = "wayland")]
     pub(crate) fn open_app_keyboard(&mut self, root: &Root) {
         self.kb_over = self.at;
         self.show(root, Screen::TextInput);
@@ -106,6 +111,7 @@ impl Router {
 
     /// The app's keyboard is put away. Our own screen goes back to the one it was
     /// over, unless something else has changed it since.
+    #[cfg(feature = "wayland")]
     pub(crate) fn close_app_keyboard(&mut self, root: &Root) {
         if self.at == Screen::TextInput {
             self.show(root, self.kb_over);

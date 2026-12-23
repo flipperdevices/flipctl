@@ -31,9 +31,11 @@ neighbour) and read the pixels before committing.
     cargo build -p flipctl --features "slint device remote wayland gpu"
 
 Feature-gate care: `panel()` is `#[cfg(all(feature = "device", feature = "slint"))]`
-and there is a stub for every other combination. A `--features slint` build
-therefore compiles the stub, succeeds, and dead-code-warns half the file. Always
-build with `device,slint` when touching the render loop.
+and there is a stub for every other combination. `device` brings `slint` with it,
+and `remote` and `wayland` bring `device`. A `--features slint` build is the PNG
+renderer alone: it compiles the stub and none of the loop, so it says nothing about
+the render loop. Build with `device` when touching it. Every combination builds
+without a warning; keep it that way.
 
     cargo run -p flipctl --features slint -- --png /tmp/x.png --screen network --select 2
 

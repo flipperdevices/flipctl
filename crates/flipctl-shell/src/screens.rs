@@ -4,6 +4,7 @@
 use crate::apps::Deps;
 #[cfg(feature = "device")]
 use crate::dialog::KbFor;
+#[cfg(feature = "device")]
 use crate::menu;
 #[cfg(feature = "device")]
 use crate::panel::Key;
@@ -24,6 +25,7 @@ use std::time::Instant;
 /// The menu decided all of this; what is left here is the mapping onto Root's own
 /// generated types, which the boot menu image cannot share because its components
 /// are its own.
+#[cfg(feature = "device")]
 pub(crate) fn apply_boot(
     screen: &flipper_ui::ui::Root,
     menu: &flipper_vmodel::boot_menu::BootMenu,
@@ -157,6 +159,7 @@ pub(crate) fn apply_status(screen: &flipper_ui::ui::Root, s: flipper_sys::Status
 }
 
 /// The home screen: what it reads, when it next reads it, and the dolphin's line.
+#[cfg(feature = "device")]
 pub(crate) struct Home {
     /// Three cadences, by what actually moves: sensors every 5s as desktop.js
     /// does, addresses every 30s because a cable or a lease can change them, and
@@ -199,6 +202,7 @@ impl Home {
 /// boot menu image draws the same screen and neither copy would stay the same as
 /// the other for long. What is left here is the keyboard a rename asks for, and
 /// where Back goes.
+#[cfg(feature = "device")]
 pub(crate) struct BootScreen {
     pub(crate) menu: Option<flipper_vmodel::boot_menu::BootMenu>,
     /// What does the reading and writing the menu asks for.

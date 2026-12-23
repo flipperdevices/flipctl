@@ -1,7 +1,7 @@
 //! The render loop: the panel or the compositor, the keys, and every screen's state.
 
 /// The app list and an app form supply their own soft labels; the list has none.
-#[cfg(feature = "slint")]
+#[cfg(all(feature = "device", feature = "slint"))]
 pub(crate) const EMPTY_BUTTONS: [String; 0] = [];
 
 /// Start a console app, or bring the one already running forward.

@@ -39,6 +39,7 @@ use std::time::Instant;
 /// Breaks at spaces, and splits a single token that cannot fit on its own, because
 /// a package name or a path is often longer than the screen and dropping the tail
 /// of it would be the same bug again.
+#[cfg(any(test, feature = "device"))]
 pub(crate) fn wrap_log(line: &str) -> Vec<String> {
     use flipper_ui::font::TITLE;
     use flipper_ui::theme::metric::MARGIN_H;
@@ -83,6 +84,7 @@ pub(crate) fn wrap_log(line: &str) -> Vec<String> {
 }
 
 /// Put a choice popup's layout on the window.
+#[cfg(feature = "device")]
 pub(crate) fn apply_choice(screen: &flipper_ui::ui::Root, choice: &flipper_vmodel::popup::Choice) {
     let v = flipper_vmodel::popup::view(choice);
     let lines = |lines: &[flipper_vmodel::popup::Line]| {
@@ -191,6 +193,7 @@ pub(crate) fn apply_text_input(
 /// character count either overflows or wastes room: HaxrCorp is not fixed pitch.
 /// At most three lines, so the dialog cannot grow past its frame; anything beyond
 /// that is summarised.
+#[cfg(any(test, feature = "device"))]
 pub(crate) fn dialog_wrap(apt: &[String]) -> Vec<String> {
     use flipper_ui::font::TITLE;
 
@@ -237,6 +240,7 @@ pub use flipper_vmodel::dialog::{Dialog, DialogAct, Modal};
 
 /// Who the keyboard is collecting for. Our own screens judge what is typed and
 /// take the answer themselves (`keyboard::Asking`); an app gets it over its socket.
+#[cfg(feature = "device")]
 pub(crate) enum KbFor {
     /// The boot menu's rename.
     Boot,
@@ -248,6 +252,7 @@ pub(crate) enum KbFor {
 }
 
 /// The on-screen keyboard, and what it is collecting for.
+#[cfg(feature = "device")]
 pub(crate) struct Keyboard {
     /// The text-input screen, open only while something is being named. It carries
     /// the name it will rename, because the list can be re-read while it is up.
@@ -268,6 +273,7 @@ const USB_ASK_ON_PLUG: bool = false;
 /// and takes power from the Flipper, and from the Settings row whenever someone
 /// wants it. The kernel's events are only a signal. The port is read once they
 /// settle, which is after the contract is in place.
+#[cfg(feature = "device")]
 pub(crate) struct UsbAsk {
     pub(crate) watch: flipper_sys::usb_pd::Watch,
     /// Steers the source while charging; paused while the popup changes the port.

@@ -318,6 +318,7 @@ fn an_app_is_started_once_its_check_is_done() {
 /// Each overlay goes back to what it covered: the deck to the screen under it, but
 /// never into the install log; a card chosen there makes that screen where the app's
 /// Back goes; and an app's keyboard to the screen it went up over.
+#[cfg(feature = "wayland")]
 #[test]
 fn every_overlay_goes_back_to_what_it_covered() {
     let mut run = Run::new();
