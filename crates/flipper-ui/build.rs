@@ -44,6 +44,8 @@ fn compile_slint(theme: &std::path::Path) {
         slint_build::CompilerConfiguration::new()
             .embed_resources(slint_build::EmbedResourcesKind::EmbedForSoftwareRenderer)
             .with_library_paths(libs)
+            // Element names, for the shell's overlap test to find every Text by.
+            .with_debug_info(true)
     };
 
     slint_build::compile_with_config("ui/screens.slint", config())

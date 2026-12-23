@@ -10,9 +10,8 @@ pub fn png(
 ) -> std::io::Result<()> {
     use std::time::Duration;
 
-    use flipper_ui::slint_render::{render_frame, FlipperSlintPlatform};
+    use flipper_ui::slint_render::FlipperSlintPlatform;
     use flipper_ui::ui::Screen;
-    use flipper_ui::{PANEL_H, PANEL_W};
     use slint::ComponentHandle;
 
     use crate::apps::{
@@ -287,7 +286,22 @@ pub fn png(
     }
     slint::platform::update_timers_and_animations();
 
-    let frame = render_frame(&window).expect("the first frame always paints");
+    write_frame(&window, path)?;
+    eprintln!("wrote {path}");
+    Ok(())
+}
+
+/// What the window shows, as an 8-bit greyscale PNG at panel resolution.
+#[cfg(feature = "slint")]
+pub fn write_frame(
+    window: &slint::platform::software_renderer::MinimalSoftwareWindow,
+    path: &str,
+) -> std::io::Result<()> {
+    use flipper_ui::slint_render::render_frame;
+    use flipper_ui::{PANEL_H, PANEL_W};
+
+    window.request_redraw();
+    let frame = render_frame(window).expect("a redraw always paints");
     let bytes: Vec<u8> = frame.iter().map(|p| p.0).collect();
 
     let file = std::fs::File::create(path)?;
@@ -299,10 +313,7 @@ pub fn png(
         .write_header()
         .map_err(std::io::Error::other)?
         .write_image_data(&bytes)
-        .map_err(std::io::Error::other)?;
-
-    eprintln!("wrote {path}");
-    Ok(())
+        .map_err(std::io::Error::other)
 }
 
 #[cfg(not(feature = "slint"))]

@@ -12,6 +12,8 @@ use crate::menu;
 use crate::panel::Shell;
 use crate::turn::{End, Loop};
 
+mod overlap;
+
 /// Debug Mode is held for the whole process, and it changes which rows the menus
 /// have, so one scenario runs at a time.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());

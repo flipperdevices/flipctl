@@ -28,3 +28,7 @@ flipper-remote = { path = "../flipper-remote", optional = true }
 png = { version = "0.17", optional = true }
 qrcodegen = { version = "1.8", optional = true }
 slint = { version = "1.17", default-features = false, features = ["compat-1-2", "renderer-software", "std", "unsafe-single-threaded"], optional = true }
+
+[dev-dependencies]
+# Its element search reads where each Text was laid out.
+i-slint-backend-testing = "1.17"

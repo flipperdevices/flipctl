@@ -1448,6 +1448,7 @@ dependencies = [
  "flipper-sys",
  "flipper-ui",
  "flipper-vmodel",
+ "i-slint-backend-testing",
  "png 0.17.16",
  "qrcodegen",
  "slint",

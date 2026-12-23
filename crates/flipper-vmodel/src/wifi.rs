@@ -129,6 +129,10 @@ pub fn visible_layout(ready: bool, count: i32) -> Layout {
     place(metric::WIFI_MODAL_W, frame_h, metric::WIFI_MODAL_PAD, metric::WIFI_MODAL_PAD_B)
 }
 
+/// Right of a saved name: the selector's chevron bar and a text padding before
+/// it, so the bar never lands on the name's last letter.
+const SAVED_PAD_R: i32 = metric::WIFI_TEXT_PAD_L + metric::CARD_CHEVRON_W;
+
 /// The saved-networks modal, which is only as wide as its longest name.
 ///
 /// Its bottom padding is 5px tighter than the other two: these rows carry a
@@ -143,12 +147,13 @@ pub fn saved_layout(names: &[String]) -> Layout {
     let inner_h = frame_h - metric::WIFI_MODAL_PAD_T - metric::WIFI_SAVED_PAD_B;
     let will_scroll = content > inner_h;
     // Reverse the row's own arithmetic: a name is drawn one text padding in
-    // and ellipsised against the same padding on the right, inside a frame
-    // whose sides cost the inner padding twice.
+    // and cut short of the chevron bar, inside a frame whose sides cost the
+    // inner padding twice.
     let widest = names.iter().map(|s| tw(s)).max().unwrap_or(0);
     let driven = widest
         + 2 * metric::WIFI_INNER_PAD
-        + 2 * metric::WIFI_TEXT_PAD_L
+        + metric::WIFI_TEXT_PAD_L
+        + SAVED_PAD_R
         + if will_scroll { metric::WIFI_MODAL_GUTTER } else { 0 };
     let min_w = tw(SAVED_TAB) + 2 * metric::WIFI_TAB_PAD + metric::WIFI_SAVED_MIN_GAP;
     let frame_w = driven.max(min_w).min(metric::WIFI_MODAL_W);
@@ -401,7 +406,7 @@ pub fn saved_rows(names: &[String], row_w: i32) -> Vec<NetRow> {
     names
         .iter()
         .map(|name| NetRow {
-            text: fit(name, row_w - 2 * metric::WIFI_TEXT_PAD_L),
+            text: fit(name, row_w - metric::WIFI_TEXT_PAD_L - SAVED_PAD_R),
             security: Default::default(),
             quality: 0,
             divider: false,
@@ -765,6 +770,19 @@ mod tests {
         let full = saved_layout(&(0..20).map(|i| format!("net{i}")).collect::<Vec<_>>());
         assert_eq!(full.frame_h, 108);
         assert!(saved_content_h(20) > full.inner_h);
+    }
+
+    #[test]
+    fn a_saved_name_ends_before_the_chevron_bar() {
+        for name in ["Flipper Lab Guest Network 5G-2", &"x".repeat(60), "MyHome"] {
+            let names = vec![name.to_string()];
+            let l = saved_layout(&names);
+            let row_w = l.row_w(false);
+            let text = &saved_rows(&names, row_w)[0].text;
+            assert!(metric::WIFI_TEXT_PAD_L + tw(text) <= row_w - metric::CARD_CHEVRON_W, "{name}");
+            // Cut only when the modal is already as wide as it goes.
+            assert!(text == name || l.frame_w == metric::WIFI_MODAL_W, "{name}");
+        }
     }
 
     #[test]

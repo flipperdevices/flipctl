@@ -639,6 +639,11 @@ impl crate::panel::Shell {
     pub(crate) fn detail_tick(&mut self) {
         self.detail_feeds.follow(&self.detail_page);
         self.detail_feeds.pump(&mut self.detail_page);
+        self.bind_detail();
+    }
+
+    /// The open detail page on the window, when something on it changed.
+    pub(crate) fn bind_detail(&mut self) {
         match self.detail_page.frame(COMMIT) {
             Some(DetailView::Ethernet { links, selected, rows, total, scroll }) => {
                 self.screen.set_eth_links(eth_cards(&links));

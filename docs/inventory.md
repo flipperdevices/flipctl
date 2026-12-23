@@ -169,6 +169,11 @@ screen under a wash while nmcli works; here the page comes back with the spinner
 over its own list, which is the same state the saved-profile join already showed,
 and a refusal reopens the keyboard with nmcli's own reason under the field.
 
+Nor is a second, found 2026-12-23. The saved-networks modal is sized to its
+longest name with 5px to the name's right, and the selector's 7px chevron bar is
+drawn over those 5px and the name's last letter. Here the right side keeps the
+bar's width and 5px before it, both in the modal's width and where a name is cut.
+
 ## Internet radio, ported 2026-09-03
 
 `js/apps/internet_radio.js`, transcribed into `apps/radio` plus a widget both it and
