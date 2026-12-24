@@ -459,3 +459,17 @@ fn dragging_up_a_ragged_row_also_lands_under_the_finger() {
 fn cell_center(grid: &Grid, row: usize, col: usize) -> i32 {
     2 * grid.cell_x(row, col) + grid.rows[row][col].width()
 }
+
+/// A secret is drawn as one `*` for each character and handed back as typed.
+#[test]
+fn a_secret_is_masked_and_handed_back_whole() {
+    let mut input = TextInput::secret("QRZ password", "hunter2");
+    assert_eq!(input.view("", true).text, "*******", "what was pre-filled is masked too");
+
+    // q, typed at the end.
+    press(&mut input, Ok);
+    assert_eq!(input.text, "hunter2q");
+    assert_eq!(input.view("", true).text, "********");
+
+    assert_eq!(press(&mut input, Run), Some(Exit::Save("hunter2q".into())));
+}

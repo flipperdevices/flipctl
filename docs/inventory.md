@@ -420,8 +420,8 @@ placeholder or name, and with its text. Done selects the field's contents and ty
 over them with `Input.insertText`, so the page hears ordinary input events rather
 than having its value set behind its back. Done on unchanged text writes nothing,
 since the panel shows the value in ASCII and that is not always the value. A
-password is shown as typed: the keyboard has no masking yet, and flipctl's own
-password entry has none either. Nothing is submitted: Done fills the field and the
+password is shown as typed: the app does not ask for a masked field yet, and flipctl's
+own password entry has none either. Nothing is submitted: Done fills the field and the
 page's own button sends it.
 
 **New: the strip, with tabs, instead of soft keys.** Asked for on the device: no
@@ -818,6 +818,16 @@ the layout.
 `Math.round`'s tie behaviour is kept: ties go toward positive, so the first tick
 downward comes at exactly half a step and upward has to pass it. Asymmetric, and
 the prototype's.
+
+## A secret on the keyboard, 2026-12-15
+
+New, and not in the prototype. An app asks for a password with `secret=1` on
+`POST /keyboard` (`flipctl_app::type_secret`), and the field draws one `*` for each
+character, pre-filled text included. The mask is made in `TextInput::view`, before the
+field is measured, and the browser view streams the same frame. The length still shows,
+and so does the key under the highlight: someone watching the keys, on the panel or in
+the browser view, can read what is typed. flipctl's own Wi-Fi passphrase is still shown
+as typed.
 
 ## Which source is normative
 
