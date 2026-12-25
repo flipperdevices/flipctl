@@ -20,6 +20,8 @@ build = ["flipper-tokens", "slint-build"]
 device = ["flipper-ui/device", "flipper-sys/device"]
 # Drawing an app headlessly as the panel would get it, for an app's own tests.
 render = ["flipper-ui/slint", "dep:png"]
+# The audio device selectors, fed from the sound server's PulseAudio socket.
+audio = ["dep:pulseaudio"]
 
 [dependencies]
 flipper-ui = { path = "../flipper-ui", default-features = false }
@@ -29,6 +31,8 @@ flipper-vmodel = { path = "../flipper-vmodel" }
 flipper-tokens = { path = "../flipper-tokens", optional = true }
 slint-build = { version = "1.17", optional = true }
 png = { version = "0.17", optional = true }
+# The sound server's protocol, pure Rust, for `audio`.
+pulseaudio = { version = "0.3", default-features = false, optional = true }
 
 # A window on a compositor, drawn by the software renderer: the same renderer
 # flipctl uses for the panel, so a widget is the same pixels either side. No GPU

@@ -44,6 +44,8 @@ pub use flipper_vmodel::{dropdown, keyboard};
 
 pub mod app;
 pub mod ask;
+#[cfg(feature = "audio")]
+pub mod audio;
 pub mod port;
 pub mod portrait;
 #[cfg(feature = "render")]

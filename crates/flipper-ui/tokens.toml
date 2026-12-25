@@ -310,6 +310,9 @@ drop_row_gap        = 2     # ROW_GAP, so rows stack on a 15px pitch
 drop_selector_x     = 2     # internet_radio.js SELECTOR_X
 drop_selector_w     = 252   # SELECTOR_W
 drop_selector_h     = 15    # SELECTOR_H
+# The audio device rows are the dropdown row with the device's icon in the chip,
+# before its name, the two centred together. Ours, not the prototype's.
+audio_icon_gap      = 3     # between the icon and the name
 # The picker that opens over the chip, which is the chip grown downwards: same
 # width, same fill, same radius, one line per option with a rule between them, and
 # a pixel of the fill left clear at the top and bottom. N options come to

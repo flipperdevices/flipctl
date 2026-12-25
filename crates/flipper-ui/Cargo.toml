@@ -72,3 +72,7 @@ required-features = ["tui"]
 name = "portrait_ui"
 required-features = ["screens"]
 
+[[test]]
+name = "audio"
+required-features = ["screens"]
+

@@ -25,6 +25,9 @@ cargo test --quiet -p flipctl-shell --features "slint device wayland gpu remote"
 echo "== app bundles and scripts (needs the bundle feature) =="
 cargo test --quiet -p flipper-host --features bundle
 
+echo "== the app framework's audio selectors (needs the audio feature) =="
+cargo test --quiet -p flipctl-app --features audio
+
 echo "== shell scripts =="
 if command -v shellcheck >/dev/null 2>&1; then
     # Two lines, not `check && echo`. set -e does not fire for a command that is

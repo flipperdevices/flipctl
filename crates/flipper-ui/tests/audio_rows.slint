@@ -1,0 +1,31 @@
+// The two audio device rows stacked on a panel-sized page - a fixture for
+// `tests/audio.rs`, not a screen flipctl draws. `build.rs` compiles it on its own,
+// as it does `portrait_row.slint`, so the production screens do not carry it.
+import { FlipperTheme } from "@theme";
+import { AudioOutput, AudioInput, AudioRow } from "../ui/audio.slint";
+import { SelectorFrame } from "../ui/frame.slint";
+
+export { AudioRow }
+
+export component AudioRows inherits Window {
+    width: FlipperTheme.panel_w;
+    height: FlipperTheme.panel_h;
+    background: FlipperTheme.white;
+
+    in property <AudioRow> output;
+    in property <AudioRow> input;
+
+    AudioOutput { line: root.output; }
+    AudioInput { line: root.input; }
+
+    // The frame around the selected row, as an app's page draws it.
+    if root.output.selected || root.input.selected: SelectorFrame {
+        x: FlipperTheme.drop_selector_x;
+        y: root.output.selected ? root.output.y : root.input.y;
+        frame_w: root.width - 2 * FlipperTheme.drop_selector_x;
+        frame_h: FlipperTheme.drop_selector_h;
+        filled: false;
+        stroke: true;
+        shadow: true;
+    }
+}
