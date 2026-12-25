@@ -22,6 +22,13 @@ device = ["flipper-ui/device", "flipper-sys/device"]
 render = ["flipper-ui/slint", "dep:png"]
 # The audio device selectors, fed from the sound server's PulseAudio socket.
 audio = ["dep:pulseaudio"]
+# The device selectors, each kept current from the kernel's announcements or, for
+# Bluetooth, from BlueZ's signals.
+storage = ["dep:libc"]
+network = ["dep:libc"]
+input = ["dep:libc"]
+serial = ["dep:libc"]
+bluetooth = ["flipper-sys/bluetooth", "dep:zbus"]
 
 [dependencies]
 flipper-ui = { path = "../flipper-ui", default-features = false }
@@ -33,6 +40,10 @@ slint-build = { version = "1.17", optional = true }
 png = { version = "0.17", optional = true }
 # The sound server's protocol, pure Rust, for `audio`.
 pulseaudio = { version = "0.3", default-features = false, optional = true }
+# poll(2), for the device watchers of `storage` and `network`.
+libc = { version = "0.2", optional = true }
+# The system bus, for `bluetooth`; the same zbus flipper-sys speaks to BlueZ with.
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"], optional = true }
 
 # A window on a compositor, drawn by the software renderer: the same renderer
 # flipctl uses for the panel, so a widget is the same pixels either side. No GPU

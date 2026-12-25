@@ -1450,10 +1450,12 @@ dependencies = [
  "flipper-ui",
  "flipper-vmodel",
  "i-slint-common",
+ "libc",
  "png 0.17.16",
  "pulseaudio",
  "slint",
  "slint-build",
+ "zbus",
 ]
 
 [[package]]
@@ -1569,6 +1571,7 @@ name = "flipper-ui"
 version = "0.1.0"
 dependencies = [
  "cursive",
+ "flipper-data",
  "flipper-gfx",
  "flipper-log",
  "flipper-sys",

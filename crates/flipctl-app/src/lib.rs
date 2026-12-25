@@ -46,10 +46,28 @@ pub mod app;
 pub mod ask;
 #[cfg(feature = "audio")]
 pub mod audio;
+#[cfg(feature = "bluetooth")]
+pub mod bluetooth;
+#[cfg(any(
+    feature = "storage",
+    feature = "network",
+    feature = "input",
+    feature = "serial",
+    feature = "bluetooth"
+))]
+pub mod devices;
+#[cfg(feature = "input")]
+pub mod input;
+#[cfg(feature = "network")]
+pub mod network;
 pub mod port;
 pub mod portrait;
 #[cfg(feature = "render")]
 pub mod render;
+#[cfg(feature = "serial")]
+pub mod serial;
+#[cfg(feature = "storage")]
+pub mod storage;
 pub use app::{
     choice, gauge, heading, item, pair, redraw, rule, text, App, Item, Page, Row, Text, Ui,
 };

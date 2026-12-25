@@ -25,8 +25,8 @@ cargo test --quiet -p flipctl-shell --features "slint device wayland gpu remote"
 echo "== app bundles and scripts (needs the bundle feature) =="
 cargo test --quiet -p flipper-host --features bundle
 
-echo "== the app framework's audio selectors (needs the audio feature) =="
-cargo test --quiet -p flipctl-app --features audio
+echo "== the app framework's device selectors (needs their features) =="
+cargo test --quiet -p flipctl-app --features "audio storage network input serial bluetooth"
 
 echo "== shell scripts =="
 if command -v shellcheck >/dev/null 2>&1; then

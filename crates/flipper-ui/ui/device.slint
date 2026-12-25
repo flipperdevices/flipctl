@@ -1,0 +1,125 @@
+// The device rows: which of a kind of device an app uses, a sink, a disk, a network.
+//
+// The dropdown settings row with the device's icon in the chip before its name, the
+// two centred together. Left and Right step through the devices and there is no
+// list on OK, so the row is all there is: no picker goes with it.
+//
+// Every number arrives worked out by `flipper_vmodel::device::row`, which also cut
+// the name to fit beside the icon and the chevrons.
+import { FlipperTheme } from "@theme";
+import { SelectorFrame } from "frame.slint";
+// For the faces: a page drawing only these rows still gets the pixel font.
+import { PanelFonts } from "fonts.slint";
+
+export struct DeviceRow {
+    // Top of the row; the gaps between rows are the app's own.
+    y: length,
+    title: string,
+    value: string,
+    // `flipper_vmodel::device::Kind` as a number. 0 draws no icon.
+    icon: int,
+    // From the chip's left edge.
+    icon_x: length,
+    value_x: length,
+    // Draws the chevrons inside the chip.
+    selected: bool,
+}
+
+// A title on the left, a chip on the right with the icon, the name and, while the
+// row is selected, the chevrons.
+export component DeviceLine {
+    in property <DeviceRow> line;
+    in property <length> chip_w: FlipperTheme.drop_chip_w;
+    // One table for every kind, numbered as `Kind` numbers them.
+    property <image> icon: root.line.icon == 1 ? @image-url("../assets/icons/device_speaker.png")
+        : root.line.icon == 2 ? @image-url("../assets/icons/device_headphones.png")
+        : root.line.icon == 3 ? @image-url("../assets/icons/device_hdmi.png")
+        : root.line.icon == 4 ? @image-url("../assets/icons/device_displayport.png")
+        : root.line.icon == 5 ? @image-url("../assets/icons/device_mic.png")
+        : root.line.icon == 6 ? @image-url("../assets/icons/device_headset.png")
+        : root.line.icon == 7 ? @image-url("../assets/icons/device_internal.png")
+        : root.line.icon == 8 ? @image-url("../assets/icons/device_sdcard.png")
+        : root.line.icon == 9 ? @image-url("../assets/icons/device_usbdrive.png")
+        : root.line.icon == 10 ? @image-url("../assets/icons/device_wifi.png")
+        : root.line.icon == 11 ? @image-url("../assets/icons/device_ethernet.png")
+        : root.line.icon == 12 ? @image-url("../assets/icons/device_modem.png")
+        : root.line.icon == 13 ? @image-url("../assets/icons/device_usbnet.png")
+        : root.line.icon == 14 ? @image-url("../assets/icons/device_keyboard.png")
+        : root.line.icon == 15 ? @image-url("../assets/icons/device_mouse.png")
+        : root.line.icon == 16 ? @image-url("../assets/icons/device_touchpad.png")
+        : root.line.icon == 17 ? @image-url("../assets/icons/device_gamepad.png")
+        : root.line.icon == 18 ? @image-url("../assets/icons/device_bluetooth.png")
+        : root.line.icon == 19 ? @image-url("../assets/icons/device_phone.png")
+        : root.line.icon == 20 ? @image-url("../assets/icons/device_header_uart.png")
+        : @image-url("../assets/icons/device_usb_serial.png");
+
+    x: 0;
+    y: root.line.y;
+    width: 100%;
+    height: FlipperTheme.drop_row_h;
+
+    property <length> chip_x: root.width - FlipperTheme.drop_chip_pad_r - root.chip_w;
+    gt_ref := Text { visible: false; text: ">"; font-size: 16px; font-family: PanelFonts.title; }
+    property <length> gt_w: gt_ref.width - 1px;
+
+    Text {
+        x: FlipperTheme.drop_title_x;
+        y: FlipperTheme.drop_top_pad;
+        text: root.line.title;
+        font-size: 16px;
+        font-family: PanelFonts.title;
+        color: FlipperTheme.black;
+    }
+
+    SelectorFrame {
+        x: root.chip_x;
+        y: FlipperTheme.drop_top_pad;
+        frame_w: root.chip_w;
+        frame_h: FlipperTheme.drop_chip_h;
+        filled: true;
+        stroke: false;
+        shadow: false;
+        fill_color: FlipperTheme.chip_fill;
+    }
+
+    Rectangle {
+        x: root.chip_x;
+        y: FlipperTheme.drop_top_pad;
+        width: root.chip_w;
+        height: FlipperTheme.drop_chip_h;
+
+        if root.line.icon > 0: Image {
+            x: root.line.icon_x;
+            // Centred in the chip, a pixel high when the difference is odd.
+            y: Math.floor((FlipperTheme.drop_chip_h - self.source.height * 1px) / 2 / 1px) * 1px;
+            source: root.icon;
+        }
+
+        Text {
+            x: root.line.value_x;
+            y: 0;
+            text: root.line.value;
+            font-size: 16px;
+            font-family: PanelFonts.title;
+            color: FlipperTheme.black;
+        }
+
+        if root.line.selected: Text {
+            x: FlipperTheme.drop_arrow_pad;
+            y: 0;
+            text: "<";
+            font-size: 16px;
+            font-family: PanelFonts.title;
+            color: FlipperTheme.black;
+        }
+
+        if root.line.selected: Text {
+            x: root.chip_w - root.gt_w - FlipperTheme.drop_arrow_pad;
+            y: 0;
+            text: ">";
+            font-size: 16px;
+            font-family: PanelFonts.title;
+            color: FlipperTheme.black;
+        }
+    }
+}

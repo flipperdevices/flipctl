@@ -58,6 +58,7 @@ flipper-tokens = { path = "../flipper-tokens" }
 slint-build = { version = "1.17", optional = true }
 
 [dev-dependencies]
+flipper-data = { path = "../flipper-data" }
 flipper-vmodel = { path = "../flipper-vmodel" }
 flipper-sys = { path = "../flipper-sys" }
 png = "0.17"
@@ -73,6 +74,6 @@ name = "portrait_ui"
 required-features = ["screens"]
 
 [[test]]
-name = "audio"
+name = "device"
 required-features = ["screens"]
 

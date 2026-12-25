@@ -72,14 +72,14 @@ fn compile_slint(theme: &std::path::Path) {
         println!("cargo:rerun-if-changed={}", dep.display());
     }
 
-    // `tests/audio_rows.slint`, the audio device rows' fixture, for the same reason.
-    println!("cargo:rerun-if-changed=tests/audio_rows.slint");
+    // `tests/device_rows.slint`, the device rows' fixture, for the same reason.
+    println!("cargo:rerun-if-changed=tests/device_rows.slint");
     let deps = slint_build::compile_with_output_path(
-        manifest.join("tests/audio_rows.slint"),
-        out.join("audio_rows.rs"),
+        manifest.join("tests/device_rows.slint"),
+        out.join("device_rows.rs"),
         config(),
     )
-    .expect("compile tests/audio_rows.slint");
+    .expect("compile tests/device_rows.slint");
     for dep in deps {
         println!("cargo:rerun-if-changed={}", dep.display());
     }

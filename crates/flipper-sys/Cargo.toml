@@ -18,6 +18,8 @@ modem = ["dep:zbus", "dep:serde_json"]
 # logind over D-Bus, for the charging policy to hand the USB-C port back before
 # the system sleeps.
 logind = ["dep:zbus"]
+# The paired Bluetooth devices, from BlueZ on the system bus.
+bluetooth = ["dep:zbus"]
 
 [dependencies]
 flipper-log = { path = "../flipper-log" }

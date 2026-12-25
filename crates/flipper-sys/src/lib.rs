@@ -5,6 +5,8 @@
 //! apps flipper-host's, both built on this.
 
 pub mod battery;
+#[cfg(feature = "bluetooth")]
+pub mod bluetooth;
 pub mod boot;
 pub mod charging;
 pub mod cmd;
@@ -12,6 +14,8 @@ pub mod component;
 pub mod fetch;
 #[cfg(feature = "device")]
 pub mod haptic;
+pub mod iface;
+pub mod input;
 pub mod job;
 pub mod json;
 pub mod leds;
@@ -24,10 +28,12 @@ pub mod old_flipctl_loader;
 pub mod profile_update;
 pub mod route_watch;
 pub mod rundir;
+pub mod serial;
 pub mod settings;
 pub mod simsel;
 pub mod source;
 pub mod status;
+pub mod storage;
 pub mod sysinfo;
 pub mod system;
 pub mod update;
