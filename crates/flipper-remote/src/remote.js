@@ -57,7 +57,12 @@ class GreyBlitter {
   }
 }
 
-/// Keep a connection to the frame stream, calling `onFrame(grey, x, y, w, h)`.
+/// Keep a socket to the device, calling `onFrame(grey, x, y, w, h)` for each frame
+/// it sends. Key presses go up the same socket.
+///
+/// One connection per page. Streaming over fetch and posting each press took two
+/// of the browser's six per host, and with six pages open every press queued
+/// behind a stream and reached the device too late to be acted on.
 ///
 /// `onStatus(text, ok)` is handed a short description for a HUD and whether the
 /// stream is live: connecting (ok undefined, nothing known yet), connected, or no
@@ -75,6 +80,9 @@ const FLIPPER_DEADLINE_MS = 3000;
 /// them and send them when the link came back.
 let flipperLive = null;
 
+/// The open socket, null while there is none. A page without a stream posts.
+let flipperSocket = null;
+
 /// The device's millisecond clock as the last heartbeat gave it, and when that
 /// arrived here. A key event carries the device time it was made at, so one that
 /// reaches the device late is recognised and dropped there.
@@ -82,58 +90,57 @@ let flipperClock = null;
 
 function flipperStream(onFrame, onStatus) {
   const say = (text, ok) => { if (onStatus) onStatus(text, ok); };
-  let ctl = null;
+  let socket = null;
   let heard = 0;
-  setInterval(() => {
-    if (ctl && performance.now() - heard > FLIPPER_DEADLINE_MS) ctl.abort();
-  }, 250);
-  (async () => {
+  // Forgets the socket and tries again. Not left to onclose: on a link that went
+  // dead, close() waits out the closing handshake before that fires.
+  const lost = () => {
+    if (!socket) return;
+    socket.onmessage = socket.onclose = null;
+    socket.close();
+    socket = null;
+    flipperSocket = null;
     flipperLive = false;
-    say('connecting');
-    for (;;) {
-      let live = false;
-      ctl = new AbortController();
+    flipperClock = null;
+    say('no signal', false);
+    setTimeout(open, 1000);
+  };
+  setInterval(() => {
+    if (socket && performance.now() - heard > FLIPPER_DEADLINE_MS) lost();
+  }, 250);
+  const open = () => {
+    const scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    const path = location.pathname.replace(/[^/]*$/, 'ws');
+    socket = new WebSocket(scheme + location.host + path);
+    socket.binaryType = 'arraybuffer';
+    heard = performance.now();
+    let live = false;
+    socket.onmessage = ({ data }) => {
       heard = performance.now();
-      try {
-        const res = await fetch('stream', { signal: ctl.signal, cache: 'no-store' });
-        if (!res.ok || !res.body) throw new Error('stream ' + res.status);
-        const reader = res.body.getReader();
-        let buf = new Uint8Array(0);
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          heard = performance.now();
-          if (!live) {
-            live = true;
-            flipperLive = true;
-            say('connected', true);
-          }
-          const merged = new Uint8Array(buf.length + value.length);
-          merged.set(buf);
-          merged.set(value, buf.length);
-          buf = merged;
-          for (;;) {
-            if (buf.length < FLIPPER_HEADER) break;
-            const head = new DataView(buf.buffer, buf.byteOffset, FLIPPER_HEADER);
-            const x = head.getUint16(0, true), y = head.getUint16(2, true);
-            const w = head.getUint16(4, true), h = head.getUint16(6, true);
-            const need = FLIPPER_HEADER + w * h;
-            if (buf.length < need) break;
-            if (w !== 0 && h !== 0) onFrame(buf.subarray(FLIPPER_HEADER, need), x, y, w, h);
-            else flipperClock = { device: (x | (y << 16)) >>> 0, at: performance.now() };
-            buf = buf.subarray(need);
-          }
-        }
-      } catch (e) {
-        // Refused, timed out or cut off: all the same to a viewer.
+      if (!live) {
+        live = true;
+        flipperLive = true;
+        flipperSocket = socket;
+        say('connected', true);
       }
-      ctl = null;
-      flipperLive = false;
-      flipperClock = null;
-      say('no signal', false);
-      await new Promise(r => setTimeout(r, 1000));
-    }
-  })();
+      if (data.byteLength < FLIPPER_HEADER) return;
+      const head = new DataView(data, 0, FLIPPER_HEADER);
+      const x = head.getUint16(0, true), y = head.getUint16(2, true);
+      const w = head.getUint16(4, true), h = head.getUint16(6, true);
+      if (w !== 0 && h !== 0) {
+        if (data.byteLength >= FLIPPER_HEADER + w * h) {
+          onFrame(new Uint8Array(data, FLIPPER_HEADER, w * h), x, y, w, h);
+        }
+      } else {
+        flipperClock = { device: (x | (y << 16)) >>> 0, at: performance.now() };
+      }
+    };
+    // Refused, timed out or cut off: all the same to a viewer.
+    socket.onclose = lost;
+  };
+  flipperLive = false;
+  say('connecting');
+  open();
 }
 
 /// Keys whose press went out, so only those get a release.
@@ -150,6 +157,10 @@ function flipperSend(key, down) {
   const event = { key, down };
   if (flipperClock) {
     event.t = (flipperClock.device + Math.round(performance.now() - flipperClock.at)) >>> 0;
+  }
+  if (flipperSocket) {
+    flipperSocket.send(JSON.stringify(event));
+    return;
   }
   fetch('input', {
     method: 'POST',

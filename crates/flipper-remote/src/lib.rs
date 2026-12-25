@@ -26,6 +26,7 @@ use flipper_gfx::pixel::Rect;
 use flipper_gfx::platform::{Frame, FrameSink, InputSource};
 
 mod sysupdate;
+mod ws;
 
 /// Frames per second the stream is allowed to push.
 ///
@@ -325,6 +326,7 @@ fn serve(
     let target = parts.next().unwrap_or_default().to_string();
 
     let mut content_length = 0usize;
+    let (mut ws_key, mut host, mut origin) = (None, None, None);
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 {
@@ -334,10 +336,14 @@ fn serve(
         if line.is_empty() {
             break;
         }
-        if let Some(v) =
-            line.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("content-length"))
-        {
-            content_length = v.1.trim().parse().unwrap_or(0);
+        let Some((name, value)) = line.split_once(':') else { continue };
+        let value = value.trim();
+        match name.to_ascii_lowercase().as_str() {
+            "content-length" => content_length = value.parse().unwrap_or(0),
+            "sec-websocket-key" => ws_key = Some(value.to_string()),
+            "host" => host = Some(value.to_string()),
+            "origin" => origin = Some(value.to_string()),
+            _ => {}
         }
     }
 
@@ -520,7 +526,51 @@ fn serve(
                 b"device.png not installed",
             ),
         },
-        ("GET", "/stream") => stream_frames(stream, shared),
+        ("GET", "/stream") => {
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+                 Transfer-Encoding: chunked\r\nCache-Control: no-store\r\n\r\n"
+            )?;
+            stream.flush()?;
+            stream_frames(stream, shared, Wire::Chunked)
+        }
+        // What the pages use: the stream and the keys on one connection.
+        //
+        // A page on /stream and POST /input takes two of the browser's six
+        // connections to this host, and the stream holds one for good, so with six
+        // pages open a press waited for a stream to let go and arrived too late to
+        // be acted on. /stream and /input stay for curl and scripts.
+        ("GET", "/ws") => match ws_key {
+            // Refused from another site's page, which could otherwise watch the
+            // panel and press its keys. curl and scripts send no Origin.
+            _ if origin
+                .as_deref()
+                .is_some_and(|o| o.split_once("://").map(|(_, h)| h) != host.as_deref()) =>
+            {
+                write_response(&mut stream, "403 Forbidden", "text/plain", b"other origin")
+            }
+            Some(key) => {
+                write!(
+                    stream,
+                    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+                     Connection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+                    ws::accept(&key)
+                )?;
+                stream.flush()?;
+                let keys = std::thread::Builder::new().name("remote-keys".into()).spawn({
+                    let (shared, tx) = (Arc::clone(shared), tx.clone());
+                    move || socket_keys(reader, &shared, &tx)
+                })?;
+                let result = stream_frames(stream.try_clone()?, shared, Wire::Socket);
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+                let _ = keys.join();
+                result
+            }
+            None => {
+                write_response(&mut stream, "400 Bad Request", "text/plain", b"not a websocket")
+            }
+        },
         // Install and remove, each naming one app and answering when it is done.
         //
         // Synchronous, on this connection's thread: an install is a download the
@@ -546,15 +596,33 @@ fn serve(
         ("POST", "/input") => {
             let mut body = vec![0; content_length.min(MAX_INPUT_BODY)];
             reader.read_exact(&mut body)?;
-            if let Some(event) = parse_input(&body) {
-                if fresh(shared, event, input_stamp(&body)) {
-                    let _ = tx.send(event);
-                }
-            }
+            take_input(shared, tx, &body);
             write_response(&mut stream, "200 OK", "text/plain", b"ok")
         }
         _ => write_response(&mut stream, "404 Not Found", "text/plain", b"not found"),
     }
+}
+
+/// A key event's body, from a POST or a socket message, onto the loop's queue.
+fn take_input(shared: &Shared, tx: &Sender<KeyEvent>, body: &[u8]) {
+    if let Some(event) = parse_input(body) {
+        if fresh(shared, event, input_stamp(body)) {
+            let _ = tx.send(event);
+        }
+    }
+}
+
+/// Key events from a page's socket, until it closes. The socket is shut down on
+/// the way out, so the frames going the other way stop at their next write.
+fn socket_keys(mut reader: BufReader<TcpStream>, shared: &Shared, tx: &Sender<KeyEvent>) {
+    while let Ok(Some((opcode, body))) = ws::read(&mut reader) {
+        match opcode {
+            ws::TEXT => take_input(shared, tx, &body),
+            ws::CLOSE => break,
+            _ => {}
+        }
+    }
+    let _ = reader.get_ref().shutdown(std::net::Shutdown::Both);
 }
 
 /// Both app lists as JSON: what is installed, and what the catalogue offers.
@@ -891,14 +959,7 @@ fn write_response(
 /// Chunk boundaries are not visible to `fetch`, so the frame header is in-band
 /// and the browser reassembles. Registering as a viewer here is what un-gates
 /// `commit`.
-fn stream_frames(mut stream: TcpStream, shared: &Arc<Shared>) -> std::io::Result<()> {
-    write!(
-        stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
-         Transfer-Encoding: chunked\r\nCache-Control: no-store\r\n\r\n"
-    )?;
-    stream.flush()?;
-
+fn stream_frames(mut stream: TcpStream, shared: &Arc<Shared>, wire: Wire) -> std::io::Result<()> {
     let queue = Arc::new(ViewerQueue {
         frames: Mutex::new(std::collections::VecDeque::new()),
         ready: Condvar::new(),
@@ -916,7 +977,7 @@ fn stream_frames(mut stream: TcpStream, shared: &Arc<Shared>) -> std::io::Result
         queue.ready.notify_all();
     }
 
-    let result = pump(&mut stream, &queue, shared);
+    let result = pump(&mut stream, &queue, shared, wire);
 
     shared
         .viewer_queues
@@ -925,27 +986,53 @@ fn stream_frames(mut stream: TcpStream, shared: &Arc<Shared>) -> std::io::Result
         .retain(|v| !Arc::ptr_eq(v, &queue));
     shared.viewers.fetch_sub(1, Ordering::Relaxed);
 
-    // Terminating chunk, best effort: the viewer has usually gone already.
-    let _ = stream.write_all(b"0\r\n\r\n");
+    // The last chunk or a close, best effort: the viewer has usually gone already.
+    let _ = match wire {
+        Wire::Chunked => stream.write_all(b"0\r\n\r\n"),
+        Wire::Socket => ws::write(&mut stream, ws::CLOSE, &[]),
+    };
     result
 }
 
 /// An 8-byte header describing a zero-area region, which makes a vanished viewer
 /// show up as a write error. Its x and y carry the device clock, low half and high
 /// half, which the page stamps key events with.
-fn write_heartbeat(stream: &mut TcpStream, shared: &Shared) -> std::io::Result<()> {
-    let now = clock_ms(shared);
+fn write_heartbeat(stream: &mut TcpStream, shared: &Shared, wire: Wire) -> std::io::Result<()> {
     let mut head = [0u8; HEADER];
-    head[..4].copy_from_slice(&now.to_le_bytes());
-    write!(stream, "{:x}\r\n", HEADER)?;
-    stream.write_all(&head)?;
-    stream.write_all(b"\r\n")?;
-    stream.flush()
+    head[..4].copy_from_slice(&clock_ms(shared).to_le_bytes());
+    wire.send(stream, &head)
 }
 
-fn pump(stream: &mut TcpStream, viewer: &Arc<ViewerQueue>, shared: &Shared) -> std::io::Result<()> {
+/// How a viewer's frames are carried: one HTTP chunk each on /stream, one binary
+/// message each on /ws. The bytes inside are the same.
+#[derive(Clone, Copy)]
+enum Wire {
+    Chunked,
+    Socket,
+}
+
+impl Wire {
+    fn send(self, stream: &mut TcpStream, body: &[u8]) -> std::io::Result<()> {
+        match self {
+            Wire::Chunked => {
+                write!(stream, "{:x}\r\n", body.len())?;
+                stream.write_all(body)?;
+                stream.write_all(b"\r\n")?;
+                stream.flush()
+            }
+            Wire::Socket => ws::write(stream, ws::BINARY, body),
+        }
+    }
+}
+
+fn pump(
+    stream: &mut TcpStream,
+    viewer: &Arc<ViewerQueue>,
+    shared: &Shared,
+    wire: Wire,
+) -> std::io::Result<()> {
     // The clock first, so the page can stamp a key press before anything moves.
-    write_heartbeat(stream, shared)?;
+    write_heartbeat(stream, shared, wire)?;
     let frame_time = Duration::from_millis(1000 / MAX_FPS);
     let mut body = Vec::new();
     // When the last frame went out, so the rate limit can be a minimum interval
@@ -971,7 +1058,7 @@ fn pump(stream: &mut TcpStream, viewer: &Arc<ViewerQueue>, shared: &Shared) -> s
                 // must be noticed. An empty region does both: the page skips it,
                 // and a dead socket surfaces here as a write error.
                 drop(queue);
-                write_heartbeat(stream, shared)?;
+                write_heartbeat(stream, shared, wire)?;
                 queue = viewer.frames.lock().unwrap_or_else(|e| e.into_inner());
             }
         }
@@ -1006,10 +1093,7 @@ fn pump(stream: &mut TcpStream, viewer: &Arc<ViewerQueue>, shared: &Shared) -> s
         body.extend(stored.pixels.iter().map(|p| p.0));
 
         debug_assert_eq!(body.len(), HEADER + usize::from(stored.w) * usize::from(stored.h));
-        write!(stream, "{:x}\r\n", body.len())?;
-        stream.write_all(&body)?;
-        stream.write_all(b"\r\n")?;
-        stream.flush()?;
+        wire.send(stream, &body)?;
         last_sent = std::time::Instant::now();
     }
 }

@@ -340,3 +340,118 @@ fn the_update_page_hands_debug_mode_to_the_loop() {
     assert_eq!(view.take_debug(), Some(true));
     assert_eq!(view.take_debug(), None, "taking it clears it");
 }
+
+/// A page's socket, handshake done.
+fn socket(addr: std::net::SocketAddr) -> BufReader<TcpStream> {
+    let mut stream = TcpStream::connect(addr).expect("connect");
+    stream
+        .write_all(
+            b"GET /ws HTTP/1.1\r\nHost: x\r\nOrigin: http://x\r\nUpgrade: websocket\r\n\
+              Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+              Sec-WebSocket-Version: 13\r\n\r\n",
+        )
+        .expect("write");
+    stream.set_read_timeout(Some(Duration::from_secs(10))).expect("timeout");
+    let mut reader = BufReader::new(stream);
+    let mut status = String::new();
+    reader.read_line(&mut status).expect("status");
+    assert!(status.contains("101"), "upgrade status: {status}");
+    let mut accept = String::new();
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("header");
+        if line.trim_end().is_empty() {
+            break;
+        }
+        accept.push_str(&line);
+    }
+    assert!(accept.contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), "accept key: {accept}");
+    reader
+}
+
+/// The next server message: its opcode and payload.
+fn message(reader: &mut BufReader<TcpStream>) -> (u8, Vec<u8>) {
+    let mut head = [0; 2];
+    reader.read_exact(&mut head).expect("frame head");
+    let len = match head[1] {
+        126 => {
+            let mut n = [0; 2];
+            reader.read_exact(&mut n).expect("length");
+            usize::from(u16::from_be_bytes(n))
+        }
+        n => usize::from(n),
+    };
+    let mut body = vec![0; len];
+    reader.read_exact(&mut body).expect("frame body");
+    (head[0] & 0x0f, body)
+}
+
+fn send_text(reader: &mut BufReader<TcpStream>, text: &str) {
+    let mask = [9, 8, 7, 6];
+    let mut frame = vec![0x81, 0x80 | text.len() as u8];
+    frame.extend_from_slice(&mask);
+    frame.extend(text.bytes().enumerate().map(|(i, b)| b ^ mask[i % 4]));
+    reader.get_mut().write_all(&frame).expect("send");
+}
+
+/// The #38 case: more pages open than a browser has connections per host, and a
+/// press on any of them still arrives at once, on the socket the frames use.
+#[test]
+fn a_socket_carries_frames_and_keys_with_many_pages_open() {
+    let mut view = view();
+    let addr = view.addr();
+    let mut pages: Vec<_> = (0..8).map(|_| socket(addr)).collect();
+    for _ in 0..100 {
+        if view.viewers() == 8 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(view.viewers(), 8, "every socket is a viewer");
+
+    let pixels = vec![Gray8::BLACK; usize::from(PANEL_W) * usize::from(PANEL_H)];
+    view.commit(Frame::new(&pixels, PANEL_W, PANEL_H), Rect::new(0, 0, PANEL_W, PANEL_H))
+        .expect("commit");
+    let last = pages.last_mut().expect("a page");
+    let (opcode, heartbeat) = message(last);
+    assert_eq!((opcode, heartbeat.len()), (2, 8), "the clock comes first, as a binary message");
+    let (opcode, frame) = message(last);
+    assert_eq!(opcode, 2, "frames are binary messages");
+    assert_eq!(frame.len(), 8 + pixels.len(), "header plus w*h bytes");
+
+    send_text(last, r#"{"key":"down","down":true}"#);
+    send_text(last, r#"{"key":"down","down":false}"#);
+    let mut got = Vec::new();
+    for _ in 0..100 {
+        while let Some(event) = view.poll() {
+            got.push((event.key, event.down));
+        }
+        if got.len() == 2 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(got, vec![(FlipperKey::Down, true), (FlipperKey::Down, false)]);
+
+    drop(pages);
+    for _ in 0..200 {
+        if view.viewers() == 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(view.viewers(), 0, "a closed socket stops being a viewer");
+}
+
+/// Another site's page may not open the socket: it would see the panel and press
+/// its keys.
+#[test]
+fn a_socket_from_another_origin_is_refused() {
+    let view = view();
+    let (status, _) = request(
+        view.addr(),
+        "GET /ws HTTP/1.1\r\nHost: x\r\nOrigin: http://evil\r\nUpgrade: websocket\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+    );
+    assert!(status.contains("403"), "status: {status}");
+}
