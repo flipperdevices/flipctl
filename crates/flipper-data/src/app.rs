@@ -103,6 +103,21 @@ pub struct AppEntry {
     /// scripts flipctl could not otherwise find the manifest in. Only needed for a
     /// marker outside the handful tried by default.
     pub comment: String,
+    /// The release, `version = "1.2.0"`. Empty when the manifest gives none.
+    pub version: String,
+}
+
+/// Whether `offered` is a later release than `installed`, compared number by
+/// number so 1.10.0 is after 1.9.0. An installed copy with no version is older
+/// than any version on offer, and a version that is not dotted numbers is never
+/// newer.
+pub fn newer(offered: &str, installed: &str) -> bool {
+    let numbers = |v: &str| -> Option<Vec<u64>> { v.split('.').map(|n| n.parse().ok()).collect() };
+    let Some(offered) = numbers(offered) else { return false };
+    if installed.is_empty() {
+        return true;
+    }
+    numbers(installed).is_some_and(|installed| offered > installed)
 }
 
 impl AppEntry {
@@ -179,4 +194,27 @@ impl Footprint {
 /// A path as one shell word.
 pub fn quoted(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::newer;
+
+    #[test]
+    fn versions_compare_number_by_number() {
+        assert!(newer("1.10.0", "1.9.0"));
+        assert!(newer("1.0.1", "1.0.0"));
+        assert!(newer("2.0", "1.9.9"));
+        assert!(!newer("1.0.0", "1.0.0"));
+        assert!(!newer("1.9.0", "1.10.0"));
+    }
+
+    #[test]
+    fn an_unversioned_copy_is_older_and_a_word_is_never_newer() {
+        assert!(newer("1.0.0", ""));
+        assert!(!newer("", ""));
+        assert!(!newer("", "1.0.0"));
+        assert!(!newer("beta", "1.0.0"));
+        assert!(!newer("1.0.0", "beta"));
+    }
 }

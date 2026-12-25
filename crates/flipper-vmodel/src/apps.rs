@@ -3,7 +3,7 @@
 //! shell's.
 
 use crate::screen::{Fetch, Outcome};
-use flipper_data::catalogue::{Listing, Unavailable};
+use flipper_data::catalogue::{Have, Listing, Unavailable};
 use flipper_gfx::key::{FlipperKey, KeyEvent};
 use flipper_gfx::theme::count::LIST_VISIBLE_ROWS;
 
@@ -121,16 +121,16 @@ pub fn manager_labels(apps: &[flipper_data::app::AppEntry]) -> Vec<AppLabel> {
 ///
 /// The size is what the entry published rather than anything measured, since nothing
 /// has been downloaded yet, and it is the number the confirmation will repeat.
-/// `installed` says, offer by offer, whether the shell found it on disk.
-pub fn offer_labels(offers: &[Listing], installed: &[bool]) -> Vec<AppLabel> {
+/// `have` says, offer by offer, what the shell found on disk.
+pub fn offer_labels(offers: &[Listing], have: &[Have]) -> Vec<AppLabel> {
     offers
         .iter()
         .enumerate()
         .map(|(at, offer)| {
-            let what = if installed.get(at).copied().unwrap_or(false) {
-                "installed".to_string()
-            } else {
-                human_size(offer.size)
+            let what = match have.get(at) {
+                Some(Have::Installed) => "installed".to_string(),
+                Some(Have::Update(_)) => "update".to_string(),
+                _ => human_size(offer.size),
             };
             AppLabel {
                 label: offer.name.clone(),
@@ -193,8 +193,11 @@ pub fn manager_info_rows(
     } else {
         format!("{} script", app.runtime)
     };
-    let mut rows = vec![
-        pair("Type", kind, false),
+    let mut rows = vec![pair("Type", kind, false)];
+    if !app.version.is_empty() {
+        rows.push(pair("Version", app.version.clone(), false));
+    }
+    rows.extend([
         pair("Location", manager_location(app), false),
         crate::detail::DetailRow {
             kind: 1,
@@ -205,7 +208,7 @@ pub fn manager_info_rows(
         },
         pair("Size", human_size(fp.total()), false),
         pair("App", human_size(fp.file), true),
-    ];
+    ]);
     if fp.data > 0 {
         rows.push(pair("Data", human_size(fp.data), true));
     }
@@ -331,11 +334,11 @@ impl Manager {
         self.dirty = true;
     }
 
-    /// The Install tab's rows again, `installed` being the shell's answer for each
+    /// The Install tab's rows again, `have` being the shell's answer for each
     /// offer. Nothing to do while there is no catalogue.
-    pub fn relabel(&mut self, installed: &[bool]) {
+    pub fn relabel(&mut self, have: &[Have]) {
         if let Shop::Open(offers) = &self.shop {
-            self.offers = offer_labels(offers, installed);
+            self.offers = offer_labels(offers, have);
         }
     }
 }
@@ -659,6 +662,9 @@ mod tests {
         assert_eq!(rows[0].value, "AppImage");
         doom.runtime = "py".into();
         assert_eq!(manager_info_rows(&doom, fp)[0].value, "py script");
+        doom.version = "1.0.0".into();
+        let rows = manager_info_rows(&doom, fp);
+        assert_eq!((rows[1].label.as_str(), rows[1].value.as_str()), ("Version", "1.0.0"));
         doom.bundle = PathBuf::from(flipper_data::app::SYSTEM).join("Doom.AppImage");
         assert_eq!(manager_location(&doom), "Part of the image");
     }
@@ -718,8 +724,10 @@ mod tests {
         assert!(matches!(&mgr.shop, Shop::Open(o) if o.len() == 1) && mgr.pickable);
         assert_eq!(mgr.offers[0].label, "Doom");
         assert_ne!(mgr.offers[0].status, "installed");
-        mgr.relabel(&[true]);
+        mgr.relabel(&[Have::Installed]);
         assert_eq!(mgr.offers[0].status, "installed");
+        mgr.relabel(&[Have::Update("1.0.0".into())]);
+        assert_eq!(mgr.offers[0].status, "update");
         mgr.catalogue(None);
         assert!(matches!(mgr.shop, Shop::Shut) && !mgr.pickable);
     }

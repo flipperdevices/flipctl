@@ -100,8 +100,11 @@ pub fn png(
         if name == "manager-install" {
             let (offers, pickable) = match flipper_host::catalogue::fetch_index() {
                 Ok(offers) => {
-                    let here =
-                        flipper_host::catalogue::installed(&offers, &flipper_host::app::roots());
+                    let here = flipper_host::catalogue::have_all(
+                        &offers,
+                        &flipper_host::app::roots(),
+                        &apps,
+                    );
                     (offer_labels(&offers, &here), true)
                 }
                 Err(e) => (offer_notice(&e.short()), false),

@@ -611,14 +611,27 @@ impl crate::panel::Shell {
     pub(crate) fn shop_act(&mut self) {
         // The Install tab: what it costs and what it drags along, asked
         // before a byte is fetched rather than reported afterwards.
-        use flipper_host::catalogue::{needs, present, Needs};
+        use flipper_host::catalogue::{have, needs, Have, Needs};
         use flipper_vmodel::apps::human_size;
         let offers = match &self.mgr.shop {
             Shop::Open(offers) => offers.as_slice(),
             _ => &[],
         };
         if let Some(offer) = offers.get(self.mgr.selected as usize) {
-            self.modal.dialog = Some(if present(offer, &self.app_roots) {
+            let here = have(offer, &self.app_roots, &self.app_list.apps);
+            self.modal.dialog = Some(if let Have::Update(old) = here {
+                let to = if old.is_empty() {
+                    offer.version.clone()
+                } else {
+                    format!("{old} to {}", offer.version)
+                };
+                Dialog {
+                    lines: vec![offer.name.clone(), to, human_size(offer.size)],
+                    left: "Back",
+                    right: "Update",
+                    act: DialogAct::Install(self.mgr.selected as usize),
+                }
+            } else if here == Have::Installed {
                 // Nothing to ask, so it goes by itself like the others.
                 let lines = vec![offer.name.clone(), "is already installed".into()];
                 self.modal.notice = Some((
@@ -855,7 +868,9 @@ impl crate::panel::Shell {
     /// anything is installed or removed.
     pub(crate) fn relabel_offers(&mut self) {
         if let Shop::Open(offers) = &self.mgr.shop {
-            self.mgr.relabel(&flipper_host::catalogue::installed(offers, &self.app_roots));
+            let have =
+                flipper_host::catalogue::have_all(offers, &self.app_roots, &self.app_list.apps);
+            self.mgr.relabel(&have);
         }
     }
 

@@ -85,6 +85,7 @@ status = true
 rotate = "left"
 env = ["FOO=bar", "X=1"]
 runtime = "python"
+version = "1.2.0"
 "#;
 
 /// A bundle is listed from its manifest, with the manifest and the icon kept where
@@ -108,6 +109,7 @@ fn a_bundle_is_read_without_being_run() {
     assert_eq!(a.rotate, app::Rotate::Left);
     assert_eq!(a.env, ["FOO=bar", "X=1"]);
     assert_eq!(a.runtime, "python");
+    assert_eq!(a.version, "1.2.0");
     assert!(a.group.is_empty());
     assert!(a.dir.is_absolute());
     assert!(a.dir.join(app::MANIFEST).is_file(), "the manifest is kept at {}", a.dir.display());
@@ -190,6 +192,7 @@ const STATIONS: &str = r#"#!/usr/bin/env python3
 # name = "Stations"
 # icon = "stations.png"
 # audio = true
+# version = "0.3.1"
 # ///
 import flipctl
 "#;
@@ -218,6 +221,7 @@ fn a_script_is_listed_beside_a_bundle() {
     assert_eq!(script.bundle, root.join("stations.py"));
     assert_eq!(script.key, "stations");
     assert_eq!(script.runtime, "py", "defaulted from the extension");
+    assert_eq!(script.version, "0.3.1");
     assert!(script.audio);
     assert_eq!(script.wayland, "stations.py", "non-empty, so it is an app");
     assert_eq!(script.icon_path(), Some(root.join("stations.png")));

@@ -322,6 +322,7 @@ pub fn parse_manifest(
         runtime: py_string(src, "runtime").unwrap_or_default(),
         provides: py_string(src, "provides").unwrap_or_default(),
         comment: py_string(src, "comment").unwrap_or_default(),
+        version: py_string(src, "version").unwrap_or_default(),
         group: group.to_vec(),
         dir,
         bundle,

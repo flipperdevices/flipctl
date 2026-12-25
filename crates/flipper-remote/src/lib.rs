@@ -660,11 +660,12 @@ fn apps_json() -> String {
             at
         };
         out.push_str(&format!(
-            "{{\"name\":\"{}\",\"key\":\"{}\",\"location\":\"{}\",\"size\":\"{}\",\"runtime\":\"{}\",\"shipped\":{},\"icon\":{}}}",
+            "{{\"name\":\"{}\",\"key\":\"{}\",\"location\":\"{}\",\"size\":\"{}\",\"version\":\"{}\",\"runtime\":\"{}\",\"shipped\":{},\"icon\":{}}}",
             escape(&app.name),
             escape(&app.key),
             escape(&at),
             escape(&human_size(flipper_host::app::footprint(app).total())),
+            escape(&app.version),
             escape(app.tag()),
             app.shipped(),
             app.icon_path().is_some_and(|p| p.is_file())
@@ -677,14 +678,17 @@ fn apps_json() -> String {
             if i > 0 {
                 out.push(',');
             }
+            let have = flipper_host::catalogue::have(offer, &roots, &installed);
             out.push_str(&format!(
-                "{{\"name\":\"{}\",\"path\":\"{}\",\"folder\":\"{}\",\"size\":\"{}\",\"runtime\":\"{}\",\"installed\":{},\"icon\":\"{}\"}}",
+                "{{\"name\":\"{}\",\"path\":\"{}\",\"folder\":\"{}\",\"size\":\"{}\",\"version\":\"{}\",\"runtime\":\"{}\",\"installed\":{},\"update\":{},\"icon\":\"{}\"}}",
                 escape(&offer.name),
                 escape(&offer.path),
                 escape(offer.folder()),
                 escape(&human_size(offer.size)),
+                escape(&offer.version),
                 escape(&offer.runtime),
-                flipper_host::catalogue::present(offer, &roots),
+                have == flipper_host::catalogue::Have::Installed,
+                matches!(have, flipper_host::catalogue::Have::Update(_)),
                 escape(&offer.icon)
             ));
         }

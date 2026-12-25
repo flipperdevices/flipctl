@@ -324,7 +324,7 @@ function render() {
   fill(
     el('installed'),
     grouped('installed', installed, Boolean(wantL), (a) =>
-      row(a, a.size, '', [
+      row(a, a.version ? a.version + ' \u00b7 ' + a.size : a.size, '', [
         { label: 'Run', doing: 'Starting', url: 'apps/run', body: { key: a.key }, watch: true },
       ].concat(a.shipped ? [] : [
         { label: 'Remove', doing: 'Removing', url: 'apps/remove', body: { key: a.key } },
@@ -339,9 +339,11 @@ function render() {
   fill(
     el('offered'),
     grouped('offered', offered, Boolean(wantR), (a) =>
-      row(a, a.installed ? 'installed' : a.size, a.installed ? 'have' : '',
+      row(a, a.installed ? 'installed' : a.update ? 'update' : a.size, a.installed ? 'have' : '',
         a.installed ? [] : [
-          { label: 'Install', doing: 'Installing', url: 'apps/install', body: { path: a.path } },
+          a.update
+            ? { label: 'Update', doing: 'Updating', url: 'apps/install', body: { path: a.path } }
+            : { label: 'Install', doing: 'Installing', url: 'apps/install', body: { path: a.path } },
         ])
     ),
     // The reason lives in the column it emptied, rather than in the header too.

@@ -26,6 +26,18 @@ pub struct Listing {
     pub icon: String,
     /// The icon decoded into the cache, for the panel's list, which draws files.
     pub icon_file: Option<PathBuf>,
+    /// The release on offer, as the app's manifest gives it. Empty when it gives none.
+    pub version: String,
+}
+
+/// Whether an entry is on the device already.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Have {
+    #[default]
+    Missing,
+    Installed,
+    /// Installed at an older release, the one named, empty when it had none.
+    Update(String),
 }
 
 impl Listing {

@@ -61,9 +61,28 @@ fn is_bundle(listing: &Listing) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case(crate::bundle::EXT))
 }
 
-/// For each of `offers`, whether it is on the device already: one stat each.
-pub fn installed(offers: &[Listing], roots: &[PathBuf]) -> Vec<bool> {
-    offers.iter().map(|o| present(o, roots)).collect()
+/// Whether it is on the device, and at which release. `apps` are the installed apps
+/// as discovered, whose manifests say what release each is: an app on offer at a
+/// later one is an update, whatever its size. Without a version to go by, it is
+/// [`present`] that decides.
+pub fn have(listing: &Listing, roots: &[PathBuf], apps: &[AppEntry]) -> Have {
+    let file = roots.iter().filter_map(|r| listing.dest(r)).find(|p| p.is_file());
+    let Some(file) = file else { return Have::Missing };
+    if let Some(app) = apps.iter().find(|a| a.bundle == file) {
+        if crate::app::newer(&listing.version, &app.version) {
+            return Have::Update(app.version.clone());
+        }
+    }
+    if present(listing, roots) {
+        Have::Installed
+    } else {
+        Have::Missing
+    }
+}
+
+/// [`have`] for each of `offers`.
+pub fn have_all(offers: &[Listing], roots: &[PathBuf], apps: &[AppEntry]) -> Vec<Have> {
+    offers.iter().map(|o| have(o, roots, apps)).collect()
 }
 
 /// The catalogue, as the server has it.
@@ -125,6 +144,7 @@ pub fn parse(src: &str) -> Vec<Listing> {
                 .filter(|icon| crate::app::embedded_png(icon).is_some())
                 .unwrap_or_default(),
             icon_file: None,
+            version: py_string(record, "version").unwrap_or_default(),
         })
         .filter(|a| !a.name.is_empty() && !a.url.is_empty() && safe(&a.path))
         .collect()
@@ -239,6 +259,7 @@ mod tests {
 name = "Internet radio"
 path = "Media/radio-aarch64.fap.AppImage"
 url = "https://example/radio-aarch64.fap.AppImage"
+version = "1.2.0"
 size = 13068752
 sha256 = "aaaa"
 
@@ -271,6 +292,8 @@ sha256 = "cccc"
         assert_eq!(apps[0].url, "https://example/radio-aarch64.fap.AppImage");
         assert_eq!(apps[0].size, 13068752);
         assert_eq!(apps[0].sha256, "aaaa");
+        assert_eq!(apps[0].version, "1.2.0");
+        assert_eq!(apps[1].version, "");
         assert_eq!(apps[1].runtime, "python");
         assert_eq!(apps[2].provides, "python");
     }
@@ -479,6 +502,29 @@ sha256 = "cccc"
         assert!(!present(&app, std::slice::from_ref(&root)), "cut off");
         assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Ready(_)));
         assert!(present(&app, &[root]), "replaced by the real one");
+    }
+
+    /// A later release on offer is an update even when the file is the same size, and
+    /// an installed copy from before versions is older than any.
+    #[test]
+    fn a_later_version_on_offer_is_an_update() {
+        let at = scratch("update");
+        let root = at.join("Apps");
+        let roots = std::slice::from_ref(&root);
+        let mut app = served(&at, "thing.py", b"print('hi')\n");
+        app.version = "1.1.0".into();
+        assert_eq!(have(&app, roots, &[]), Have::Missing);
+        assert!(matches!(outcome(&app, &root), flipper_sys::fetch::Progress::Ready(_)));
+        let mut on_disk = AppEntry {
+            bundle: root.join("Test Tools/thing.py"),
+            version: "1.0.0".into(),
+            ..Default::default()
+        };
+        assert_eq!(have(&app, roots, std::slice::from_ref(&on_disk)), Have::Update("1.0.0".into()));
+        on_disk.version.clear();
+        assert_eq!(have(&app, roots, std::slice::from_ref(&on_disk)), Have::Update(String::new()));
+        on_disk.version = "1.1.0".into();
+        assert_eq!(have(&app, roots, std::slice::from_ref(&on_disk)), Have::Installed);
     }
 
     /// A path the catalogue may not name is refused before curl is ever started.
