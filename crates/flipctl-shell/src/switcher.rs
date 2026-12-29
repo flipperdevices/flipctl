@@ -25,9 +25,8 @@ pub(crate) fn launch_card(
     use flipper_ui::ui::Screen;
     if kind == flipper_vmodel::switcher::Kind::App {
         // An app's card is answered where its session is, by the compositor host or
-        // by the console. Reaching here means the process is gone: the app was
-        // started and is still waiting on a question, so going back to it means
-        // going back to where the question is, which is the list.
+        // by the console. Reaching here means the process is gone, so going back to
+        // it means going back to the list it was started from.
         recents.open(name, flipper_vmodel::switcher::Kind::App);
         return Some(Screen::Apps);
     }
@@ -72,21 +71,6 @@ pub(crate) fn open_screen(
         .map(|(menu, _, _)| *menu)
         .filter(|menu| menu::is_card_menu(menu))
         .map(|menu| menu.title)
-}
-
-/// Which card the panel is showing, if any.
-///
-/// An app whose question is on screen first, then one of our tracked screens. The
-/// apps themselves are hosted, and the one in front is known where the sessions
-/// are.
-pub(crate) fn front_card(
-    pending: Option<&str>,
-    screen_card: Option<&'static str>,
-) -> Option<String> {
-    if let Some(name) = pending {
-        return Some(name.to_string());
-    }
-    screen_card.map(str::to_string)
 }
 
 /// Keep the panel as the thumbnail of whatever card is in front.
@@ -223,19 +207,10 @@ impl crate::panel::Shell {
                     // Back to the screen the deck was opened over. Nothing is
                     // focused and the recents order is untouched, so every app
                     // that was running still is, one Tab away.
-                    let waiting = (self.deps_view.stage.is_some() && !self.deps_view.detached)
-                        || self.modal.dialog.is_some();
-                    self.router.close_deck(&self.screen, waiting);
+                    self.router.close_deck(&self.screen, self.modal.dialog.is_some());
                 }
                 Some(flipper_vmodel::switcher::Action::Launch(name, kind)) => {
                     self.deck.switcher = None;
-                    // A card for an app that is still being installed has nothing to
-                    // launch: what it leads back to is the log.
-                    if self.deps_view.stage.is_some() && self.pending_app() == Some(name.as_str()) {
-                        self.deps_view.detached = false;
-                        eprintln!("app            back to the install log (card)");
-                        return Key::Taken;
-                    }
                     match launch_card(&mut self.deck.recents, &mut self.menu, &name, kind) {
                         Some(Screen::Menu) => self.menu_again(),
                         Some(to) => self.router.show(&self.screen, to),
@@ -304,21 +279,13 @@ impl crate::panel::Shell {
             eprintln!("switcher       nothing running to switch to");
             return Key::Passed;
         }
-        // A question stays asked. Switching away hides it, dismissing the
-        // switcher brings it back, and it is still waiting for the same
-        // answer: an install that needed approving is not something to lose
-        // because the user looked at something else first.
-        let inside_app = matches!(self.router.at(), Screen::AppLog);
         // What the user is looking at is the top card when it is a focused
         // app or one of our tracked screens, and either way that is what
         // the panel is showing right now.
-        let front =
-            front_card(self.pending_front(), open_screen(self.router.at(), &self.menu.stack));
+        let front = open_screen(self.router.at(), &self.menu.stack).map(str::to_string);
         // Something of ours in front means the focus starts one below it,
-        // which is what makes Tab twice a switch to the previous app. An
-        // app waiting on a question counts: it is what the user is looking
-        // at.
-        let on_top = front.is_some() || inside_app;
+        // which is what makes Tab twice a switch to the previous app.
+        let on_top = front.is_some();
         // And it is the most recent thing by definition. Without this the
         // stack keeps whatever order it had, so a card that was in front
         // without being launched sat in the second slot: the very slot the
@@ -406,8 +373,7 @@ impl crate::panel::Shell {
         if self.deck.switcher.is_none() && self.deck.card_stash.elapsed() >= Duration::from_secs(1)
         {
             self.deck.card_stash = Instant::now();
-            let front =
-                front_card(self.pending_front(), open_screen(self.router.at(), &self.menu.stack));
+            let front = open_screen(self.router.at(), &self.menu.stack).map(str::to_string);
             stash_front(&mut self.deck.recents, front, &self.frame);
         }
     }
@@ -437,11 +403,6 @@ impl crate::panel::Shell {
                         );
                         return Turn::Next;
                     }
-                    if self.deps_view.stage.is_some() && self.pending_app() == Some(name.as_str()) {
-                        self.deps_view.detached = false;
-                        eprintln!("app            back to the install log (card, tick)");
-                        return Turn::Next;
-                    }
                     match launch_card(&mut self.deck.recents, &mut self.menu, &name, kind) {
                         Some(Screen::Menu) => self.menu_again(),
                         Some(to) => self.router.show(&self.screen, to),
@@ -455,9 +416,7 @@ impl crate::panel::Shell {
                         self.router.deck_over()
                     );
                     self.deck.switcher = None;
-                    let waiting = (self.deps_view.stage.is_some() && !self.deps_view.detached)
-                        || self.modal.dialog.is_some();
-                    self.router.close_deck(&self.screen, waiting);
+                    self.router.close_deck(&self.screen, self.modal.dialog.is_some());
                 }
                 Some(flipper_vmodel::switcher::Action::Kill(name, _)) => {
                     // Dropping the session signals the app's process group, so a game

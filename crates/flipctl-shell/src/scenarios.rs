@@ -299,7 +299,7 @@ fn an_app_whose_runtime_is_missing_says_so_and_starts_nothing() {
 
 #[cfg(feature = "wayland")]
 #[test]
-fn an_app_is_started_once_its_check_is_done() {
+fn an_app_is_started_from_its_row() {
     let shell = (
         "shell.fap.sh",
         "#!/bin/sh\n# /// flipctl\n# name = \"Shell\"\n# provides = \"sh\"\n# ///\n",
@@ -315,9 +315,9 @@ fn an_app_is_started_once_its_check_is_done() {
     assert_eq!(run.done(), ["start Clock"]);
 }
 
-/// Each overlay goes back to what it covered: the deck to the screen under it, but
-/// never into the install log; a card chosen there makes that screen where the app's
-/// Back goes; and an app's keyboard to the screen it went up over.
+/// Each overlay goes back to what it covered: the deck to the screen under it, or to
+/// the list while a question waits; a card chosen there makes that screen where the
+/// app's Back goes; and an app's keyboard to the screen it went up over.
 #[cfg(feature = "wayland")]
 #[test]
 fn every_overlay_goes_back_to_what_it_covered() {
@@ -331,9 +331,7 @@ fn every_overlay_goes_back_to_what_it_covered() {
     s.router.close_deck(&s.screen, false);
     assert_eq!(s.router.at(), Screen::Manager);
 
-    s.router.show(&s.screen, Screen::AppLog);
     s.router.open_deck(&s.screen);
-    assert_eq!(s.router.deck_over(), Screen::Manager, "the deck would close into the log");
     s.router.close_deck(&s.screen, true);
     assert_eq!(s.router.at(), Screen::Apps, "a waiting question did not come back");
 

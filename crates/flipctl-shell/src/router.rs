@@ -57,8 +57,8 @@ impl Router {
         self.app_from = screen;
     }
 
-    /// Back out of an app, or out of anything that stood in for it: its install log,
-    /// or a deck left with no cards.
+    /// Back out of an app, or out of a deck left with no cards.
+    #[cfg(feature = "wayland")]
     pub(crate) fn back_from_app(&mut self, root: &Root) {
         self.show(root, self.app_from);
     }
@@ -68,12 +68,12 @@ impl Router {
         self.deck_over
     }
 
-    /// Open the deck over what is showing. Over the install log or the deck itself
-    /// it remembers where the app was started from instead: Back from the deck is
-    /// the way out, and must not land back inside what it was opened over.
+    /// Open the deck over what is showing. Over the deck itself it remembers where
+    /// the app was started from instead: Back from the deck is the way out, and must
+    /// not land back inside what it was opened over.
     pub(crate) fn open_deck(&mut self, root: &Root) {
         self.deck_over = match self.at {
-            Screen::AppLog | Screen::Switcher => self.app_from,
+            Screen::Switcher => self.app_from,
             other => other,
         };
         self.show(root, Screen::Switcher);

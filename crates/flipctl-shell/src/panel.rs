@@ -89,8 +89,6 @@ pub(crate) enum Opened {
     /// It was running, and is in front now.
     #[cfg(feature = "wayland")]
     Front,
-    /// Its install is under way, and the question is already on the panel.
-    Queued,
     /// It is being started.
     Starting,
     /// It cannot start, and the panel says why.
@@ -172,7 +170,6 @@ pub(crate) struct Shell {
     pub(crate) detail_page: crate::detail::Page,
     /// What the open detail page reads, gone with it.
     pub(crate) detail_feeds: crate::detail::Feeds,
-    pub(crate) deps_view: crate::apps::DepsView,
     pub(crate) boot_screen: crate::screens::BootScreen,
     pub(crate) keyboard: crate::dialog::Keyboard,
     pub(crate) wifi_page: flipper_vmodel::wifi_page::Page,
@@ -315,7 +312,7 @@ impl Shell {
         #[cfg(feature = "wayland")]
         use flipper_ui::{PANEL_H, PANEL_W};
 
-        use crate::apps::{AppList, DepsView, Manager};
+        use crate::apps::{AppList, Manager};
         use crate::dialog::{KbFor, Keyboard, Modal, UsbAsk};
         #[cfg(feature = "wayland")]
         use crate::hosted::Hosting;
@@ -365,14 +362,6 @@ impl Shell {
             modal: Modal::default(),
             detail_page: detail::Page { dirty: true, ..Default::default() },
             detail_feeds: detail::Feeds::default(),
-            deps_view: DepsView {
-                stage: None,
-                log: Vec::new(),
-                offset: 0i32,
-                follow: true,
-                detached: false,
-                missing: None,
-            },
             boot_screen: BootScreen {
                 menu: None,
                 runner: flipper_boot::Runner::new(),
@@ -483,7 +472,7 @@ pub(crate) fn pace(bench: bool, keys: &[std::os::fd::RawFd]) {
 ///
 /// Owned here rather than by the components, which stay pure functions of a
 /// `pressed` flag, because the action is on this side: opening a submenu,
-/// spawning an app, starting a dependency check. Slint could own the animation
+/// spawning an app. Slint could own the animation
 /// but not the deferral, and the loop repaints only when something changed, so
 /// it would have to know about the flash anyway.
 ///

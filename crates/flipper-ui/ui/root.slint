@@ -8,7 +8,6 @@
 import { FlipperTheme } from "@theme";
 import { MenuBody, ListItem } from "list.slint";
 import { IdleBody, IdleLine } from "idle.slint";
-import { LogBody } from "log.slint";
 import { Modal, TextPageWindow } from "modal.slint";
 import { DetailBody, DetailRow } from "detail.slint";
 import { EthernetBody, EthLink, EthDetailRow } from "ethernet.slint";
@@ -25,9 +24,8 @@ export { ListItem, IdleLine, DetailRow, EthLink, EthDetailRow, WifiRow, WifiNetR
 
 // Idle is the root. The menu opens over it and the app list over that. There are no
 // screens for an app to be shown on: an app draws its own, and what flipctl puts up
-// while one is running is the app's own frame. `app_log` is ours, the log of an
-// install.
-export enum Screen { idle, menu, detail, ethernet, wifi, modem, boot, apps, app_log, text_input, switcher, manager, manager_info }
+// while one is running is the app's own frame.
+export enum Screen { idle, menu, detail, ethernet, wifi, modem, boot, apps, text_input, switcher, manager, manager_info }
 
 export component Root inherits Window {
     width: FlipperTheme.panel_w;
@@ -84,10 +82,6 @@ export component Root inherits Window {
     in property <int> app_bar_total;
     in property <int> app_bar_offset;
     in property <int> app_scroll;
-    in property <string> app_title;
-    in property <[string]> app_lines;
-    in property <int> app_log_total;
-    in property <int> app_log_offset;
     in property <[string]> app_buttons;
     in property <int> app_pressed_slot: -1;
 
@@ -347,24 +341,6 @@ export component Root inherits Window {
         // Where you are, the same way a submenu says it. Apps itself is the top of
         // the list and says nothing; a folder walked into names itself.
         breadcrumb: root.app_breadcrumb;
-    }
-
-    if root.screen == Screen.app_log: LogBody {
-        battery: root.battery;
-        charging: root.charging;
-        wifi_connected: root.wifi_connected;
-        wifi_quality: root.wifi_quality;
-        ethernet: root.ethernet;
-        recording: root.recording;
-        modem_available: root.modem_available;
-        access_tech: root.access_tech;
-        modem_quality: root.modem_quality;
-        title: root.app_title;
-        lines: root.app_lines;
-        total: root.app_log_total;
-        offset: root.app_log_offset;
-        buttons: root.app_buttons;
-        pressed_slot: root.app_pressed_slot;
     }
 
     if root.screen == Screen.detail || root.screen == Screen.manager_info: DetailBody {

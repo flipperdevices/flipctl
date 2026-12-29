@@ -1,15 +1,11 @@
 //! Copying the boot menu, the idle screen, Wi-Fi and the status bar onto Root.
 
 #[cfg(feature = "device")]
-use crate::apps::Deps;
-#[cfg(feature = "device")]
 use crate::dialog::KbFor;
 #[cfg(feature = "device")]
 use crate::menu;
 #[cfg(feature = "device")]
 use crate::panel::Key;
-#[cfg(feature = "device")]
-use crate::switcher::stash_front;
 #[cfg(feature = "device")]
 use flipper_ui::ui::Screen;
 #[cfg(feature = "device")]
@@ -363,23 +359,6 @@ impl crate::panel::Shell {
         self.app_list.selected = 0;
         self.app_list.scroll = 0;
         self.mgr.info = None;
-        // An install keeps going and its card leads back to the log, as when Back
-        // leaves it; a finished one goes, with the card of a failure.
-        match self.deps_view.stage.take() {
-            Some(stage @ Deps::Installing(..)) if !self.deps_view.detached => {
-                self.deps_view.stage = Some(stage);
-                let front = self.pending_app().map(str::to_string);
-                stash_front(&mut self.deck.recents, front, &self.frame);
-                self.deps_view.detached = true;
-            }
-            Some(Deps::Done(idx, Err(_))) if !self.deps_view.detached => {
-                if let Some(entry) = self.app_list.apps.get(idx as usize) {
-                    self.deck.recents.close(&entry.name);
-                }
-            }
-            Some(Deps::Done(..)) if !self.deps_view.detached => {}
-            other => self.deps_view.stage = other,
-        }
         self.menu.home();
         self.bind_menu();
         self.screen.set_breadcrumb("".into());

@@ -315,9 +315,9 @@ from doing all of it in the app's own process over the sound server's socket.
 **Nothing is run and nothing is installed.** Capture, playback and both volumes go
 over the PulseAudio socket PipeWire serves (the pure-Rust `pulseaudio` crate). LAME
 and libvorbis encode and minimp3 and libvorbis decode, all compiled into the binary;
-a WAV is read and written directly. The manifest has no `apt`; the binary still
-links only libc, libm and libgcc_s. LAME is LGPL-3.0, added to `about.toml` for it
-alone, since there is no MP3 encoder under a permissive license.
+a WAV is read and written directly. The binary still links only libc, libm and
+libgcc_s. LAME is LGPL-3.0, added to `about.toml` for it alone, since there is no MP3
+encoder under a permissive license.
 
 **The gain is an AGC, not the prototype's fixed 6dB.** A real take with the fixed
 gain measured -38.5dBFS RMS against a -1.6dBFS peak: the voice sat 37dB under one
@@ -777,7 +777,7 @@ screens, at any depth, dropping what Back would drop on the way out of each. It 
 longer steps back, so the slot is unlabelled on those screens rather than saying
 Back, and the App Manager's Close (which also took its card) is gone with it. A
 dialog and the keyboard keep their own first button, and nothing still running is
-left: a profile update, a dependency check, a boot menu action or a boot. In an app
+left: a profile update, a boot menu action or a boot. In an app
 Esc is an ordinary soft key and does what the app labels it: an app whose first
 button says Close is closed by it, and one that leaves Esc unlabelled and unused goes
 to the background with flipctl showing its home screen (`POST /home`).

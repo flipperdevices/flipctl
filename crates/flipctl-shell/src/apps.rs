@@ -5,7 +5,7 @@
 #[cfg(all(feature = "device", feature = "wayland"))]
 use crate::dialog::KbFor;
 #[cfg(feature = "device")]
-use crate::dialog::{dialog_wrap, wrap_log, Dialog, DialogAct};
+use crate::dialog::{dialog_wrap, Dialog, DialogAct};
 #[cfg(all(feature = "device", feature = "wayland"))]
 use crate::hosted::{start_hosted, take_args};
 #[cfg(feature = "device")]
@@ -13,7 +13,7 @@ use crate::menu;
 #[cfg(feature = "device")]
 use crate::panel::{Key, Opened, Turn, EMPTY_BUTTONS};
 #[cfg(feature = "device")]
-use crate::switcher::{front_card, open_screen, stash_front};
+use crate::switcher::{open_screen, stash_front};
 #[cfg(feature = "device")]
 use flipper_sys::job::Job;
 #[cfg(feature = "device")]
@@ -207,105 +207,11 @@ pub(crate) struct Installing {
 pub(crate) type CatalogueJob =
     Job<Result<Vec<flipper_host::catalogue::Listing>, flipper_host::catalogue::Unavailable>>;
 
-/// Installing an app's dependencies.
-///
-/// Three stages, each off the render loop because dpkg-query, apt and pip all
-/// block for a long time: a check when the app is opened, a dialog asking the
-/// user, then the install itself with its output on a log screen.
-#[cfg(feature = "device")]
-pub(crate) enum Deps {
-    /// A check is running for the app at this index.
-    Checking(i32, Job<flipper_host::app::Missing>),
-    /// The dialog is up, waiting for an answer.
-    Asking(i32, flipper_host::app::Missing),
-    /// Installing, with output arriving and a result at the end.
-    Installing(i32, Job<DepStep>),
-    /// Finished, with the log left on screen.
-    Done(i32, Result<(), String>),
-}
-
-/// What a dependency install sends back: its output a line at a time, then how
-/// it ended.
-#[cfg(feature = "device")]
-pub(crate) enum DepStep {
-    Line(String),
-    Done(Result<(), String>),
-}
-
-/// The dependency flow of the app being opened, and the log of its install.
-#[cfg(feature = "device")]
-pub(crate) struct DepsView {
-    pub(crate) stage: Option<Deps>,
-    pub(crate) log: Vec<String>,
-    pub(crate) offset: i32,
-    /// Stick to the tail while output arrives, until the user scrolls back. Same
-    /// behaviour as an app's own log: watch it live, or read what went past.
-    pub(crate) follow: bool,
-    /// Whether the user has walked away from the install's log. apt keeps running and
-    /// its lines keep arriving; this only says the panel is showing something else, which
-    /// is what makes a long install survivable. The app's card in the deck brings it back,
-    /// and so does its row.
-    pub(crate) detached: bool,
-    /// What the install was asked to do, kept so it can be asked again. An install that
-    /// failed is the case: the answer has not changed, and making the user walk back out
-    /// to the list and in again to say the same thing is a worse answer than a key on the
-    /// screen they are already looking at.
-    pub(crate) missing: Option<flipper_host::app::Missing>,
-}
-
 #[cfg(feature = "device")]
 impl crate::panel::Shell {
-    /// Start the install for one app, from the answer already given. Both the dialog's
-    /// Install and the log's Retry come through here, so a retry cannot drift from a
-    /// first attempt.
-    pub(crate) fn start_install(&mut self, idx: i32, m: flipper_host::app::Missing) {
-        if !self.effects.allow(format!("install what app {idx} needs")) {
-            return;
-        }
-        let mine = m.clone();
-        let job = Job::stream("dep-install", move |tell| {
-            let r = flipper_host::app::install(&m, |line| {
-                tell.send(DepStep::Line(line));
-            });
-            tell.send(DepStep::Done(r));
-        });
-        self.deps_view.log.clear();
-        self.deps_view.offset = 0;
-        self.deps_view.follow = true;
-        self.deps_view.detached = false;
-        self.deps_view.missing = Some(mine);
-        self.deps_view.stage = Some(Deps::Installing(idx, job));
-    }
-
-    /// The pending install, but only while its log is what the panel is showing. An
-    /// install whose log has been put aside is not in front of anything, and treating it
-    /// as the front card is how its tile ended up holding a picture of the menu: the
-    /// frame is stashed under the front card's name, here and once a second after.
-    pub(crate) fn pending_front(&self) -> Option<&str> {
-        if self.deps_view.detached {
-            None
-        } else {
-            self.pending_app()
-        }
-    }
-
-    /// The app a pending question belongs to, by name. Its card is what the user is
-    /// looking at while the question is up.
-    pub(crate) fn pending_app(&self) -> Option<&str> {
-        match self.deps_view.stage.as_ref() {
-            Some(
-                Deps::Checking(i, _)
-                | Deps::Asking(i, _)
-                | Deps::Installing(i, ..)
-                | Deps::Done(i, _),
-            ) => self.app_list.apps.get(*i as usize).map(|a| a.name.as_str()),
-            None => None,
-        }
-    }
-
-    /// Set the app at this index going: check what it needs, on a thread, and put its
-    /// card in the deck. Ok on its row and a desktop handing its bundle over both come
-    /// through here, so the two cannot drift.
+    /// Start the app at this index and put its card in the deck. Ok on its row, a
+    /// desktop handing its bundle over and the browser page all come through here,
+    /// so they cannot drift. False when it cannot start, and the panel says why.
     pub(crate) fn begin_app(&mut self, at: i32) -> bool {
         // The runtime an app is run through has to be there before anything else
         // happens: checked here rather than at the launch, so the answer is a
@@ -322,34 +228,57 @@ impl crate::panel::Shell {
             lines.extend(dialog_wrap(&why.split(' ').map(str::to_string).collect::<Vec<_>>()));
             self.modal.dialog =
                 Some(Dialog { lines, left: "Back", right: "", act: DialogAct::None });
-        } else if let Some(entry) = self.app_list.apps.get(at as usize).cloned() {
-            let for_check = entry.clone();
-            let job = Job::once("dep-check", move || flipper_host::app::missing(&for_check));
-            let front =
-                front_card(self.pending_front(), open_screen(self.router.at(), &self.menu.stack));
-            stash_front(&mut self.deck.recents, front, &self.frame);
-            // In the stack from the moment it is started, not from the moment it
-            // succeeds: an app waiting on an install is something the user set
-            // going, and its card is how they get back to the question.
-            self.deck.recents.open(&entry.name, flipper_vmodel::switcher::Kind::App);
-            // Where Back from the app, or from its install, comes back to: the
-            // step it was started from, which in the manager is the info page.
-            self.router.launching_from(match self.router.at() {
-                from @ (Screen::Manager | Screen::ManagerInfo) => from,
-                _ => Screen::Apps,
-            });
-            self.deps_view.stage = Some(Deps::Checking(at, job));
-            self.deps_view.log.clear();
-            self.deps_view.offset = 0;
+            return false;
         }
-        self.deps_view.stage.is_some()
+        let Some(entry) = self.app_list.apps.get(at as usize).cloned() else {
+            return false;
+        };
+        let front = open_screen(self.router.at(), &self.menu.stack).map(str::to_string);
+        stash_front(&mut self.deck.recents, front, &self.frame);
+        // Where Back from the app comes back to: the step it was started from, which
+        // in the manager is the info page.
+        self.router.launching_from(match self.router.at() {
+            from @ (Screen::Manager | Screen::ManagerInfo) => from,
+            _ => Screen::Apps,
+        });
+        if matches!(self.router.app_from(), Screen::Manager | Screen::ManagerInfo) {
+            self.mgr.dirty = true;
+        }
+        #[cfg(feature = "wayland")]
+        {
+            let args = take_args(&mut self.hosting.launch_args, &entry.name);
+            self.hosting.wl_front = if self.effects.allow(format!("start {}", entry.name)) {
+                start_hosted(
+                    &entry,
+                    &self.app_list.apps,
+                    &mut self.hosting.host,
+                    &mut self.hosting.wl_apps,
+                    &args,
+                )
+            } else {
+                None
+            };
+            self.hosting.wl_since = Instant::now();
+            self.hosting.wl_drawn = false;
+            self.hosting.wl_fresh = true;
+            // Anything pressed before the app existed was not aimed at it. Back and
+            // AppSwitch put the front app away, so a press left in the queue sent the
+            // app that had just started straight to the background, which read as "it
+            // shows nothing until I switch to it and back".
+            self.drop_pending = true;
+            if self.hosting.wl_front.is_some() {
+                self.deck.recents.open(&entry.name, flipper_vmodel::switcher::Kind::App);
+            }
+        }
+        #[cfg(not(feature = "wayland"))]
+        let _ = entry;
+        true
     }
 
     /// An app asked for from outside the list, by a desktop handing its bundle over or
     /// by a network that wants signing in: to the front if it is already on the panel,
-    /// left alone if its install is under way, and otherwise started from the list open
-    /// on its own folder with it selected, so an install question lands where a press
-    /// on its row would have put it.
+    /// and otherwise started from the list open on its own folder with it selected, so
+    /// a refusal lands where a press on its row would have put it.
     pub(crate) fn open_app(&mut self, at: usize, why: &str) -> crate::panel::Opened {
         let name = self.app_list.apps[at].name.clone();
         #[cfg(feature = "wayland")]
@@ -364,10 +293,6 @@ impl crate::panel::Shell {
             self.deck.recents.open(&name, flipper_vmodel::switcher::Kind::App);
             eprintln!("app            front is {name} (opened {})", why);
             return crate::panel::Opened::Front;
-        }
-        if self.deps_view.stage.is_some() && self.pending_app() == Some(name.as_str()) {
-            self.deps_view.detached = false;
-            return crate::panel::Opened::Queued;
         }
         self.deck.switcher = None;
         self.app_list.path = self.app_list.apps[at].group.clone();
@@ -440,143 +365,6 @@ impl crate::panel::Shell {
         Key::Taken
     }
 
-    /// The dependency flow owns the keys while it is on screen. Its dialog
-    /// goes through the normal dialog path below; the log does not, because
-    /// it scrolls.
-    pub(crate) fn deps_key(&mut self, event: flipper_ui::KeyEvent) -> Key {
-        let Some(stage) = self.deps_view.stage.as_ref().filter(|_| !self.deps_view.detached) else {
-            return Key::Passed;
-        };
-        match stage {
-            Deps::Checking(..) => return Key::Taken,
-            Deps::Installing(..) => {
-                // Scroll, or leave. What must not happen is cancelling: an apt run
-                // stopped halfway leaves packages half configured. Leaving is not
-                // cancelling -- the install has its own thread and keeps sending
-                // lines into deps_log -- and a slow install cannot hold the panel
-                // for its whole length. Back is labelled on this screen, so it has
-                // to do something.
-                match event.key {
-                    FlipperKey::Down => self.deps_view.offset += 1,
-                    FlipperKey::Up => {
-                        self.deps_view.offset = (self.deps_view.offset - 1).max(0);
-                        self.deps_view.follow = false;
-                    }
-                    FlipperKey::Escape | FlipperKey::Back => {
-                        // The card is what leads back here, so it gets the log as
-                        // it looked when it was put aside. Without this the tile
-                        // carries whatever it was last given -- nothing at all for
-                        // an install started from the row, since the app has no
-                        // output to draw one from yet.
-                        let front = self.pending_app().map(str::to_string);
-                        stash_front(&mut self.deck.recents, front, &self.frame);
-                        self.deps_view.detached = true;
-                        self.router.back_from_app(&self.screen);
-                        eprintln!("app            left the install log; it keeps going");
-                    }
-                    _ => {}
-                }
-                return Key::Taken;
-            }
-            Deps::Done(idx, result) => {
-                let idx = *idx;
-                let ok = result.is_ok();
-                match event.key {
-                    FlipperKey::Down => self.deps_view.offset += 1,
-                    FlipperKey::Up => self.deps_view.offset = (self.deps_view.offset - 1).max(0),
-                    // A failed install, started again from here under the same
-                    // word the dialog used. Without it the way back is out to the
-                    // list and in again, answering a question already answered.
-                    FlipperKey::Run if !ok => {
-                        match (
-                            self.app_list.apps.get(idx as usize).cloned(),
-                            self.deps_view.missing.clone(),
-                        ) {
-                            (Some(entry), Some(m)) => {
-                                eprintln!("app            installing for {} again", entry.name);
-                                self.start_install(idx, m);
-                            }
-                            // Nothing kept to repeat, so ask from the top rather
-                            // than guess at what was needed.
-                            _ => {
-                                self.deps_view.stage = None;
-                                self.router.back_from_app(&self.screen);
-                            }
-                        }
-                    }
-                    FlipperKey::Escape | FlipperKey::Back => {
-                        self.deps_view.stage = None;
-                        // Leaving without starting it: the card goes with
-                        // the question. A card is something the user has
-                        // running or a question they still owe an answer
-                        // to, and this is neither.
-                        if !ok {
-                            if let Some(entry) = self.app_list.apps.get(idx as usize) {
-                                self.deck.recents.close(&entry.name);
-                            }
-                        }
-                        self.router.back_from_app(&self.screen);
-                    }
-                    // A successful install runs the app it was for.
-                    FlipperKey::Ok | FlipperKey::Run if ok => {
-                        self.deps_view.stage = None;
-                        if let Some(entry) = self.app_list.apps.get(idx as usize) {
-                            {
-                                let _ = entry;
-                                // Back comes back to where begin_app! said it
-                                // was started, not to this log.
-                                if matches!(
-                                    self.router.app_from(),
-                                    Screen::Manager | Screen::ManagerInfo
-                                ) {
-                                    self.mgr.dirty = true;
-                                }
-                                #[cfg(feature = "wayland")]
-                                {
-                                    let args =
-                                        take_args(&mut self.hosting.launch_args, &entry.name);
-                                    self.hosting.wl_front =
-                                        if self.effects.allow(format!("start {}", entry.name)) {
-                                            start_hosted(
-                                                entry,
-                                                &self.app_list.apps,
-                                                &mut self.hosting.host,
-                                                &mut self.hosting.wl_apps,
-                                                &args,
-                                            )
-                                        } else {
-                                            None
-                                        };
-                                    self.hosting.wl_since = Instant::now();
-                                    self.hosting.wl_drawn = false;
-                                    self.hosting.wl_fresh = true;
-                                    // Anything pressed before the app existed
-                                    // was not aimed at it. Back and AppSwitch
-                                    // put the front app away, so a press left
-                                    // in the queue sent the app that had just
-                                    // started straight to the background,
-                                    // which read as "it shows nothing until I
-                                    // switch to it and back".
-                                    self.drop_pending = true;
-                                    if self.hosting.wl_front.is_some() {
-                                        self.deck
-                                            .recents
-                                            .open(&entry.name, flipper_vmodel::switcher::Kind::App);
-                                    }
-                                }
-                                return Key::Taken;
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-                return Key::Taken;
-            }
-            Deps::Asking(..) => {}
-        }
-        Key::Passed
-    }
-
     /// Ok on the Apps list, once it has flashed: into a folder, or start the app.
     pub(crate) fn apps_act(&mut self) -> Turn {
         let at = match self.app_list.act() {
@@ -588,23 +376,11 @@ impl crate::panel::Shell {
             Picked::App(at) => at as i32,
             Picked::Nothing => -1,
         };
-        // Its install is already running and its log was put aside: this row
-        // is how the user asks for it back. Checking again would start a
-        // second check for work already in flight and throw away the log of
-        // the first, which is what left a hidden build with no way back to it.
-        if self.deps_view.stage.is_some()
-            && self.deps_view.detached
-            && self.app_list.apps.get(at as usize).map(|a| a.name.as_str()) == self.pending_app()
-        {
-            self.deps_view.detached = false;
-            eprintln!("app            back to the install log");
-            return Turn::Next;
+        if self.begin_app(at) {
+            Turn::Next
+        } else {
+            Turn::Carry
         }
-        // Check what it needs before starting it. An app whose packages are
-        // missing would otherwise die on import with its traceback in the
-        // journal and nothing on screen.
-        let _ = self.begin_app(at);
-        Turn::Carry
     }
 
     /// Ok or Run on the Install tab, once it has flashed: what installing would take.
@@ -719,136 +495,6 @@ impl crate::panel::Shell {
             }
             _ => {}
         }
-    }
-
-    /// The dependency check and the install it led to: start the app when nothing
-    /// is missing, ask when something is, and follow the install's log.
-    pub(crate) fn deps_tick(&mut self) -> Turn {
-        match self.deps_view.stage.take() {
-            Some(Deps::Checking(idx, job)) => match job.poll() {
-                Poll::Ready(m) if m.is_empty() => {
-                    // Nothing missing: start it, no questions.
-                    if let Some(entry) = self.app_list.apps.get(idx as usize) {
-                        {
-                            let _ = entry;
-                            // Back comes back to where begin_app! said it was started.
-                            if matches!(
-                                self.router.app_from(),
-                                Screen::Manager | Screen::ManagerInfo
-                            ) {
-                                self.mgr.dirty = true;
-                            }
-                            #[cfg(feature = "wayland")]
-                            {
-                                let args = take_args(&mut self.hosting.launch_args, &entry.name);
-                                self.hosting.wl_front =
-                                    if self.effects.allow(format!("start {}", entry.name)) {
-                                        start_hosted(
-                                            entry,
-                                            &self.app_list.apps,
-                                            &mut self.hosting.host,
-                                            &mut self.hosting.wl_apps,
-                                            &args,
-                                        )
-                                    } else {
-                                        None
-                                    };
-                                self.hosting.wl_since = Instant::now();
-                                self.hosting.wl_drawn = false;
-                                self.hosting.wl_fresh = true;
-                                // As above: a press that predates the app is not a
-                                // request to leave it.
-                                self.drop_pending = true;
-                                if self.hosting.wl_front.is_some() {
-                                    self.deck
-                                        .recents
-                                        .open(&entry.name, flipper_vmodel::switcher::Kind::App);
-                                    return Turn::Next;
-                                }
-                            }
-                            return Turn::Next;
-                        }
-                    }
-                }
-                Poll::Ready(m) => {
-                    eprintln!(
-                        "app            {} needs {}",
-                        self.app_list.apps.get(idx as usize).map_or("?", |a| a.name.as_str()),
-                        m.summary()
-                    );
-                    // Name what is being agreed to: consenting to an install
-                    // without being told what is not consent.
-                    let count = m.apt.len();
-                    let mut lines = vec![format!(
-                        "Install {count} package{}?",
-                        if count == 1 { "" } else { "s" }
-                    )];
-                    lines.extend(dialog_wrap(&m.apt));
-                    self.modal.dialog = Some(Dialog {
-                        lines,
-                        left: "Cancel",
-                        right: "Install",
-                        act: DialogAct::InstallDeps,
-                    });
-                    self.deps_view.stage = Some(Deps::Asking(idx, m));
-                }
-                Poll::Pending => {
-                    self.deps_view.stage = Some(Deps::Checking(idx, job));
-                }
-                Poll::Lost => {}
-            },
-            Some(Deps::Installing(idx, job)) => {
-                let ended = loop {
-                    match job.poll() {
-                        Poll::Ready(DepStep::Line(line)) => {
-                            self.deps_view.log.extend(wrap_log(&line))
-                        }
-                        Poll::Ready(DepStep::Done(result)) => break Some(result),
-                        Poll::Pending => break None,
-                        Poll::Lost => break Some(Err("install thread died".into())),
-                    }
-                };
-                match ended {
-                    Some(result) => {
-                        if let Err(e) = &result {
-                            eprintln!("app            install failed: {e}");
-                            // Only when it is not already there: stderr is
-                            // streamed into the log, so the reason for a failed
-                            // apt run has usually been shown once already and the
-                            // title says it failed.
-                            if !self.deps_view.log.iter().any(|l| e.contains(l.trim())) {
-                                self.deps_view.log.extend(wrap_log(e));
-                            }
-                        }
-                        if self.deps_view.detached {
-                            // Done, so the log is worth seeing again: this is where Ready or
-                            // Failed is said, and where the Run key sits. Not over a hosted
-                            // app, though -- taking the panel from something the user is
-                            // using, to announce a build, is worse than letting them come
-                            // back to it through the card.
-                            #[cfg(feature = "wayland")]
-                            let busy = self.hosting.wl_front.is_some();
-                            #[cfg(not(feature = "wayland"))]
-                            let busy = false;
-                            eprintln!(
-                                "app            {} finished while its log was hidden: {}{}",
-                                self.app_list
-                                    .apps
-                                    .get(idx as usize)
-                                    .map_or("?", |a| a.name.as_str()),
-                                if result.is_ok() { "ok" } else { "failed" },
-                                if busy { ", staying hidden" } else { ", showing it" }
-                            );
-                            self.deps_view.detached = busy;
-                        }
-                        self.deps_view.stage = Some(Deps::Done(idx, result));
-                    }
-                    None => self.deps_view.stage = Some(Deps::Installing(idx, job)),
-                }
-            }
-            other => self.deps_view.stage = other,
-        }
-        Turn::Carry
     }
 
     /// The catalogue, once the thread that asked for it has an answer.
@@ -1113,7 +759,6 @@ impl crate::panel::Shell {
             match self.open_app(at, "from a desktop") {
                 #[cfg(feature = "wayland")]
                 Opened::Front => req.ok(&format!("front {name}")),
-                Opened::Queued => req.ok(&format!("queued {name}")),
                 Opened::Starting => req.ok(&format!("starting {name}")),
                 Opened::Refused => req.err(&format!("{name} cannot start; the panel says why")),
             }
@@ -1134,62 +779,6 @@ impl crate::panel::Shell {
         if self.mgr.dirty && self.router.at() == Screen::Manager {
             self.mgr.dirty = false;
             self.bind_manager();
-        }
-    }
-
-    /// The install log, while there is one to show and nothing covers it.
-    pub(crate) fn log_tick(&mut self) {
-        if self.deck.switcher.is_none()
-            && !self.deps_view.detached
-            && matches!(self.deps_view.stage, Some(Deps::Installing(..)) | Some(Deps::Done(..)))
-        {
-            let visible = flipper_ui::theme::count::LOG_VISIBLE_LINES;
-            let total = self.deps_view.log.len() as i32;
-            let bottom = (total - visible).max(0);
-            // Following stops when the user scrolls back and resumes when they
-            // return to the bottom, so a long apt run can be read as it goes.
-            if self.deps_view.offset >= bottom {
-                self.deps_view.follow = true;
-            }
-            // Follow in both stages, not just while installing: the last lines
-            // arrive in the same iteration as the result, so a check for
-            // Installing here leaves them off the bottom of the screen for good.
-            if self.deps_view.follow {
-                self.deps_view.offset = bottom;
-            }
-            self.deps_view.offset = self.deps_view.offset.clamp(0, bottom);
-            let window: Vec<slint::SharedString> = self
-                .deps_view
-                .log
-                .iter()
-                .skip(self.deps_view.offset as usize)
-                .take(visible as usize)
-                .map(|l| slint::SharedString::from(l.as_str()))
-                .collect();
-            let done = matches!(self.deps_view.stage, Some(Deps::Done(_, Ok(()))));
-            self.screen.set_app_title(
-                match &self.deps_view.stage {
-                    Some(Deps::Done(_, Ok(()))) => "Ready",
-                    Some(Deps::Done(_, Err(_))) => "Failed",
-                    _ => "Working",
-                }
-                .into(),
-            );
-            self.screen.set_app_lines(slint::ModelRc::new(slint::VecModel::from(window)));
-            self.screen.set_app_log_total(total);
-            self.screen.set_app_log_offset(self.deps_view.offset);
-            // A failed install offers the same key it was started with, and the same
-            // word: Install again, not something called Retry.
-            let again = matches!(&self.deps_view.stage, Some(Deps::Done(_, Err(_))))
-                && self.deps_view.missing.is_some();
-            self.screen.set_app_buttons(menu::labels(&if done {
-                ["", "", "", "", "Run"]
-            } else if again {
-                ["", "", "", "", "Install"]
-            } else {
-                ["", "", "", "", ""]
-            }));
-            self.router.show(&self.screen, Screen::AppLog);
         }
     }
 }

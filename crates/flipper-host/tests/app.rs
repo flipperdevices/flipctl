@@ -78,7 +78,6 @@ const RADIO: &str = r#"# The radio's manifest, as the bundler writes it.
 name = "Internet radio"
 wayland = "./AppRun"
 icon = "radio.png"
-apt = ["mpv"]
 audio = true
 size = "320x200"
 status = true
@@ -102,7 +101,6 @@ fn a_bundle_is_read_without_being_run() {
     assert_eq!(a.name, "Internet radio");
     assert_eq!(a.bundle, file);
     assert_eq!(a.wayland, "./AppRun");
-    assert_eq!(a.apt, ["mpv"]);
     assert!(a.audio && a.status);
     assert!(!a.back_leaves, "Back goes to an app unless it says otherwise");
     assert_eq!(a.size, Some((320, 200)));

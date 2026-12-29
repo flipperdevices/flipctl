@@ -12,7 +12,6 @@ use flipper_ui::ui::Screen;
 use flipper_ui::FrameSink;
 use flipper_ui::{FlipperKey, Frame, InputSource, PANEL_H, PANEL_W};
 
-use crate::apps::Deps;
 use crate::dialog::KbFor;
 use crate::panel::{Key, PanelOut, Shell, Turn};
 use crate::{detail, menu};
@@ -299,10 +298,7 @@ impl Shell {
         // Housekeeping that belongs to the machine rather than to the screen, and so
         // runs whoever owns the panel. It sits above the front-app section because that
         // section ends in a `continue` once an app is drawing: anything below it is
-        // skipped for as long as an app is in front. A launch waiting on its dependency
-        // check was skipped exactly that way, so `flipctl open` on a second app answered
-        // "starting" and then never started it until a key press took the loop down the
-        // other path.
+        // skipped for as long as an app is in front.
         // Every app is a client of one compositor, so a compositor fault is not one
         // app's problem but all of them at once. Said plainly rather than left as a
         // panel of dead cards, and the next launch starts a new one.
@@ -312,10 +308,6 @@ impl Shell {
         // The USB-C port, whoever owns the panel: a phone plugged in is news over
         // an app as much as over the menu.
         self.usb_tick();
-
-        if self.deps_tick() == Turn::Next {
-            return Ok(End::Early);
-        }
 
         // The browser page can install and remove too, and it is a different thread
         // with no idea what is on the panel. It is told what is running, so it
@@ -456,9 +448,8 @@ impl Shell {
             // Esc goes home from any of our screens, at any depth, where Back goes one
             // step. It drops at once what Back would drop on the way out of each. A
             // dialog answers Esc with its own button, and nothing still running is
-            // left: a profile update, a dependency check, a boot menu action or a boot
-            // under way. Acted on at once:
-            // the slot carries no label, so there is no press to show first.
+            // left: a profile update, a boot menu action or a boot under way. Acted on
+            // at once: the slot carries no label, so there is no press to show first.
             if event.key == FlipperKey::Escape
                 && self.modal.dialog.is_none()
                 && matches!(
@@ -470,24 +461,15 @@ impl Shell {
                         | Screen::Modem
                         | Screen::Boot
                         | Screen::Apps
-                        | Screen::AppLog
                         | Screen::Manager
                         | Screen::ManagerInfo
                 )
                 && !matches!(&self.detail_page.live, Some(detail::Live::Profile(p)) if p.busy())
-                && !matches!(
-                    self.deps_view.stage.as_ref().filter(|_| !self.deps_view.detached),
-                    Some(Deps::Checking(..))
-                )
                 && (self.router.at() != Screen::Boot
                     || self.boot_screen.menu.as_ref().is_some_and(|m| m.can_leave()))
             {
                 self.go_home();
                 eprintln!("screen         idle (esc)");
-                continue;
-            }
-
-            if self.deps_key(event) == Key::Taken {
                 continue;
             }
 
@@ -631,10 +613,6 @@ impl Shell {
         // the countdown running out, the boot answering -- and then the view it
         // produces, mapped onto this program's own components.
         self.boot_tick();
-
-        // The install log is its own screen: it can outlast several frames and has
-        // more lines than a dialog can hold.
-        self.log_tick();
 
         // An open detail screen repaints when its poller has something new, and
         // on the frame after a key moved its scroll.

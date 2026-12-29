@@ -72,8 +72,8 @@ impl crate::panel::Shell {
 
         // An app the page asked to start. Taken out of the borrow first, because
         // starting one touches half the loop's state, and then run through exactly
-        // the path a key press takes: the runtime check and the question about
-        // missing packages are the same whoever pressed it.
+        // the path a key press takes: the runtime check is the same whoever
+        // pressed it.
         {
             let from_page = self.web.view.as_ref().and_then(|view| view.take_launch());
             if let Some(key) = from_page {

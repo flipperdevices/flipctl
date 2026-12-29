@@ -7,21 +7,18 @@
 //! through the widget library in crates/flipctl-app, and that is a dependency of the
 //! app rather than a protocol between us.
 //!
-//! The manifest names what the app needs installed and how it wants to be shown. It
-//! is read by scanning the file, never by running anything: a bundle is whatever a
-//! person dropped into the folder, and the list has to open before its packages
-//! exist. Scanning also means the list is available without starting anything.
+//! The manifest says how the app wants to be shown. It is read by scanning the
+//! file, never by running anything: a bundle is whatever a person dropped into the
+//! folder. Scanning also means the list is available without starting anything.
 //!
 //! What used to be here was a protocol: an app wrote scenes as JSON lines and
 //! flipctl laid them out as rows, cards, logs or a blitted canvas. It is gone, with
 //! the screens that drew it. An app that wants those widgets links them.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 pub use flipper_data::app::*;
 use flipper_gfx::key::FlipperKey;
-use flipper_sys::cmd::run_logged;
 
 /// The manifest, at the root of a bundle.
 pub const MANIFEST: &str = "app.toml";
@@ -239,10 +236,10 @@ fn py_bool(src: &str, key: &str) -> Option<bool> {
     })
 }
 
-/// A module-level list of strings, e.g. `apt = ["a", "b"]`.
+/// A module-level list of strings, e.g. `env = ["A=1", "B=2"]`.
 ///
 /// Written across as many lines as the author likes, with or without a trailing
-/// comma, because that is how a list of packages tends to grow.
+/// comma, because that is how a list tends to grow.
 fn py_list(src: &str, key: &str) -> Vec<String> {
     let Some(at) =
         src.find(&format!("\n{key}")).map(|i| i + 1).or_else(|| src.starts_with(key).then_some(0))
@@ -307,7 +304,6 @@ pub fn parse_manifest(
     Some(AppEntry {
         name: py_string(src, "name").unwrap_or(fallback),
         icon: py_string(src, "icon").unwrap_or_default(),
-        apt: py_list(src, "apt"),
         wayland,
         size: py_size(src, "size"),
         audio: py_bool(src, "audio").unwrap_or(false),
@@ -328,64 +324,6 @@ pub fn parse_manifest(
         bundle,
         key,
     })
-}
-
-/// What an app still needs before it can run.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Missing {
-    /// Debian packages that are not installed.
-    pub apt: Vec<String>,
-}
-
-impl Missing {
-    pub fn is_empty(&self) -> bool {
-        self.apt.is_empty()
-    }
-
-    /// One line for a log, e.g. "2 packages: curl, mpv".
-    pub fn summary(&self) -> String {
-        let n = self.apt.len();
-        if n == 0 {
-            return String::new();
-        }
-        format!("{n} package{}: {}", if n == 1 { "" } else { "s" }, self.apt.join(", "))
-    }
-}
-
-/// Which of `packages` dpkg does not have installed.
-///
-/// One query for the lot: dpkg-query takes several names and reports a line each,
-/// and an unknown package makes it exit non-zero while still printing the ones it
-/// does know, so the output is parsed either way.
-fn missing_apt(packages: &[String]) -> Vec<String> {
-    if packages.is_empty() {
-        return Vec::new();
-    }
-    let out = Command::new("dpkg-query")
-        .arg("-W")
-        .arg("-f=${binary:Package} ${db:Status-Status}\n")
-        .args(packages)
-        .stderr(Stdio::null())
-        .output();
-    let Ok(out) = out else {
-        // No dpkg at all: nothing can be checked, so claim nothing is missing
-        // rather than blocking every app behind an install that cannot work.
-        return Vec::new();
-    };
-    let text = String::from_utf8_lossy(&out.stdout);
-    let installed: Vec<&str> = text
-        .lines()
-        .filter_map(|l| {
-            let (name, status) = l.split_once(' ')?;
-            // Without the architecture: dpkg prints `qt6-wayland:arm64` for anything
-            // marked Multi-Arch: same, and a manifest names the package, not the
-            // build of it. Comparing the two verbatim reported every multi-arch
-            // dependency as missing however many times it was installed.
-            let name = name.split(':').next()?;
-            (status.trim() == "installed").then_some(name)
-        })
-        .collect();
-    packages.iter().filter(|p| !installed.contains(&p.as_str())).cloned().collect()
 }
 
 /// Stop a program and everything it started.
@@ -434,47 +372,6 @@ pub fn ancestors(pid: u32) -> Vec<u32> {
         at = parent;
     }
     out
-}
-
-/// What `entry` still needs.
-///
-/// Blocking: it runs dpkg-query, so callers put it on a thread rather than in a
-/// render loop.
-pub fn missing(entry: &AppEntry) -> Missing {
-    Missing { apt: missing_apt(&entry.apt) }
-}
-
-/// Install what an app needs, reporting progress as lines.
-///
-/// Blocking and slow: apt reaches the network. `log` is called per output line so
-/// a caller can show it while it runs, which matters because this can take a
-/// minute and a frozen screen looks broken.
-pub fn install(missing: &Missing, mut log: impl FnMut(String)) -> Result<(), String> {
-    if !missing.apt.is_empty() {
-        // Always update first. A device flashed from a stock image has no package
-        // lists at all, and one that has sat for a while has stale ones, so the
-        // install fails with "unable to locate package" for a package that is in
-        // the archive. The cost is one round trip against a minute of installing.
-        log("apt-get update".into());
-        run_logged(
-            Command::new("sudo")
-                .args(["apt-get", "update"])
-                .env("DEBIAN_FRONTEND", "noninteractive"),
-            &mut log,
-        )?;
-        log(format!("apt: {}", missing.apt.join(" ")));
-        run_logged(
-            Command::new("sudo")
-                .args(["apt-get", "install", "-y", "--no-install-recommends"])
-                .args(&missing.apt)
-                // Non-interactive: a package that stops to ask a question would
-                // hang here with nobody able to answer it.
-                .env("DEBIAN_FRONTEND", "noninteractive"),
-            &mut log,
-        )?;
-    }
-    log("done".into());
-    Ok(())
 }
 
 /// A folder's own icon, which is a PNG called `icon.png` inside it.
@@ -588,17 +485,6 @@ mod tests {
         assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
         assert_eq!(err.to_string(), "part of the image");
         assert!(!entry_at(PathBuf::from("/home/user/Apps/x.py"), "mine").shipped());
-    }
-
-    #[test]
-    fn the_summary_counts_packages() {
-        let mut m = Missing::default();
-        assert!(m.is_empty());
-        assert_eq!(m.summary(), "");
-        m.apt = vec!["libfoo".into()];
-        assert_eq!(m.summary(), "1 package: libfoo");
-        m.apt.push("libbar".into());
-        assert_eq!(m.summary(), "2 packages: libfoo, libbar");
     }
 
     /// The window's owner is a grandchild of what flipctl started, so the chain

@@ -1,7 +1,7 @@
 //! Modals and the on-screen keyboard, and wrapping text to fit them.
 
 #[cfg(feature = "device")]
-use crate::apps::{Deps, Installing, Shop, Step};
+use crate::apps::{Installing, Shop, Step};
 #[cfg(feature = "device")]
 use crate::detail;
 use crate::menu;
@@ -27,61 +27,6 @@ use flipper_vmodel::keyboard::Asking;
 use std::time::Duration;
 #[cfg(feature = "device")]
 use std::time::Instant;
-
-/// Break one line of output into lines that fit the log body.
-///
-/// `[rule] overflow = "wrap"` says long text wraps wherever there is vertical
-/// room, and a scrolling log has plenty. Clipping instead loses the end of exactly
-/// the lines that matter: apt reports its real problem in one long sentence, and
-/// "E: Unable to locate package definitely-not-a-real-packa" is not an error
-/// message.
-///
-/// Breaks at spaces, and splits a single token that cannot fit on its own, because
-/// a package name or a path is often longer than the screen and dropping the tail
-/// of it would be the same bug again.
-#[cfg(any(test, feature = "device"))]
-pub(crate) fn wrap_log(line: &str) -> Vec<String> {
-    use flipper_ui::font::TITLE;
-    use flipper_ui::theme::metric::MARGIN_H;
-
-    let budget = flipper_ui::theme::PANEL_W - 2 * MARGIN_H as u16;
-    let fits = |s: &str| TITLE.text_width(s) <= budget;
-
-    let mut out: Vec<String> = Vec::new();
-    let mut cur = String::new();
-    for word in line.split_whitespace() {
-        let candidate = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
-        if fits(&candidate) {
-            cur = candidate;
-            continue;
-        }
-        if !cur.is_empty() {
-            out.push(std::mem::take(&mut cur));
-        }
-        // A word too long for a line of its own is cut at the last character that
-        // fits, and continues on the next.
-        let mut rest = word;
-        while !fits(rest) {
-            let mut take = rest.len();
-            while take > 1 && !fits(&rest[..take]) {
-                take -= 1;
-                while take > 1 && !rest.is_char_boundary(take) {
-                    take -= 1;
-                }
-            }
-            out.push(rest[..take].to_string());
-            rest = &rest[take..];
-        }
-        cur = rest.to_string();
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    if out.is_empty() {
-        out.push(String::new());
-    }
-    out
-}
 
 /// Put a choice popup's layout on the window.
 #[cfg(feature = "device")]
@@ -187,22 +132,21 @@ pub(crate) fn apply_text_input(
     screen.set_kb_discard(input.discard.map_or(-1, |at| at as i32));
 }
 
-/// The package names, wrapped to lines that fit the dialog.
+/// Words, wrapped to lines that fit the dialog.
 ///
 /// Measured against the frame's inner width with the real advance table, because a
 /// character count either overflows or wastes room: HaxrCorp is not fixed pitch.
 /// At most three lines, so the dialog cannot grow past its frame; anything beyond
 /// that is summarised.
 #[cfg(any(test, feature = "device"))]
-pub(crate) fn dialog_wrap(apt: &[String]) -> Vec<String> {
+pub(crate) fn dialog_wrap(words: &[String]) -> Vec<String> {
     use flipper_ui::font::TITLE;
 
     const MAX_LINES: usize = 3;
     let budget = DIALOG_TEXT_W as u16;
-    let names: Vec<String> = apt.to_vec();
 
     let mut lines: Vec<String> = Vec::new();
-    for name in &names {
+    for name in words {
         match lines.last_mut() {
             Some(last) if TITLE.text_width(&format!("{last} {name}")) <= budget => {
                 last.push(' ');
@@ -212,9 +156,9 @@ pub(crate) fn dialog_wrap(apt: &[String]) -> Vec<String> {
                 if lines.len() == MAX_LINES {
                     let mut shown: usize = lines.iter().map(|l| l.split(' ').count()).sum();
                     let last = lines.last_mut().expect("MAX_LINES > 0");
-                    // The summary takes room too: names come off the line until it fits.
+                    // The summary takes room too: words come off the line until it fits.
                     loop {
-                        let said = format!("{last} and {} more", names.len() - shown);
+                        let said = format!("{last} and {} more", words.len() - shown);
                         match last.rsplit_once(' ') {
                             Some((kept, _)) if TITLE.text_width(&said) > budget => {
                                 *last = kept.to_string();
@@ -641,28 +585,7 @@ impl crate::panel::Shell {
 
     /// A dialog's button, once it has flashed.
     pub(crate) fn dialog_act(&mut self, slot: Option<usize>, d: Dialog) {
-        if d.act == DialogAct::InstallDeps {
-            match (slot, self.deps_view.stage.take()) {
-                // Install: run it, streaming output to the log.
-                (Some(4), Some(Deps::Asking(idx, m))) => self.start_install(idx, m),
-                // Cancel, or a dialog with nothing behind it. The app
-                // never started, so its card goes: a card that leads
-                // back to a question nobody is asking any more is a
-                // dead end.
-                (_, stage) => {
-                    if let Some(idx) = stage.as_ref().map(|s| match s {
-                        Deps::Checking(i, _)
-                        | Deps::Asking(i, _)
-                        | Deps::Installing(i, ..)
-                        | Deps::Done(i, _) => *i,
-                    }) {
-                        if let Some(entry) = self.app_list.apps.get(idx as usize) {
-                            self.deck.recents.close(&entry.name);
-                        }
-                    }
-                    self.router.back_from_app(&self.screen);
-                }
-            }
+        if d.act == DialogAct::ForceUpdate {
         } else if d.act == DialogAct::ForceUpdate {
             if matches!(self.detail_page.live, Some(detail::Live::Profile(_)))
                 && slot == Some(4)
@@ -883,20 +806,7 @@ mod tests {
     use flipper_ui::font::TITLE;
 
     #[test]
-    fn a_log_line_wraps_to_the_screen_and_loses_nothing() {
-        let budget = flipper_ui::theme::PANEL_W - 2 * flipper_ui::theme::metric::MARGIN_H as u16;
-        let line =
-            format!("Unpacking {} over the old one", "libsomething-very-long-name".repeat(4));
-        let out = wrap_log(&line);
-        assert!(out.len() > 1);
-        assert!(out.iter().all(|l| TITLE.text_width(l) <= budget), "{out:?}");
-        let words: String = line.split_whitespace().collect();
-        assert_eq!(out.concat().replace(' ', ""), words);
-        assert_eq!(wrap_log(""), [""]);
-    }
-
-    #[test]
-    fn package_names_fit_the_dialog() {
+    fn words_fit_the_dialog() {
         let names: Vec<String> = (0..40).map(|i| format!("libpackage{i}")).collect();
         let lines = dialog_wrap(&names);
         assert!(lines.len() <= 3);

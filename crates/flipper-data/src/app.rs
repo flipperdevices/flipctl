@@ -45,8 +45,6 @@ pub struct AppEntry {
     pub group: Vec<String>,
     /// A file in `dir`. Empty when absent.
     pub icon: String,
-    /// Debian packages the app needs from the device.
-    pub apt: Vec<String>,
     /// The command line inside the bundle. AppRun is what runs it; here it only has
     /// to be non-empty, which is what says the manifest describes an app.
     pub wayland: String,

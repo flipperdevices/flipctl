@@ -23,7 +23,6 @@ pub enum DialogAct {
     /// No buttons drawn, Back closes it (the Not implemented stub). The opening row's icon.
     Notice(i32),
     ClearAirplane,
-    InstallDeps,
     /// Remove the app at this index of the list, once the person has said so.
     Uninstall(usize),
     /// Fetch the catalogue entry at this index, and whatever it needs with it.
