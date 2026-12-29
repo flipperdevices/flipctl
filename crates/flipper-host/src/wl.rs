@@ -1205,10 +1205,18 @@ fn speaker() -> String {
 /// codec for itself.
 fn sound(dir: &Path, cmd: &mut Command) {
     let real = runtime_dir();
-    for name in ["pipewire-0", "pulse"] {
-        let from = real.join(name);
-        if from.exists() {
-            let _ = std::os::unix::fs::symlink(&from, dir.join(name));
+    let pipewire = real.join("pipewire-0");
+    if pipewire.exists() {
+        let _ = std::os::unix::fs::symlink(&pipewire, dir.join("pipewire-0"));
+    }
+    // libpulse refuses a pulse directory that is a symlink, so it gets a real one
+    // with only the socket linked in it.
+    let pulse = real.join("pulse/native");
+    if pulse.exists() {
+        use std::os::unix::fs::DirBuilderExt;
+        let own = dir.join("pulse");
+        if std::fs::DirBuilder::new().mode(0o700).create(&own).is_ok() {
+            let _ = std::os::unix::fs::symlink(&pulse, own.join("native"));
         }
     }
     let sink = speaker();
