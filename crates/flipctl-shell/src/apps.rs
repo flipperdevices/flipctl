@@ -213,6 +213,7 @@ impl crate::panel::Shell {
     /// desktop handing its bundle over and the browser page all come through here,
     /// so they cannot drift. False when it cannot start, and the panel says why.
     pub(crate) fn begin_app(&mut self, at: i32) -> bool {
+        self.close_deck_for_app();
         // The runtime an app is run through has to be there before anything else
         // happens: checked here rather than at the launch, so the answer is a
         // question on the panel and not a key that does nothing. Said the way the
@@ -281,9 +282,9 @@ impl crate::panel::Shell {
     /// a refusal lands where a press on its row would have put it.
     pub(crate) fn open_app(&mut self, at: usize, why: &str) -> crate::panel::Opened {
         let name = self.app_list.apps[at].name.clone();
+        self.close_deck_for_app();
         #[cfg(feature = "wayland")]
         if self.hosting.wl_apps.iter().any(|a| a.name == name) {
-            self.deck.switcher = None;
             self.hosting.wl_front = Some(name.clone());
             self.hosting.wl_since = Instant::now();
             self.hosting.wl_drawn = false;
@@ -294,7 +295,6 @@ impl crate::panel::Shell {
             eprintln!("app            front is {name} (opened {})", why);
             return crate::panel::Opened::Front;
         }
-        self.deck.switcher = None;
         self.app_list.path = self.app_list.apps[at].group.clone();
         let rows = app_rows(&self.app_list.apps, &self.app_list.path);
         self.app_list.selected =

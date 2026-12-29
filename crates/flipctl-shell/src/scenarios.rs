@@ -297,14 +297,15 @@ fn an_app_whose_runtime_is_missing_says_so_and_starts_nothing() {
     assert!(run.done().is_empty());
 }
 
+/// The runtime the clock is run through.
+#[cfg(feature = "wayland")]
+const SHELL: (&str, &str) =
+    ("shell.fap.sh", "#!/bin/sh\n# /// flipctl\n# name = \"Shell\"\n# provides = \"sh\"\n# ///\n");
+
 #[cfg(feature = "wayland")]
 #[test]
 fn an_app_is_started_from_its_row() {
-    let shell = (
-        "shell.fap.sh",
-        "#!/bin/sh\n# /// flipctl\n# name = \"Shell\"\n# provides = \"sh\"\n# ///\n",
-    );
-    let apps = Apps::new("started", &[CLOCK, shell]);
+    let apps = Apps::new("started", &[CLOCK, SHELL]);
     let mut run = Run::with_roots(vec![apps.0.clone()]);
     run.open(&["Apps"]);
     let names: Vec<_> = run.shell.app_list.apps.iter().map(|a| a.name.as_str()).collect();
@@ -313,6 +314,46 @@ fn an_app_is_started_from_its_row() {
     run.press(FlipperKey::Ok);
     run.until("the start", |s| !s.effects.done().is_empty());
     assert_eq!(run.done(), ["start Clock"]);
+}
+
+/// The deck open over the Apps list with one app in the background, at rest.
+#[cfg(feature = "wayland")]
+fn deck_over_a_background_app(run: &mut Run) {
+    run.open(&["Apps"]);
+    run.shell.deck.recents.open("Hello World", flipper_vmodel::switcher::Kind::App);
+    run.press(FlipperKey::AppSwitch);
+    run.until("the deck at rest", |s| s.deck.switcher.as_ref().is_some_and(|sw| !sw.animating()));
+    assert_eq!(run.screen(), Screen::Switcher);
+}
+
+/// An app started from outside the deck while it is open, as the browser page and a
+/// desktop start one, puts the deck away: left open, it took the next Esc as Kill
+/// for the card it still had.
+#[cfg(feature = "wayland")]
+#[test]
+fn an_app_started_from_outside_closes_the_deck() {
+    let apps = Apps::new("outside", &[CLOCK, SHELL]);
+    let mut run = Run::with_roots(vec![apps.0.clone()]);
+    deck_over_a_background_app(&mut run);
+    let at = run.shell.app_list.apps.iter().position(|a| a.name == "Clock").expect("the clock");
+    assert!(run.shell.begin_app(at as i32));
+    assert_eq!(run.done(), ["start Clock"]);
+    assert!(run.shell.deck.switcher.is_none(), "the deck was left open");
+    assert_eq!(run.screen(), Screen::Apps);
+    run.press(FlipperKey::Escape);
+    assert!(run.shell.deck.recents.kind("Hello World").is_some(), "the Esc killed a card");
+}
+
+/// A deck that something else has covered takes no keys.
+#[cfg(feature = "wayland")]
+#[test]
+fn a_deck_not_on_screen_takes_no_keys() {
+    let mut run = Run::new();
+    deck_over_a_background_app(&mut run);
+    run.shell.router.show(&run.shell.screen, Screen::Apps);
+    run.press(FlipperKey::Escape);
+    assert!(run.shell.deck.switcher.is_none());
+    assert!(run.shell.deck.recents.kind("Hello World").is_some(), "the Esc killed a card");
 }
 
 /// Each overlay goes back to what it covered: the deck to the screen under it, or to

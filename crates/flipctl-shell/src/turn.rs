@@ -335,6 +335,10 @@ impl Shell {
         // started: the body it draws into is the Apps screen's too.
         self.manager_tick();
 
+        // Everything above can have put something else on the panel, and the keys
+        // below go to the deck whenever it is open.
+        self.drop_hidden_deck();
+
         // The host compositor runs with no input devices at all: flipctl holds the
         // buttons, so every press is forwarded, physical and simulated alike, but for
         // AppSwitch, and Back to an app that does not take it. Those two are what

@@ -269,6 +269,33 @@ impl crate::panel::Shell {
         Key::Taken
     }
 
+    /// Put the deck away for an app coming to the front from outside it: the
+    /// browser page, a desktop handing a bundle over, a network that wants signing
+    /// in. Left open, it went on under the app and took the keys once the app was
+    /// gone, so an Esc meant for the app's last screen killed another app's card.
+    pub(crate) fn close_deck_for_app(&mut self) {
+        if self.deck.switcher.take().is_some() {
+            eprintln!("switcher       closing back to {:?} (app)", self.router.deck_over());
+            self.deck.swallow_release = None;
+            self.router.close_deck(&self.screen, self.modal.dialog.is_some());
+        }
+    }
+
+    /// A deck that is not on screen takes no keys and decides nothing, so it is
+    /// closed wherever it is found.
+    pub(crate) fn drop_hidden_deck(&mut self) {
+        let shown = self.router.at() == Screen::Switcher;
+        #[cfg(feature = "wayland")]
+        let shown = shown && self.hosting.wl_front.is_none();
+        if !shown && self.deck.switcher.take().is_some() {
+            eprintln!("switcher       not on screen, closed");
+            self.deck.swallow_release = None;
+            if self.router.at() == Screen::Switcher {
+                self.router.close_deck(&self.screen, self.modal.dialog.is_some());
+            }
+        }
+    }
+
     /// Tab, with the deck closed: open it over whatever is in front. With nothing
     /// running there is nothing to switch between, so it does nothing.
     pub(crate) fn app_switch_key(&mut self) -> Key {
