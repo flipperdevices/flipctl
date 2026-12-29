@@ -88,12 +88,11 @@ pub(crate) fn apply_text_input(
     warning: &str,
     cursor_on: bool,
 ) {
-    use flipper_ui::theme::metric::KB_INPUT_PAD;
-    use flipper_vmodel::keyboard::{self, Focus};
-    let field_w = keyboard::field_w(i32::from(flipper_ui::font::TITLE.text_width(&input.text)));
-    let fitted = keyboard::fit_input(&input.text, input.cursor, field_w - 2 * KB_INPUT_PAD);
-    let cells: Vec<flipper_ui::ui::KbCell> = input
-        .placed()
+    use flipper_vmodel::keyboard::Focus;
+    // The field as `view` fits it, which is where a secret is masked.
+    let view = input.view("", cursor_on);
+    let cells: Vec<flipper_ui::ui::KbCell> = view
+        .cells
         .into_iter()
         .map(|c| flipper_ui::ui::KbCell {
             x: c.x as f32,
@@ -111,9 +110,9 @@ pub(crate) fn apply_text_input(
     let (cx, cy, cw, ch) = input.chrome();
 
     screen.set_kb_title(input.title.as_str().into());
-    screen.set_kb_text(fitted.visible.as_str().into());
-    screen.set_kb_field_w(field_w as f32);
-    screen.set_kb_cursor_dx(fitted.cursor_dx as f32);
+    screen.set_kb_text(view.text.as_str().into());
+    screen.set_kb_field_w(view.field_w);
+    screen.set_kb_cursor_dx(view.cursor_dx);
     screen.set_kb_cursor_on(cursor_on);
     screen.set_kb_field_focused(input.focus == Focus::Field);
     let mut warning = flipper_ui::font::wrap(warning, KB_WARNING_W, 2).into_iter();
