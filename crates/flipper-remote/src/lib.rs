@@ -680,7 +680,7 @@ fn apps_json() -> String {
             }
             let have = flipper_host::catalogue::have(offer, &roots, &installed);
             out.push_str(&format!(
-                "{{\"name\":\"{}\",\"path\":\"{}\",\"folder\":\"{}\",\"size\":\"{}\",\"version\":\"{}\",\"runtime\":\"{}\",\"installed\":{},\"update\":{},\"icon\":\"{}\"}}",
+                "{{\"name\":\"{}\",\"path\":\"{}\",\"folder\":\"{}\",\"size\":\"{}\",\"version\":\"{}\",\"runtime\":\"{}\",\"installed\":{},\"update\":{},\"from\":\"{}\",\"icon\":\"{}\"}}",
                 escape(&offer.name),
                 escape(&offer.path),
                 escape(offer.folder()),
@@ -689,6 +689,10 @@ fn apps_json() -> String {
                 escape(&offer.runtime),
                 have == flipper_host::catalogue::Have::Installed,
                 matches!(have, flipper_host::catalogue::Have::Update(_)),
+                escape(match &have {
+                    flipper_host::catalogue::Have::Update(from) => from,
+                    _ => "",
+                }),
                 escape(&offer.icon)
             ));
         }

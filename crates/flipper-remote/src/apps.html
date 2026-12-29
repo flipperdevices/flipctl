@@ -318,6 +318,14 @@ function fill(list, items, note, bad) {
   for (const item of items) list.appendChild(item);
 }
 
+// The version on offer beside what it says about this device: the size before
+// installing, and the version already here when it is an update.
+function offerNote(a) {
+  if (a.installed) return a.version ? 'installed \u00b7 ' + a.version : 'installed';
+  if (a.update) return a.from && a.version ? 'update ' + a.from + ' to ' + a.version : 'update';
+  return a.version ? a.version + ' \u00b7 ' + a.size : a.size;
+}
+
 function render() {
   const wantL = el('find-installed').value.trim().toLowerCase();
   const installed = (latest.installed || []).filter((a) => matches(a, wantL));
@@ -339,7 +347,7 @@ function render() {
   fill(
     el('offered'),
     grouped('offered', offered, Boolean(wantR), (a) =>
-      row(a, a.installed ? 'installed' : a.update ? 'update' : a.size, a.installed ? 'have' : '',
+      row(a, offerNote(a), a.installed ? 'have' : '',
         a.installed ? [] : [
           a.update
             ? { label: 'Update', doing: 'Updating', url: 'apps/install', body: { path: a.path } }
