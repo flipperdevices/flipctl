@@ -905,6 +905,8 @@ impl Drop for Session {
         crate::app::stop_group(self.app.id());
         let _ = self.app.kill();
         let _ = self.app.wait();
+        // However it ended, the app may have drawn on the LEDs, and they are ours again.
+        flipper_sys::net_leds::repaint();
     }
 }
 

@@ -12,7 +12,7 @@
 use std::fs::File;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::FileExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -412,6 +412,7 @@ const TABLE: [(&str, Source, [u8; 3]); 4] = [
 ];
 
 struct Light {
+    dir: PathBuf,
     source: Source,
     colour: [u8; 3],
     lamp: Lamp,
@@ -421,21 +422,27 @@ struct Light {
     shades: Option<(u8, Vec<Shade>)>,
 }
 
+/// Off whatever trigger the LED is on, at full brightness, so its colour is ours.
+fn take(dir: &Path) -> std::io::Result<()> {
+    std::fs::write(dir.join("trigger"), "none")?;
+    std::fs::write(dir.join("brightness"), "255")
+}
+
 impl Light {
-    /// Take the LED off whatever trigger it has and open its colour for writing.
-    fn open(name: &str, source: Source, colour: [u8; 3]) -> Option<Self> {
-        let dir = PathBuf::from(LEDS).join(format!("flipper-one:rgb:{name}"));
+    /// Take the LED and open its colour for writing.
+    fn open(leds: &Path, name: &str, source: Source, colour: [u8; 3]) -> Option<Self> {
+        let dir = leds.join(format!("flipper-one:rgb:{name}"));
         if !dir.exists() {
             return None;
         }
         let took = (|| {
-            std::fs::write(dir.join("trigger"), "none")?;
             std::fs::write(dir.join("multi_intensity"), "0 0 0")?;
-            std::fs::write(dir.join("brightness"), "255")?;
+            take(&dir)?;
             std::fs::OpenOptions::new().write(true).open(dir.join("multi_intensity"))
         })();
         match took {
             Ok(file) => Some(Self {
+                dir,
                 source,
                 colour,
                 lamp: Lamp::default(),
@@ -465,6 +472,15 @@ impl Light {
             }
             self.shown = line;
         }
+    }
+
+    /// Take the LED again after somebody else wrote to it, and forget what it shows,
+    /// so the next `show` writes.
+    fn retake(&mut self) {
+        if let Err(e) = take(&self.dir) {
+            eprintln!("net leds       {}: {e}", self.dir.display());
+        }
+        self.shown.clear();
     }
 }
 
@@ -563,6 +579,16 @@ fn wake() {
     }
 }
 
+/// Set when the lights are to be written again whether they changed or not.
+static REPAINT: AtomicBool = AtomicBool::new(false);
+
+/// Take the LEDs back and draw every one again: an app that drove them has ended,
+/// and what they show is whatever it left.
+pub fn repaint() {
+    REPAINT.store(true, Ordering::Relaxed);
+    wake();
+}
+
 /// The preview asked for since the last call, emptying the bell.
 fn take_preview() -> Option<Param> {
     let a = asked()?;
@@ -582,7 +608,7 @@ fn pending(socket: &Socket) -> bool {
 pub fn run() {
     let mut lights: Vec<Light> = TABLE
         .iter()
-        .filter_map(|&(name, source, colour)| Light::open(name, source, colour))
+        .filter_map(|&(name, source, colour)| Light::open(Path::new(LEDS), name, source, colour))
         .collect();
     if lights.is_empty() {
         return;
@@ -639,7 +665,13 @@ pub fn run() {
         // time through the fade that starts now.
         let dt = if busy { (now - last).as_secs_f32() } else { 0.0 };
         last = now;
-        if busy && now - group_read >= GROUP_READ {
+        if REPAINT.swap(false, Ordering::Relaxed) {
+            for light in &mut lights {
+                light.retake();
+            }
+            group = link_group();
+            group_read = now;
+        } else if busy && now - group_read >= GROUP_READ {
             group = link_group();
             group_read = now;
         }
@@ -859,6 +891,33 @@ mod tests {
         assert_eq!(pick(&shades(lime, 255), 0.0), [0; 3]);
         // Too dim a setting to tell red from no red: dark rather than green.
         assert!(shades(lime, 3).is_empty());
+    }
+
+    /// An LED an app left on its own trigger and colour, taken back by a repaint.
+    #[test]
+    fn a_repaint_takes_the_led_back_and_writes_it_again() {
+        let leds = std::env::temp_dir().join(format!("flipctl-net-leds-{}", std::process::id()));
+        let dir = leds.join("flipper-one:rgb:eth0");
+        let _ = std::fs::remove_dir_all(&leds);
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["trigger", "brightness", "multi_intensity"] {
+            std::fs::write(dir.join(f), "").unwrap();
+        }
+        let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+        let mut light = Light::open(&leds, "eth0", Source::Off, [0, 0, 0]).unwrap();
+        assert_eq!((read("trigger"), read("brightness")), ("none".into(), "255".into()));
+        light.show(255);
+        // The app's colour and trigger, which the light did not write.
+        std::fs::write(dir.join("trigger"), "timer").unwrap();
+        std::fs::write(dir.join("brightness"), "128").unwrap();
+        std::fs::write(dir.join("multi_intensity"), "9 9 9").unwrap();
+        light.show(255);
+        assert_eq!(read("multi_intensity"), "9 9 9", "nothing changed, nothing written");
+        light.retake();
+        light.show(255);
+        assert_eq!(read("multi_intensity"), "0 0 0");
+        assert_eq!((read("trigger"), read("brightness")), ("none".into(), "255".into()));
+        let _ = std::fs::remove_dir_all(&leds);
     }
 
     #[test]
