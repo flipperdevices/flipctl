@@ -284,15 +284,7 @@ impl crate::panel::Shell {
         let name = self.app_list.apps[at].name.clone();
         self.close_deck_for_app();
         #[cfg(feature = "wayland")]
-        if self.hosting.wl_apps.iter().any(|a| a.name == name) {
-            self.hosting.wl_front = Some(name.clone());
-            self.hosting.wl_since = Instant::now();
-            self.hosting.wl_drawn = false;
-            self.hosting.wl_fresh = true;
-            self.router.show(&self.screen, Screen::Apps);
-            self.router.launching_from(Screen::Apps);
-            self.deck.recents.open(&name, flipper_vmodel::switcher::Kind::App);
-            eprintln!("app            front is {name} (opened {})", why);
+        if self.bring_forward(at, why) {
             return crate::panel::Opened::Front;
         }
         self.app_list.path = self.app_list.apps[at].group.clone();
@@ -315,6 +307,26 @@ impl crate::panel::Shell {
         } else {
             crate::panel::Opened::Refused
         }
+    }
+
+    /// The app at this index to the front, if it is already running. False when it
+    /// is not, and nothing has changed.
+    #[cfg(feature = "wayland")]
+    pub(crate) fn bring_forward(&mut self, at: usize, why: &str) -> bool {
+        let name = self.app_list.apps[at].name.clone();
+        if !self.hosting.wl_apps.iter().any(|a| a.name == name) {
+            return false;
+        }
+        self.close_deck_for_app();
+        self.hosting.wl_front = Some(name.clone());
+        self.hosting.wl_since = Instant::now();
+        self.hosting.wl_drawn = false;
+        self.hosting.wl_fresh = true;
+        self.router.show(&self.screen, Screen::Apps);
+        self.router.launching_from(Screen::Apps);
+        self.deck.recents.open(&name, flipper_vmodel::switcher::Kind::App);
+        eprintln!("app            front is {name} (opened {})", why);
+        true
     }
 
     /// The app manager: two tabs on the soft keys, a list to walk, and the

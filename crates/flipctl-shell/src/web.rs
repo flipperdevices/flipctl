@@ -73,14 +73,20 @@ impl crate::panel::Shell {
         // An app the page asked to start. Taken out of the borrow first, because
         // starting one touches half the loop's state, and then run through exactly
         // the path a key press takes: the runtime check is the same whoever
-        // pressed it.
+        // pressed it. One already running comes to the front instead.
         {
             let from_page = self.web.view.as_ref().and_then(|view| view.take_launch());
             if let Some(key) = from_page {
                 match self.app_list.apps.iter().position(|a| a.key == key) {
                     Some(at) => {
-                        eprintln!("apps           starting {key} from the page");
-                        let _ = self.begin_app(at as i32);
+                        #[cfg(feature = "wayland")]
+                        let fronted = self.bring_forward(at, "from the page");
+                        #[cfg(not(feature = "wayland"))]
+                        let fronted = false;
+                        if !fronted {
+                            eprintln!("apps           starting {key} from the page");
+                            let _ = self.begin_app(at as i32);
+                        }
                     }
                     None => {
                         eprintln!("apps           the page asked for {key}, which is not here")
