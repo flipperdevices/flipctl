@@ -1,0 +1,3 @@
+# Copied from ui/tools/catalog/template/ by ui/tools/catalog. Edit it there.
+name = "UI Catalog"
+wayland = "./target/release/ui-catalog"

@@ -1,0 +1,23 @@
+# UI Catalog. Copied from ui/tools/catalog/template/ by ui/tools/catalog. Edit it there.
+[workspace]
+
+[package]
+name = "ui-catalog"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+flipctl-app = { path = "../../crates/flipctl-app" }
+slint = { version = "1.17", default-features = false, features = [
+    "compat-1-2", "backend-winit-wayland", "renderer-software", "std" ] }
+
+[dev-dependencies]
+flipctl-app = { path = "../../crates/flipctl-app", features = ["render"] }
+
+[build-dependencies]
+flipctl-app = { path = "../../crates/flipctl-app", features = ["build"] }
+
+[profile.release]
+opt-level = "z"
+strip = true

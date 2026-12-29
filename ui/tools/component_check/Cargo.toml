@@ -1,0 +1,8 @@
+# Its own workspace: not a part of flipctl's build
+[workspace]
+
+[package]
+name = "component_check"
+version = "0.1.0"
+edition = "2021"
+publish = false

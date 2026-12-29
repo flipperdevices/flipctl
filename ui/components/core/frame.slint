@@ -1,0 +1,313 @@
+// Frame
+//
+// Description:
+//   The basic unit of the FlipCTL UI. A pixel-perfect rectangle with a fill, and an
+//   optional stroke and rounded corners.
+//
+// Anatomy:
+//   fill      Solid color. Supports transparency.
+//   stroke    Solid color. Supports transparency. Stroke inside the frame, over the fill.
+//             Each side weight can be adjusted separately, 0px turns that side off.
+//   corners   Each corner radius can be adjusted separately. A rounded corner is drawn as
+//             pixel-perfect steps.
+//
+// Properties:
+//   fill            Default #ffffff. Color or transparent.
+//   fill-opacity    Default 100%. 0% to 100%.
+//   stroke          Default #000000. Color or transparent.
+//   stroke-opacity  Default 100%. 0% to 100%.
+//   stroke-weight   Default 0px, off. Integer px. All sides.
+//   stroke-top-weight, stroke-right-weight, stroke-bottom-weight, stroke-left-weight
+//                   Default as stroke-weight. One side.
+//   corner-radius   Default 0px, square. Integer px. All corners.
+//   top-left-radius, top-right-radius, bottom-left-radius, bottom-right-radius
+//                   Default as corner-radius. One corner.
+//   clip-content    Default false. If true, what is put inside is cut at the inner
+//                   edge of the stroke.
+//
+// Variants: None.
+//
+// States: None.
+//
+// Size: Set by width and height in integer px. See docs/ui/design_guide/basics.md.
+//   The frame is not adaptive by itself and does not grow with the content inside. It
+//   changes only when width and height are set to new values. An element bigger than
+//   the frame, or placed on its edge, is drawn outside, unless clip-content is on.
+//   minimum   1 x 1 px. Each side should be at least twice the corner radius.
+//   maximum   None.
+//
+// Position: Any. Set by x, y and anchor, see docs/ui/design_guide/basics.md.
+//
+// Behaviour: None, it only draws.
+//
+// Use for:
+//   - The base of a new component.
+//   - A container around other elements, to organize the layout of a screen.
+//
+// Do:
+//   - Put other elements inside. They are drawn over the fill and the stroke, with
+//     clip-content only over the fill.
+//   - Pin to the right edge of the parent with `anchor: Anchor.top-right; x: parent.width;`.
+//     It stays there when the parent changes size.
+//   - Keep clipped content at least the corner radius away from the edges. The clip is
+//     a rectangle and does not follow the corners.
+//   - Mostly used radii:
+//       0 px     Square, no step. Screen edges, bars.
+//       1 px     One step of one pixel. Small plates and cards.
+//       3 px     Two steps of one pixel. The selector frame of a menu.
+//       5 px     Three steps of one pixel, at 45 degrees. Soft key buttons and tabs.
+//       full     Half of the shorter side or more, the ends are round.
+//
+// Don't:
+//   - Use the built-in properties of Slint's Rectangle, such as background, border-radius
+//     or clip. They draw past the frame. Use fill, corner-radius and clip-content.
+//   - Use square corners where the frame does not touch the screen edge or another element.
+
+import { Text } from "text.slint";
+
+// A row of the frame. The fill, and over it the stroke, at its ends or across the whole row
+component FrameRow inherits Rectangle {
+    in property <color> fill;
+    in property <color> stroke;
+    in property <bool> all-stroke; // a row of the top or bottom line
+    in property <length> left-weight;
+    in property <length> right-weight;
+
+    background: root.fill;
+
+    if root.all-stroke: Rectangle { background: root.stroke; }
+    if !root.all-stroke: Rectangle { x: 0px; width: root.left-weight; background: root.stroke; }
+    if !root.all-stroke: Rectangle { x: parent.width - self.width; width: root.right-weight; background: root.stroke; }
+}
+
+// The point of a frame that x and y place
+export enum Anchor { top-left, top-center, top-right, center-left, center, center-right, bottom-left, bottom-center, bottom-right }
+
+export component Frame inherits Rectangle {
+    // What each property takes is in Properties at the top
+    in property <Anchor> anchor: Anchor.top-left;
+    in property <color> fill: #ffffff;
+    in property <percent> fill-opacity: 100%;
+    in property <color> stroke: #000000;
+    in property <percent> stroke-opacity: 100%;
+
+    in property <length> stroke-weight: 0px;
+    in property <length> stroke-top-weight: root.stroke-weight;
+    in property <length> stroke-right-weight: root.stroke-weight;
+    in property <length> stroke-bottom-weight: root.stroke-weight;
+    in property <length> stroke-left-weight: root.stroke-weight;
+
+    in property <length> corner-radius: 0px;
+    in property <length> top-left-radius: root.corner-radius;
+    in property <length> top-right-radius: root.corner-radius;
+    in property <length> bottom-left-radius: root.corner-radius;
+    in property <length> bottom-right-radius: root.corner-radius;
+
+    in property <bool> clip-content: false;
+
+    // How far the frame is drawn left and up of x and y, so that its anchor is there
+    property <length> shift-x: Math.floor(root.width * across(root.anchor) / 1px) * 1px;
+    property <length> shift-y: Math.floor(root.height * down(root.anchor) / 1px) * 1px;
+
+    // Where the anchor is, as a share of the width and of the height
+    pure function across(a: Anchor) -> float {
+        if (a == Anchor.top-left || a == Anchor.center-left || a == Anchor.bottom-left) { return 0; }
+        if (a == Anchor.top-center || a == Anchor.center || a == Anchor.bottom-center) { return 0.5; }
+        return 1;
+    }
+    pure function down(a: Anchor) -> float {
+        if (a == Anchor.top-left || a == Anchor.top-center || a == Anchor.top-right) { return 0; }
+        if (a == Anchor.center-left || a == Anchor.center || a == Anchor.center-right) { return 0.5; }
+        return 1;
+    }
+
+    // The colors as drawn, with their opacity
+    property <color> fill-drawn: root.fill.transparentize(1 - root.fill-opacity / 100%);
+    property <color> stroke-drawn: root.stroke.transparentize(1 - root.stroke-opacity / 100%);
+
+    // The rows at the top and at the bottom that have a corner or a line in them
+    property <int> top-rows: Math.max(limit(root.top-left-radius), limit(root.top-right-radius), root.stroke-top-weight) / 1px;
+    property <int> bottom-rows: Math.max(limit(root.bottom-left-radius), limit(root.bottom-right-radius), root.stroke-bottom-weight) / 1px;
+
+    pure function limit(radius: length) -> length {
+        return Math.min(radius, Math.floor(Math.min(root.width, root.height) / 2px) * 1px);
+    }
+
+    // How far a row of a circle of radius r steps in, in pixels. Rows are counted from the edge.
+    // The half of the circle's width is measured twice, at the outer edge of the row, rounded,
+    // and at the middle of the row, rounded down. The wider one is drawn. The first alone
+    // leaves the first row empty, the second alone cuts more of the corner off.
+    pure function arc(r: int, row: int) -> int {
+        if (row >= r) {
+            return 0;
+        }
+        return r - Math.max(
+            Math.round(Math.sqrt(r * r - (r - row) * (r - row))),
+            Math.floor(Math.sqrt(r * r - (r - row - 0.5) * (r - row - 0.5))));
+    }
+
+    pure function inset(radius: length, row: int) -> length {
+        return arc(limit(radius) / 1px, row) * 1px;
+    }
+
+    // How much of a row the stroke takes at a corner, from the outer circle inwards.
+    // edge is the weight of the top or bottom line, side of the left or right one.
+    pure function line(radius: length, row: int, edge: length, side: length) -> length {
+        let outer = inset(radius, row);
+        let thin = Math.min(edge, side); // the weight of the stroke around the corner
+
+        if (row < edge / 1px) {
+            return 0px; // the whole row is the stroke
+        }
+        // A 1 px stroke has a rule of its own. It goes to where the row above starts, and
+        // no further. The inner circle below would make it 2 px in some rows.
+        if (thin == 1px) {
+            return Math.max(side, 1px, inset(radius, row - 1) - outer);
+        }
+        // A thicker stroke goes to the inner circle, the outer one made smaller by the stroke
+        let inner = thin + arc((limit(radius) - thin) / 1px, row - thin / 1px) * 1px;
+        return Math.max(side, inner) - outer;
+    }
+
+    Rectangle {
+        x: -root.shift-x;
+        y: -root.shift-y;
+        width: root.width;
+        height: root.height;
+
+        for row in root.top-rows: FrameRow {
+            x: inset(root.top-left-radius, row);
+            y: row * 1px;
+            width: root.width - self.x - inset(root.top-right-radius, row);
+            height: 1px;
+            fill: root.fill-drawn;
+            stroke: root.stroke-drawn;
+            all-stroke: row * 1px < root.stroke-top-weight;
+            left-weight: line(root.top-left-radius, row, root.stroke-top-weight, root.stroke-left-weight);
+            right-weight: line(root.top-right-radius, row, root.stroke-top-weight, root.stroke-right-weight);
+        }
+
+        FrameRow {
+            x: 0px;
+            y: root.top-rows * 1px;
+            width: root.width;
+            height: root.height - (root.top-rows + root.bottom-rows) * 1px;
+            fill: root.fill-drawn;
+            stroke: root.stroke-drawn;
+            left-weight: root.stroke-left-weight;
+            right-weight: root.stroke-right-weight;
+        }
+
+        for row in root.bottom-rows: FrameRow {
+            x: inset(root.bottom-left-radius, row);
+            y: root.height - (row + 1) * 1px;
+            width: root.width - self.x - inset(root.bottom-right-radius, row);
+            height: 1px;
+            fill: root.fill-drawn;
+            stroke: root.stroke-drawn;
+            all-stroke: row * 1px < root.stroke-bottom-weight;
+            left-weight: line(root.bottom-left-radius, row, root.stroke-bottom-weight, root.stroke-left-weight);
+            right-weight: line(root.bottom-right-radius, row, root.stroke-bottom-weight, root.stroke-right-weight);
+        }
+
+        // What is put inside the frame stands in it, wherever the anchor is. The outer box
+        // clips at the inner edge of the stroke, the inner one gives the frame's own place back.
+        Rectangle {
+            x: root.stroke-left-weight;
+            y: root.stroke-top-weight;
+            width: root.width - root.stroke-left-weight - root.stroke-right-weight;
+            height: root.height - root.stroke-top-weight - root.stroke-bottom-weight;
+            clip: root.clip-content;
+
+            Rectangle {
+                x: -root.stroke-left-weight;
+                y: -root.stroke-top-weight;
+                width: root.width;
+                height: root.height;
+                @children
+            }
+        }
+    }
+}
+
+// Example, for the render in UI index. Shows what the properties do, does not react to keys
+export component FrameExample {
+    width: 240px;
+    height: 110px;
+
+    Frame {
+        x: 0px;
+        y: 0px;
+        width: 240px;
+        height: 110px;
+        fill: #e0e0e0;
+        stroke-weight: 1px;
+        corner-radius: 5px;
+        stroke-right-weight: 0px;
+        top-right-radius: 0px;
+        bottom-right-radius: 0px;
+    }
+}
+
+// Demo, for UI Catalog on the device. Left and Right change the width, Up and Down
+// the height, Ok the corners (0, 1, 3, 5 px and full), Edit the anchor. The frame
+// grows from the anchor, the cross
+export component FrameDemo {
+    in property <string> key; // the key held now
+    property <length> frame-width: 80px;
+    property <length> frame-height: 40px;
+    property <[length]> radii: [0px, 1px, 3px, 5px, 72px]; // 72 px is drawn as full
+    property <int> corners: 2;
+    property <[Anchor]> anchors: [Anchor.center, Anchor.top-left, Anchor.top-center, Anchor.top-right, Anchor.center-right, Anchor.bottom-right, Anchor.bottom-center, Anchor.bottom-left, Anchor.center-left];
+    property <[string]> anchor-names: ["center", "top left", "top center", "top right", "center right", "bottom right", "bottom center", "bottom left", "center left"];
+    property <int> anchor: 0;
+    property <length> radius: Math.min(root.radii[root.corners], root.frame-width / 2, root.frame-height / 2);
+
+    width: 256px;
+    height: 144px;
+
+    changed key => {
+        if (root.key == "left") {
+            root.frame-width = Math.max(root.frame-width - 8px, 8px);
+        }
+        if (root.key == "right") {
+            root.frame-width = Math.min(root.frame-width + 8px, 240px);
+        }
+        if (root.key == "up") {
+            root.frame-height = Math.min(root.frame-height + 8px, 40px);
+        }
+        if (root.key == "down") {
+            root.frame-height = Math.max(root.frame-height - 8px, 8px);
+        }
+        if (root.key == "ok") {
+            root.corners = Math.mod(root.corners + 1, root.radii.length);
+        }
+        if (root.key == "edit") {
+            root.anchor = Math.mod(root.anchor + 1, root.anchors.length);
+        }
+    }
+
+    Frame {
+        anchor: root.anchors[root.anchor];
+        x: 128px;
+        y: 58px;
+        width: root.frame-width;
+        height: root.frame-height;
+        stroke-weight: 1px;
+        corner-radius: root.radii[root.corners];
+    }
+
+    // The anchor
+    Rectangle { x: 126px; y: 58px; width: 5px; height: 1px; background: #000000; }
+    Rectangle { x: 128px; y: 56px; width: 1px; height: 5px; background: #000000; }
+
+    for line[i] in [
+        root.frame-width / 1px + " x " + root.frame-height / 1px + " px, radius " + root.radius / 1px + " px",
+        "Anchor: " + root.anchor-names[root.anchor],
+        "Arrows size, Ok corners, Edit anchor",
+    ]: Text {
+        x: Math.floor((root.width - self.width) / 2px) * 1px;
+        y: 100px + i * 14px;
+        text: line;
+    }
+}
