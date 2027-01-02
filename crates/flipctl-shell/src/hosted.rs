@@ -7,19 +7,13 @@ use flipper_ui::FlipperKey;
 #[cfg(all(feature = "device", feature = "slint"))]
 use crate::dialog::KbFor;
 #[cfg(all(feature = "device", feature = "slint"))]
-use crate::panel::{pace, Turn};
+use crate::panel::{Turn, HOUSEKEEPING, PACE};
 #[cfg(all(feature = "device", feature = "slint"))]
 use flipper_ui::slint_render::render_into;
 #[cfg(all(feature = "device", feature = "slint", feature = "remote"))]
 use flipper_ui::FrameSink;
 #[cfg(all(feature = "device", feature = "slint"))]
 use flipper_ui::{PANEL_H, PANEL_W};
-
-/// How often the loop looks around with an app in front that is not drawing: whether
-/// the app has ended, the compositor still runs and the status bar has changed, which
-/// nothing tells it.
-#[cfg(all(feature = "device", feature = "slint", feature = "wayland"))]
-const HOUSEKEEPING: Duration = Duration::from_millis(250);
 
 /// An app running as a client of the host compositor.
 ///
@@ -906,7 +900,7 @@ impl crate::panel::Shell {
                 {
                     app.session.wait_ready(HOUSEKEEPING, keys);
                 } else {
-                    pace(bench, keys);
+                    flipper_sys::wake::wait(keys, Some(PACE));
                 }
                 return Turn::Next;
             }

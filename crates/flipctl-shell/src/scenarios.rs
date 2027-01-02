@@ -9,7 +9,7 @@ use flipper_ui::ui::Screen;
 use flipper_ui::{FlipperKey, KeyEvent};
 
 use crate::menu;
-use crate::panel::Shell;
+use crate::panel::{Shell, PACE};
 use crate::turn::{End, Loop};
 
 mod overlap;
@@ -20,9 +20,6 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// Turns to wait for something before giving up on it.
 const PATIENCE: usize = 50;
-
-/// The longest the loop waits between turns with nothing to do.
-const PACE: Duration = Duration::from_millis(8);
 
 struct Run {
     shell: Shell,
@@ -155,6 +152,37 @@ fn news_ends_the_wait_until_a_turn_takes_it() {
     run.turn();
     assert!(quiet(&run.lp), "and the turn that took it ends that");
     assert!(run.shell.net_now.airplane);
+}
+
+/// A still screen sleeps until something is due, and one with a press or the deck on
+/// it keeps the pace.
+#[test]
+fn the_loop_rests_only_while_nothing_moves() {
+    let mut run = Run::new();
+    let rest = |run: &mut Run| {
+        run.lp.stirred = std::time::Instant::now() - Duration::from_secs(1);
+        run.shell.usb.settle = None;
+        run.shell.rest(&run.lp)
+    };
+    assert_eq!(rest(&mut run), crate::panel::HOUSEKEEPING, "a still home screen");
+    run.lp.stirred = std::time::Instant::now();
+    assert_eq!(run.shell.rest(&run.lp), PACE, "just after a press or news");
+
+    run.press(FlipperKey::Ok);
+    assert_eq!(run.screen(), Screen::Menu);
+    run.turn();
+    let icon = Duration::from_millis(flipper_ui::theme::timing::ICON_FRAME_MS as u64);
+    let menu = rest(&mut run);
+    assert!(menu > PACE && menu <= icon, "a menu waits for its icon, not {menu:?}");
+
+    run.lp.pending_input.push(KeyEvent { key: FlipperKey::Ok, down: true });
+    run.turn();
+    assert!(run.shell.press.showing());
+    assert_eq!(rest(&mut run), PACE, "a press is flashing");
+    run.settle();
+
+    run.press(FlipperKey::AppSwitch);
+    assert_eq!(rest(&mut run), PACE, "the deck moves");
 }
 
 #[test]

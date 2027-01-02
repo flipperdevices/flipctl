@@ -10,17 +10,18 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::time::Duration;
 
 /// Sleep until one of `fds` has something to read or `timeout` passes, `None`
-/// meaning forever. Which one is not said: the caller drains them all.
+/// meaning forever, and say whether one had. Which one is not said: the caller drains
+/// them all.
 ///
 /// A timeout is rounded up to the millisecond, so a wait that has under one left
 /// still sleeps rather than spinning.
-pub fn wait(fds: &[RawFd], timeout: Option<Duration>) {
+pub fn wait(fds: &[RawFd], timeout: Option<Duration>) -> bool {
     let mut polls: Vec<libc::pollfd> =
         fds.iter().map(|&fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
     let ms = timeout.map_or(-1, |t| t.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32);
     // SAFETY: the vector and its length describe the same entries, all owned by the
     // caller for the duration.
-    unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, ms) };
+    unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, ms) > 0 }
 }
 
 /// An eventfd one thread rings and another waits on through `wait`.
@@ -68,11 +69,11 @@ mod tests {
         bell.ring();
         bell.ring();
         let t = Instant::now();
-        wait(&[bell.fd()], Some(Duration::from_secs(5)));
+        assert!(wait(&[bell.fd()], Some(Duration::from_secs(5))), "and says so");
         assert!(t.elapsed() < Duration::from_secs(1), "a ring wakes at once");
         bell.clear();
         let t = Instant::now();
-        wait(&[bell.fd()], Some(Duration::from_millis(20)));
+        assert!(!wait(&[bell.fd()], Some(Duration::from_millis(20))));
         assert!(t.elapsed() >= Duration::from_millis(20), "two rings were cleared as one");
     }
 

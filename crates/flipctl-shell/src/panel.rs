@@ -446,22 +446,21 @@ impl Shell {
     }
 }
 
-#[cfg(all(feature = "device", feature = "slint"))]
-/// What paces one turn of the loop: a sleep that a key ends early.
+/// The pace of a loop with something to do.
 ///
 /// Headless has no SPI transfer to wait on, so without this it spins a core
 /// rendering frames nobody asked for. The panel has no vblank either and its
-/// transfer already costs about 15ms, so 8ms is enough to keep the loop off the
-/// CPU. `keys` are the descriptors a press arrives on, so a press is handled at
-/// once rather than when the sleep runs out.
+/// transfer already costs about 15ms, so 8ms is enough to keep the loop off the CPU.
 ///
-/// Called wherever a turn ends, not only at the tail: a turn that leaves early
-/// still has to be paced, and the one that did not was the front-app path.
-pub(crate) fn pace(bench: bool, keys: &[std::os::fd::RawFd]) {
-    if !bench {
-        flipper_sys::wake::wait(keys, Some(std::time::Duration::from_millis(8)));
-    }
-}
+/// A turn that leaves early paces itself: the one that did not was the front-app path.
+#[cfg(all(feature = "device", feature = "slint"))]
+pub(crate) const PACE: std::time::Duration = std::time::Duration::from_millis(8);
+
+/// How often the loop looks around when nothing moves: whether an app or the compositor
+/// has ended, a poller has read something new and the status bar has changed, which
+/// nothing tells it.
+#[cfg(all(feature = "device", feature = "slint"))]
+pub(crate) const HOUSEKEEPING: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// A press that is shown before it is acted on.
 ///
@@ -884,6 +883,7 @@ pub fn panel(options: Options) -> std::io::Result<()> {
         commit_worst: Duration::ZERO,
         started: Instant::now(),
         last_auto: Instant::now(),
+        stirred: Instant::now(),
         status: flipper_sys::StatusSource::new(Duration::from_secs(1)),
         pending_input: Vec::new(),
         pending_remote: Vec::new(),
@@ -892,8 +892,13 @@ pub fn panel(options: Options) -> std::io::Result<()> {
     };
     loop {
         match shell.turn(&mut lp)? {
-            crate::turn::End::Early => {}
-            crate::turn::End::Full => pace(lp.bench, &lp.keys),
+            crate::turn::End::Early => lp.stirred = Instant::now(),
+            crate::turn::End::Full if lp.bench => {}
+            crate::turn::End::Full => {
+                if flipper_sys::wake::wait(&lp.keys, Some(shell.rest(&lp))) {
+                    lp.stirred = Instant::now();
+                }
+            }
             crate::turn::End::Done => return Ok(()),
         }
     }

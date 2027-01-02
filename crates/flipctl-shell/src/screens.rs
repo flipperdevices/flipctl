@@ -184,6 +184,18 @@ impl Home {
         Face::of(&self.idle.profile)
     }
 
+    /// How long the home screen shows the same picture, by what it animates itself.
+    pub(crate) fn still_for(&self, started: Instant) -> Duration {
+        match self.face() {
+            // Typed out letter by letter, and the mouth with it.
+            Face::Basic if self.said.shown => crate::panel::PACE,
+            Face::Desktop => flipper_vmodel::anim::LINUX_HOME_SCREEN_ANIMATION
+                .left_at(started.elapsed().as_millis())
+                .map_or(Duration::MAX, Duration::from_millis),
+            _ => Duration::MAX,
+        }
+    }
+
     /// The dolphin's bubble gone.
     fn hush(&mut self, screen: &flipper_ui::ui::Root) {
         self.said.shown = false;
