@@ -215,6 +215,19 @@ fn reboot_appears_in_debug_mode_and_is_asked_for_not_done() {
     assert_eq!(run.done(), ["save debug mode true", "reboot"]);
 }
 
+/// No turn is run here: one would start the page's reads.
+#[test]
+fn a_forced_update_starts_once_it_is_confirmed() {
+    let mut run = Run::new();
+    run.shell.detail_page.live = Some(crate::detail::Live::open(menu::Detail::Profile));
+    for (slot, asked) in [(0, &[][..]), (4, &["forced profile update"][..])] {
+        run.shell.ask(flipper_vmodel::screen::Ask::ForceUpdate { build: 7, modified: false });
+        let dialog = run.shell.modal.dialog.take().expect("the question");
+        run.shell.dialog_act(Some(slot), dialog);
+        assert_eq!(run.done(), asked, "button {slot}");
+    }
+}
+
 #[test]
 fn airplane_mode_flips_in_place_without_a_flash() {
     let mut run = Run::new();
