@@ -15,6 +15,12 @@ use flipper_ui::FrameSink;
 #[cfg(all(feature = "device", feature = "slint"))]
 use flipper_ui::{PANEL_H, PANEL_W};
 
+/// How often the loop looks around with an app in front that is not drawing: whether
+/// the app has ended, the compositor still runs and the status bar has changed, which
+/// nothing tells it.
+#[cfg(all(feature = "device", feature = "slint", feature = "wayland"))]
+const HOUSEKEEPING: Duration = Duration::from_millis(250);
+
 /// An app running as a client of the host compositor.
 ///
 /// One headless output and workspace of its own in the shared sway, sized to whatever
@@ -515,10 +521,8 @@ impl crate::panel::Shell {
                 let want = if self.hosting.wl_front.as_deref() == Some(app.name.as_str()) && !typing
                 {
                     // An app in front that has drawn the same picture for a while is
-                    // not worth sixty repaints a second. Half a second of stillness at
-                    // the front rate, so a pause between frames is not mistaken for an
-                    // app that has settled.
-                    if app.session.still() > 30 {
+                    // not worth sixty repaints a second.
+                    if app.session.settled() {
                         flipper_host::sway::Attention::Calm
                     } else {
                         flipper_host::sway::Attention::Front
@@ -885,10 +889,8 @@ impl crate::panel::Shell {
             //
             // Waiting on the app's next frame rather than on the clock: a frame reaches
             // the panel as soon as it exists instead of up to a pace late, and an app
-            // that has settled wakes the loop thirty times a second instead of a
-            // hundred and twenty. The wait is short while frames are flowing, because
-            // this is also the loop that serves the buttons, and a key cannot wait
-            // longer than the frame it is meant to cause.
+            // that has settled wakes the loop only for the housekeeping. Keys, the
+            // browser view, the socket and the system's news all end the wait.
             // Nothing below this may be work the loop owes every turn: this `continue`
             // skips the whole rest of the body, and what has to happen whoever owns the
             // panel goes in the housekeeping section above instead.
@@ -902,8 +904,7 @@ impl crate::panel::Shell {
                     .iter()
                     .find(|a| Some(a.name.as_str()) == self.hosting.wl_front.as_deref())
                 {
-                    let cap = if app.session.still() > 30 { 33 } else { 8 };
-                    app.session.wait_ready(Duration::from_millis(cap), keys);
+                    app.session.wait_ready(HOUSEKEEPING, keys);
                 } else {
                     pace(bench, keys);
                 }
