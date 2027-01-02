@@ -14,6 +14,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -24,6 +25,7 @@ use flipper_gfx::key::{FlipperKey, KeyEvent};
 use flipper_gfx::pixel::Gray8;
 use flipper_gfx::pixel::Rect;
 use flipper_gfx::platform::{Frame, FrameSink, InputSource};
+use flipper_sys::source::{Flag, Source};
 
 mod sysupdate;
 mod ws;
@@ -138,6 +140,9 @@ struct Shared {
     apps_changed: AtomicBool,
     /// The System Update page's readings and the run it started.
     updates: sysupdate::Updates,
+    /// Raised with everything above that the loop has to take, and with every key and
+    /// viewer, so the loop does not have to keep asking.
+    news: Flag,
 }
 
 #[derive(Clone)]
@@ -185,6 +190,7 @@ impl RemoteView {
             launch: Mutex::new(None),
             apps_changed: AtomicBool::new(false),
             updates: sysupdate::Updates::default(),
+            news: Flag::new(),
         });
         let (tx, events) = mpsc::channel();
 
@@ -225,6 +231,17 @@ impl RemoteView {
     /// clears it; the loop turns it, since that changes rows in its menus.
     pub fn take_debug(&self) -> Option<bool> {
         self.shared.updates.take_debug()
+    }
+
+    /// Readable from a key, a viewer or a request of the page until `woken`.
+    pub fn fd(&self) -> Option<RawFd> {
+        self.shared.news.fd()
+    }
+
+    /// The loop is awake and about to look at everything the page may have asked:
+    /// what comes after the look ends its next wait.
+    pub fn woken(&self) {
+        self.shared.news.woken();
     }
 
     pub fn addr(&self) -> std::net::SocketAddr {
@@ -481,6 +498,7 @@ fn serve(
                     _ => Err("say on or off".into()),
                 },
             };
+            shared.news.raise();
             write_response(
                 &mut stream,
                 "200 OK",
@@ -608,6 +626,7 @@ fn take_input(shared: &Shared, tx: &Sender<KeyEvent>, body: &[u8]) {
     if let Some(event) = parse_input(body) {
         if fresh(shared, event, input_stamp(body)) {
             let _ = tx.send(event);
+            shared.news.raise();
         }
     }
 }
@@ -740,6 +759,7 @@ fn install_one(shared: &Arc<Shared>, path: &str) -> Result<String, String> {
         // Set either way: a queue that fails on its second file has its first one
         // installed, and the panel has to hear about that too.
         shared.apps_changed.store(true, Ordering::Relaxed);
+        shared.news.raise();
         if let Some(why) = failed {
             return Err(why);
         }
@@ -764,6 +784,7 @@ fn remove_one(shared: &Arc<Shared>, key: &str) -> Result<String, String> {
     }
     flipper_host::app::uninstall(app).map_err(|e| e.to_string())?;
     shared.apps_changed.store(true, Ordering::Relaxed);
+    shared.news.raise();
     Ok(format!("{} uninstalled", app.name))
 }
 
@@ -780,6 +801,7 @@ fn run_one(shared: &Arc<Shared>, key: &str) -> Result<String, String> {
     match shared.launch.lock() {
         Ok(mut slot) => {
             *slot = Some(key.to_string());
+            shared.news.raise();
             Ok(if running {
                 format!("{} brought to the front", app.name)
             } else {
@@ -980,6 +1002,7 @@ fn stream_frames(mut stream: TcpStream, shared: &Arc<Shared>, wire: Wire) -> std
     // twice rather than none at all.
     shared.viewer_queues.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::clone(&queue));
     shared.viewers.fetch_add(1, Ordering::Relaxed);
+    shared.news.raise();
     // The screen as it stands. Without this a viewer joining a still screen has
     // nothing to draw until something moves, which on an idle menu can be a long
     // wait, and reads as a page that never connected.

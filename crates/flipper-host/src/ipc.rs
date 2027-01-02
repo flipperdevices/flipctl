@@ -43,12 +43,15 @@
 
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
 use std::time::Duration;
+
+use flipper_sys::source::{Flag, Source};
 
 /// A request has one line, and this is as long as one may be.
 const MAX_LINE: usize = 4096;
@@ -142,6 +145,8 @@ impl Pending {
 /// The listening side, polled from the render loop.
 pub struct Listener {
     pending: Receiver<Pending>,
+    /// Raised with every request, so the loop does not have to keep asking.
+    news: Arc<Flag>,
     path: PathBuf,
 }
 
@@ -157,15 +162,24 @@ impl Listener {
         flipper_sys::status::serve();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
         let (tx, pending) = mpsc::channel();
-        std::thread::Builder::new()
-            .name("ipc-accept".into())
-            .spawn(move || accept_loop(listener, tx))?;
-        Ok(Self { pending, path })
+        let news = Arc::new(Flag::new());
+        std::thread::Builder::new().name("ipc-accept".into()).spawn({
+            let news = news.clone();
+            move || accept_loop(listener, tx, &news)
+        })?;
+        Ok(Self { pending, news, path })
     }
 
     /// The next request, if one has arrived.
     pub fn poll(&mut self) -> Option<Pending> {
+        // Before the look, so a request that comes after it ends the next wait.
+        self.news.woken();
         self.pending.try_recv().ok()
+    }
+
+    /// Readable from a request arriving until the next `poll`.
+    pub fn fd(&self) -> Option<RawFd> {
+        self.news.fd()
     }
 }
 
@@ -177,7 +191,7 @@ impl Drop for Listener {
 
 /// Take one line per connection and hand what it asks to the loop. A line that is not
 /// a request is answered here, since there is nothing for the loop to do with it.
-fn accept_loop(listener: UnixListener, tx: Sender<Pending>) {
+fn accept_loop(listener: UnixListener, tx: Sender<Pending>, news: &Flag) {
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
@@ -211,6 +225,7 @@ fn accept_loop(listener: UnixListener, tx: Sender<Pending>) {
                         if tx.send(Pending { request, stream }).is_err() {
                             return;
                         }
+                        news.raise();
                     }
                     Err((code, reason, why)) => {
                         let _ = crate::claim::reply(
@@ -231,6 +246,7 @@ fn accept_loop(listener: UnixListener, tx: Sender<Pending>) {
                 if tx.send(Pending { request, stream }).is_err() {
                     return;
                 }
+                news.raise();
             }
             Err(why) => {
                 let _ = writeln!(stream, "err {why}");
@@ -432,6 +448,27 @@ mod tests {
         stream.read_to_string(&mut answer).unwrap();
         assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
         assert!(answer.ends_with("{\"text\":\"10.8.0.\\\"1\"}\n"), "{answer}");
+    }
+
+    /// The loop sleeps until a request comes, and the look that takes it lets the loop
+    /// sleep again.
+    #[test]
+    fn a_request_wakes_the_loop() {
+        let path =
+            std::env::temp_dir().join(format!("flipctl-ipc-wake-{}.sock", std::process::id()));
+        let mut listener = Listener::bind_at(path.clone()).expect("bind");
+        let fd = listener.fd().expect("an eventfd");
+        let slept = |most: Duration| {
+            let t = std::time::Instant::now();
+            flipper_sys::wake::wait(&[fd], Some(most));
+            t.elapsed() >= most
+        };
+        assert!(slept(Duration::from_millis(20)), "nothing asked yet");
+        let mut stream = UnixStream::connect(&path).unwrap();
+        stream.write_all(b"ping\n").unwrap();
+        assert!(!slept(Duration::from_secs(5)), "a request ends the wait");
+        assert_eq!(listener.poll().map(|p| p.request.clone()), Some(Request::Ping));
+        assert!(slept(Duration::from_millis(20)), "taken, so there is nothing to wake for");
     }
 
     /// An app asks for the background, and the asker's pid comes with it.

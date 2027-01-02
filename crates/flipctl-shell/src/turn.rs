@@ -13,8 +13,12 @@ use flipper_ui::FrameSink;
 use flipper_ui::{FlipperKey, Frame, InputSource, PANEL_H, PANEL_W};
 
 use crate::dialog::KbFor;
-use crate::panel::{Key, PanelOut, Shell, Turn};
+use crate::panel::{Key, PanelOut, Shell, Turn, HOUSEKEEPING, PACE};
 use crate::{detail, menu};
+
+/// How long the loop keeps its pace after a press or news. What a turn raises for a
+/// later one, a list to draw again for one, is then acted on at the next.
+const STIRRED: Duration = Duration::from_millis(100);
 
 /// How a turn ended.
 #[derive(PartialEq, Eq, Debug)]
@@ -60,6 +64,8 @@ pub(crate) struct Loop {
     pub(crate) commit_worst: Duration,
     pub(crate) started: Instant,
     pub(crate) last_auto: Instant,
+    /// When a press or news last ended the wait, or a turn left early.
+    pub(crate) stirred: Instant,
     /// The bar polls sysfs on its own cadence and only reports a change, so an
     /// unchanged battery reading never dirties the screen.
     pub(crate) status: flipper_sys::StatusSource,
@@ -101,6 +107,7 @@ impl Loop {
             commit_worst: Duration::ZERO,
             started: Instant::now(),
             last_auto: Instant::now(),
+            stirred: Instant::now(),
             status: flipper_sys::StatusSource::fixed(flipper_sys::status::Status::default()),
             pending_input: Vec::new(),
             pending_remote: Vec::new(),
@@ -134,6 +141,40 @@ impl Shell {
         all
     }
 
+    /// How long the loop may sleep after a full turn, if no press and no news ends it.
+    ///
+    /// The pace, unless the home screen or a list is up with nothing under way: those
+    /// move only by the clocks asked here, and what else changes them can wait for the
+    /// housekeeping. A screen missing here costs CPU, never a late picture.
+    pub(crate) fn rest(&self, lp: &Loop) -> Duration {
+        let busy = lp.auto
+            || lp.stirred.elapsed() < STIRRED
+            || self.press.showing()
+            || self.nav.arrow.is_some()
+            || self.modal.dialog.is_some()
+            || self.usb.question.is_some()
+            || self.usb.settle.is_some()
+            || self.usb.applying.is_some()
+            || self.installing.is_some()
+            || self.catalogue.is_some();
+        #[cfg(feature = "wayland")]
+        let busy = busy
+            || self.hosting.wl_front.is_some()
+            || self.hosting.wl_apps.iter().any(|app| !app.placed);
+        if busy {
+            return PACE;
+        }
+        let next = match self.router.at() {
+            Screen::Idle => self.home.still_for(lp.started),
+            Screen::Menu | Screen::Apps | Screen::Manager | Screen::ManagerInfo => {
+                Duration::from_millis(timing::ICON_FRAME_MS as u64)
+                    .saturating_sub(lp.icon_tick.elapsed())
+            }
+            _ => PACE,
+        };
+        next.min(HOUSEKEEPING)
+    }
+
     pub(crate) fn turn(&mut self, lp: &mut Loop) -> std::io::Result<End> {
         // The app in front asked for the background: for Back on its first step, or,
         // when true, for an Esc it left, which lands on the home screen.
@@ -161,6 +202,7 @@ impl Shell {
 
         #[cfg(feature = "remote")]
         if let Some(view) = self.web.view.as_mut() {
+            view.woken();
             // A browser opening mid-idle needs the screen as it stands; nothing
             // has changed, so nothing would otherwise be sent.
             if view.take_new_viewer() {
@@ -231,6 +273,10 @@ impl Shell {
             .collect();
         lp.keys.extend(self.pad.as_ref().map(|p| std::os::fd::AsRawFd::as_raw_fd(&p.fd())));
         lp.keys.extend(self.sink.as_ref().and_then(PanelOut::key_fd));
+        // What the browser view and the socket ask for, looked at above.
+        #[cfg(feature = "remote")]
+        lp.keys.extend(self.web.view.as_ref().and_then(|view| view.fd()));
+        lp.keys.extend(lp.ipc.as_ref().and_then(|ipc| ipc.fd()));
         // And what the system tells us about, so news ends the wait as a press does.
         // Woken here, at the top of the turn: news that comes in during it still ends
         // this turn's wait, and news left for a later turn does not end every one.
