@@ -21,9 +21,10 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use wayland_client::backend::WaylandError;
 use wayland_client::protocol::{wl_buffer, wl_output, wl_registry, wl_seat, wl_shm, wl_shm_pool};
 use wayland_client::{delegate_noop, Connection, Dispatch, EventQueue, QueueHandle};
 #[cfg(feature = "gpu")]
@@ -64,6 +65,18 @@ pub fn app_refresh() -> u32 {
         .filter(|hz| (1..=240).contains(hz))
         .unwrap_or(63)
 }
+
+/// How long an app's picture stays the same before the app counts as settled.
+///
+/// Long enough that a pause between two frames is not mistaken for it.
+const SETTLED: Duration = Duration::from_millis(500);
+
+/// How many captures in a row show the same picture before the GPU path waits for a
+/// change instead of polling. More than an app drawing at a third of the output's rate
+/// leaves between two of its frames, and few enough that a clock costs a handful of
+/// captures a second.
+#[cfg(feature = "gpu")]
+const STILL: u64 = 3;
 
 /// The keymap handed to the virtual keyboard, and so to the app.
 ///
@@ -161,20 +174,37 @@ pub struct Session {
 struct Frames {
     latest: Mutex<Option<(u64, Arc<Vec<u8>>)>>,
     want: Mutex<Want>,
-    woken: Condvar,
+    /// Rung when `want` or `stop` has changed, so the reader can wait for that and for
+    /// the compositor at the same time.
+    asked: Bell,
     /// Rung when a new frame has been published, so a caller can wait for one
     /// rather than asking on a timer, and for a key at the same time.
     ready: Bell,
     stop: AtomicBool,
-    /// How many captures in a row have been the same picture.
+    started: Instant,
+    /// When the picture last changed, in milliseconds after `started`.
     ///
-    /// An app that is not drawing still costs a compositor repaint and a copy per
-    /// capture, and the panel a full SPI transfer per commit, for pixels nobody can
-    /// tell apart. Measured on the device with an idle terminal in front: sway at 11%
-    /// of a core and the reader at 6%, against 2% each once the rate came down. So a
-    /// still frame is not published, and the count says how long it has been still,
-    /// which is what lets the caller slow the app's output down.
+    /// A commit costs the panel a full SPI transfer for pixels nobody can tell apart, so
+    /// a frame that has not changed is not published, and this says since when.
+    changed: AtomicU64,
+    /// How many captures in a row have been the same picture.
     still: AtomicU64,
+}
+
+impl Frames {
+    fn stir(&self) {
+        self.changed.store(self.started.elapsed().as_millis() as u64, Ordering::Relaxed);
+    }
+
+    fn settled(&self) -> bool {
+        let changed = Duration::from_millis(self.changed.load(Ordering::Relaxed));
+        self.started.elapsed().saturating_sub(changed) >= SETTLED
+    }
+
+    /// Whether the app is on the panel, and so its next change is worth waiting for.
+    fn streaming(&self) -> bool {
+        !self.stop.load(Ordering::Acquire) && self.want.lock().is_ok_and(|want| want.streaming)
+    }
 }
 
 /// What the reader has been asked for. Continuous while an app is on the panel, one
@@ -216,7 +246,14 @@ struct Grab {
     #[cfg(feature = "gpu")]
     buffers: [Option<Copied>; 2],
     #[cfg(feature = "gpu")]
-    pending: [Option<ZwlrScreencopyFrameV1>; 2],
+    pending: [Option<Pending>; 2],
+}
+
+/// A copy the compositor has been asked for, and whether it waits for a change.
+#[cfg(feature = "gpu")]
+struct Pending {
+    frame: ZwlrScreencopyFrameV1,
+    on_change: bool,
 }
 
 /// A `wl_buffer` over the dmabuf we allocated, and the size it was made for.
@@ -318,58 +355,71 @@ impl Grab {
         Ok(true)
     }
 
-    /// Read and dispatch whatever the compositor has sent, without waiting.
+    /// Sleep until the compositor has something to say or `asked` is rung, however long
+    /// that takes, and dispatch what it said.
     ///
-    /// For the time an app spends in the background, when nothing is being captured.
-    /// The compositor goes on talking to this connection all the same: every output
-    /// is re-moded as apps come and go, and a copy left in flight completes. Left
-    /// unread for minutes, those fill the socket, and the compositor drops a client
-    /// it cannot write to. The app then loses its keys and its picture at once: it
-    /// comes back to the front showing whatever it last drew, and nothing reaches it.
-    fn drain(&mut self) -> io::Result<()> {
+    /// Used in the background too, when nothing is being captured. The compositor goes
+    /// on talking to this connection all the same: every output is re-moded as apps
+    /// come and go, and a copy left in flight completes. Left unread for minutes, those
+    /// fill the socket, and the compositor drops a client it cannot write to. The app
+    /// then loses its keys and its picture at once: it comes back to the front showing
+    /// whatever it last drew, and nothing reaches it.
+    fn listen(&mut self, asked: &Bell) -> io::Result<()> {
+        use std::os::fd::AsRawFd;
         self.conn.flush().map_err(io::Error::other)?;
         if let Some(guard) = self.conn.prepare_read() {
-            let mut fd = libc::pollfd {
-                fd: {
-                    use std::os::fd::AsRawFd;
-                    self.conn.as_fd().as_raw_fd()
-                },
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            if unsafe { libc::poll(&mut fd, 1, 0) } > 0 {
-                guard.read().map_err(io::Error::other)?;
+            wait(&[self.conn.as_fd().as_raw_fd(), asked.fd()], None);
+            match guard.read() {
+                Ok(_) => {}
+                // The bell rather than the compositor.
+                Err(WaylandError::Io(e)) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(e) => return Err(io::Error::other(e)),
             }
         }
+        // Cleared before the caller looks at what was asked, so a ring that comes after
+        // the look ends the next wait.
+        asked.clear();
         self.queue.dispatch_pending(&mut self.state).map_err(io::Error::other)?;
         Ok(())
     }
 
-    /// Capture as soon as the app draws something new, or give up at `timeout`.
-    ///
-    /// This is a frame callback rather than a poll: the compositor holds the copy
-    /// until the output actually changes, so an idle app costs nothing, a busy one
-    /// is read once per frame we ask for, and a starting one is waited for rather
-    /// than captured blank.
-    pub fn frame(&mut self, timeout: Duration, out: &mut [u8]) -> io::Result<bool> {
-        self.capture(timeout, true, out)
+    /// Wait for the copy in `slot`, giving up at `deadline`.
+    fn wait_copied(&mut self, slot: usize, deadline: Instant) -> io::Result<bool> {
+        while !self.state.capture[slot].ready {
+            if !self.pump(deadline)? || self.state.capture[slot].failed {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
-    /// Capture whatever is on the output now, changed or not.
-    pub fn frame_now(&mut self, timeout: Duration, out: &mut [u8]) -> io::Result<bool> {
-        self.capture(timeout, false, out)
+    /// Wait for the copy in `slot`, which the compositor holds back until the output
+    /// changes, for as long as the app is on the panel.
+    ///
+    /// No deadline: an app that is not drawing wakes nobody here, neither this thread
+    /// nor the compositor.
+    fn wait_changed(&mut self, slot: usize, frames: &Frames) -> io::Result<bool> {
+        while !self.state.capture[slot].ready {
+            if self.state.capture[slot].failed || !frames.streaming() {
+                return Ok(false);
+            }
+            self.listen(&frames.asked)?;
+        }
+        Ok(true)
     }
 
     /// Ask the compositor to copy the next frame into the buffer in `slot`.
     ///
     /// Returns without waiting: the point of two buffers is that the copy runs while
-    /// the other frame is being converted and put on the panel.
+    /// the other frame is being converted and put on the panel. With `on_change` the
+    /// compositor makes the copy only once something on the output has changed.
     #[cfg(feature = "gpu")]
     fn request_copy(
         &mut self,
         converter: &mut crate::gpu::Converter,
         slot: usize,
         timeout: Duration,
+        on_change: bool,
     ) -> io::Result<bool> {
         let manager = self.state.screencopy.clone().unwrap();
         let output = self.chosen()?;
@@ -425,13 +475,15 @@ impl Grab {
         }
         let buffer = self.buffers[slot].as_ref().unwrap().buffer.clone();
 
-        // Plain `copy`, always. `copy_with_damage` waits for damage *after* the request
-        // and copies on the repaint after that, so two of the compositor's frames go by
-        // for each of ours: it measured 30ms a frame where a plain copy needs one
-        // repaint. A still app then produces identical frames, which is answered by not
-        // publishing a frame that has not changed.
-        frame.copy(&buffer);
-        self.pending[slot] = Some(frame);
+        // Plain `copy` while the picture moves: `copy_with_damage` measured 30ms a frame
+        // where a plain copy needs one repaint. Once it stands still, a plain copy is a
+        // repaint for an identical frame, and waiting for damage costs nothing.
+        if on_change {
+            frame.copy_with_damage(&buffer);
+        } else {
+            frame.copy(&buffer);
+        }
+        self.pending[slot] = Some(Pending { frame, on_change });
         Ok(true)
     }
 
@@ -448,24 +500,34 @@ impl Grab {
         converter: &mut crate::gpu::Converter,
         slot: usize,
         timeout: Duration,
+        frames: &Frames,
         out: &mut [u8],
     ) -> io::Result<bool> {
-        let Some(frame) = self.pending[slot].take() else {
+        let Some(Pending { frame, on_change }) = self.pending[slot].take() else {
             return Ok(false);
         };
-        let deadline = Instant::now() + timeout;
-        while !self.state.capture[slot].ready {
-            if !self.pump(deadline)? || self.state.capture[slot].failed {
-                frame.destroy();
-                return Ok(false);
-            }
-        }
+        let copied = if on_change {
+            self.wait_changed(slot, frames)
+        } else {
+            self.wait_copied(slot, Instant::now() + timeout)
+        };
         frame.destroy();
+        if !copied? {
+            return Ok(false);
+        }
         converter.convert_into(slot, false, out)?;
         Ok(true)
     }
 
-    fn capture(&mut self, timeout: Duration, on_change: bool, out: &mut [u8]) -> io::Result<bool> {
+    /// Capture the output as it stands, giving up at `timeout`, or with `on_change` as
+    /// soon as it differs from the last such capture, for as long as the app is on the
+    /// panel.
+    fn capture(
+        &mut self,
+        timeout: Duration,
+        on_change: Option<&Frames>,
+        out: &mut [u8],
+    ) -> io::Result<bool> {
         let manager = self.state.screencopy.clone().unwrap();
         let output = self.chosen()?;
         let qh = self.queue.handle();
@@ -500,18 +562,20 @@ impl Grab {
         }
         let buffer = self.shm.as_ref().unwrap().buffer.clone();
 
-        if on_change {
-            frame.copy_with_damage(&buffer);
-        } else {
-            frame.copy(&buffer);
-        }
-        while !self.state.capture[0].ready {
-            if !self.pump(deadline)? || self.state.capture[0].failed {
-                frame.destroy();
-                return Ok(false);
+        let copied = match on_change {
+            Some(frames) => {
+                frame.copy_with_damage(&buffer);
+                self.wait_changed(0, frames)
             }
-        }
+            None => {
+                frame.copy(&buffer);
+                self.wait_copied(0, deadline)
+            }
+        };
         frame.destroy();
+        if !copied? {
+            return Ok(false);
+        }
 
         self.panel_frame(out);
         Ok(true)
@@ -761,9 +825,11 @@ impl Session {
         let frames = Arc::new(Frames {
             latest: Mutex::new(None),
             want: Mutex::new(Want::default()),
-            woken: Condvar::new(),
+            asked: Bell::new()?,
             ready: Bell::new()?,
             stop: AtomicBool::new(false),
+            started: Instant::now(),
+            changed: AtomicU64::new(0),
             still: AtomicU64::new(0),
         });
         let reader = std::thread::Builder::new().name("flipctl-capture".into()).spawn({
@@ -795,16 +861,16 @@ impl Session {
     /// the user is waiting for, so the app has to be quick again before it draws rather
     /// than a tenth of a second afterwards.
     pub fn stir(&self) {
-        self.frames.still.store(0, std::sync::atomic::Ordering::Relaxed);
+        self.frames.stir();
     }
 
-    /// How many captures in a row have drawn the same picture.
+    /// Whether the picture has been the same for a while.
     ///
-    /// Zero while the app is animating. It climbs while nothing changes, which is what
-    /// says the app's output can be slowed down: at 63Hz a still app costs a repaint
-    /// and a copy sixty times a second for nothing.
-    pub fn still(&self) -> u64 {
-        self.frames.still.load(std::sync::atomic::Ordering::Relaxed)
+    /// False while the app is animating. True says the app's output can be slowed down:
+    /// one that goes on repainting the same pixels at 63Hz costs a repaint and a copy
+    /// sixty times a second for nothing.
+    pub fn settled(&self) -> bool {
+        self.frames.settled()
     }
 
     /// The process this session started, which is also the one that owns the window:
@@ -831,7 +897,7 @@ impl Session {
         if let Ok(mut want) = self.frames.want.lock() {
             want.streaming = on;
         }
-        self.frames.woken.notify_all();
+        self.frames.asked.ring();
     }
 
     /// Ask for one frame, whether the app has drawn or not. For a card.
@@ -839,7 +905,7 @@ impl Session {
         if let Ok(mut want) = self.frames.want.lock() {
             want.once = true;
         }
-        self.frames.woken.notify_all();
+        self.frames.asked.ring();
     }
 
     /// Wait until there is a frame this session has not handed out, up to `timeout`,
@@ -895,7 +961,7 @@ impl Drop for Session {
     fn drop(&mut self) {
         // The reader first, or it would go on reading from a compositor being killed.
         self.frames.stop.store(true, Ordering::Release);
-        self.frames.woken.notify_all();
+        self.frames.asked.ring();
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
         }
@@ -960,15 +1026,18 @@ impl RawFdCompat for OwnedFd {
 
 /// Read frames for one app until its session goes away.
 ///
-/// Waits rather than polls: with nothing wanted the thread sleeps on the condvar, and
-/// while streaming it blocks in the compositor's own damage report, so an app that is
-/// not drawing costs nothing and one that is costs a readback.
+/// Waits rather than polls: with nothing wanted, or an app that is not drawing, the
+/// thread sleeps until the compositor speaks or `asked` is rung. So a still app costs
+/// nothing and one that draws costs a readback.
 fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
     let mut generation = 0u64;
-    // Whether this app has ever put anything on its output, which decides both
-    // whether a blank frame is worth publishing and whether a still screen may be
-    // re-copied without waiting for damage.
+    // Whether this app has ever put anything on its output, which decides whether a
+    // blank frame is worth publishing.
     let mut drew_yet = false;
+    // Whether the newest picture may have been missed: at the start, and after a copy
+    // that was given up. The compositor counts a change as reported once it has made the
+    // copy, collected or not, so the next one takes the output as it stands.
+    let mut behind = true;
     // How many of those leading blank frames were dropped, reported once with the
     // first real one rather than a line each: it is eight or so per launch, and the
     // count is the whole of what they said.
@@ -1011,7 +1080,7 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
     // collect and every frame would pay the compositor's wait in full.
     #[cfg(feature = "gpu")]
     if let Some(converter) = gpu.as_mut() {
-        if let Err(e) = grab.request_copy(converter, slot, Duration::from_millis(120)) {
+        if let Err(e) = grab.request_copy(converter, slot, Duration::from_millis(120), false) {
             eprintln!("wl: GPU capture unusable ({e}), reading on the CPU");
             gpu = None;
         }
@@ -1022,28 +1091,18 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
             return;
         }
         // Nothing wanted: sleep, but keep reading the connection while asleep (see
-        // `Grab::drain`), or a long stay in the background costs the app its link.
-        let (streaming, once) = loop {
+        // `Grab::listen`), or a long stay in the background costs the app its link.
+        let streaming = loop {
             {
                 let Ok(mut want) = frames.want.lock() else {
                     return;
                 };
                 if want.streaming || want.once || frames.stop.load(Ordering::Acquire) {
-                    let asked = (want.streaming, want.once);
                     want.once = false;
-                    break asked;
-                }
-                let Ok((mut want, _)) = frames.woken.wait_timeout(want, Duration::from_millis(200))
-                else {
-                    return;
-                };
-                if want.streaming || want.once || frames.stop.load(Ordering::Acquire) {
-                    let asked = (want.streaming, want.once);
-                    want.once = false;
-                    break asked;
+                    break want.streaming;
                 }
             }
-            if let Err(e) = grab.drain() {
+            if let Err(e) = grab.listen(&frames.asked) {
                 eprintln!("wl: capture stopped while in the background: {e}");
                 return;
             }
@@ -1052,10 +1111,9 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
             return;
         }
         // Streaming waits for the app to draw; a one-off takes what is there, because
-        // a card wants a picture rather than a change.
-        // The GPU path takes whatever the compositor has, so a still app costs a frame
-        // rather than a wait. Damage-waiting stays on the CPU path, which is the one
-        // that cannot afford a frame it does not need.
+        // a card wants a picture rather than a change. The CPU path waits for every
+        // frame, since it cannot afford one it does not need; the GPU path polls while
+        // the picture moves and waits once it stands still.
         //
         // How long a copy is worth waiting for depends on who asked. The compositor
         // fulfils one when the output next renders, and an output renders when its app
@@ -1066,6 +1124,11 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
         // that arrived a moment later was collected by nobody.
         let deadline =
             if streaming { Duration::from_millis(120) } else { Duration::from_millis(1200) };
+        // A screen that has finished drawing never damages its surface again, so a
+        // change is waited for only once the picture as it stands has been taken. That
+        // is every still screen: a launcher's facts page, a settings list, anything
+        // that draws once and waits for a key.
+        let on_change = (streaming && !behind).then_some(&*frames);
         let mut next =
             vec![0u8; usize::from(flipper_gfx::PANEL_W) * usize::from(flipper_gfx::PANEL_H)];
         #[cfg(feature = "gpu")]
@@ -1074,11 +1137,14 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
                 // Collect the copy that was asked for last time round, then ask for the
                 // next one straight away, so the compositor's copy overlaps the
                 // conversion and the panel commit rather than following them.
-                let ready = grab.collect_copy(converter, slot, deadline, &mut next);
+                let ready = grab.collect_copy(converter, slot, deadline, &frames, &mut next);
                 let outcome = match ready {
                     Ok(got) => {
                         slot = 1 - slot;
-                        match grab.request_copy(converter, slot, deadline) {
+                        let on_change = got
+                            && frames.still.load(Ordering::Relaxed) >= STILL
+                            && frames.streaming();
+                        match grab.request_copy(converter, slot, deadline, on_change) {
                             Ok(_) => Ok(got),
                             Err(e) => Err(e),
                         }
@@ -1092,39 +1158,15 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
                         // and the CPU path shows the app meanwhile.
                         eprintln!("wl: GPU capture unusable ({e}), reading on the CPU");
                         gpu = None;
-                        grab.frame(deadline, &mut next)
+                        grab.capture(deadline, None, &mut next)
                     }
                 }
             }
-            None => {
-                if once && !streaming {
-                    grab.frame_now(deadline, &mut next)
-                } else {
-                    grab.frame(deadline, &mut next)
-                }
-            }
+            None => grab.capture(deadline, on_change, &mut next),
         };
         #[cfg(not(feature = "gpu"))]
-        let taken = if once && !streaming {
-            grab.frame_now(deadline, &mut next)
-        } else {
-            grab.frame(deadline, &mut next)
-        };
-        // A screen that has finished drawing never damages its surface again, so a
-        // copy that waits for damage is never fulfilled and the panel keeps whatever
-        // was on it before the app opened. That is every still screen: a launcher's
-        // facts page, a settings list, anything that draws once and waits for a key.
-        // When the wait comes back empty, take the output as it stands instead.
-        //
-        // Only once the app has actually drawn something, though. Before its first
-        // frame the output is still empty, and taking it as it stands puts a black
-        // frame on the panel in place of whatever the app was opened from, for as long
-        // as the app takes to start: a second, for an interpreter that has a runtime
-        // to mount and a stack to import.
-        let taken = match taken {
-            Ok(false) if drew_yet => grab.frame_now(Duration::from_millis(120), &mut next),
-            other => other,
-        };
+        let taken = grab.capture(deadline, on_change, &mut next);
+        behind = !matches!(taken, Ok(true));
 
         match taken {
             Ok(true) => {
@@ -1139,6 +1181,7 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
                     let lit = next.iter().filter(|b| **b != 0).count();
                     if lit == 0 {
                         held_back += 1;
+                        frames.still.fetch_add(1, Ordering::Relaxed);
                         continue;
                     }
                     eprintln!("wl: first frame has {lit} lit bytes, {held_back} blank held back");
@@ -1166,8 +1209,9 @@ fn read_frames(mut grab: Grab, frames: Arc<Frames>) {
                     }
                 }
                 if published {
-                    frames.ready.ring();
+                    frames.stir();
                     frames.still.store(0, Ordering::Relaxed);
+                    frames.ready.ring();
                 } else {
                     frames.still.fetch_add(1, Ordering::Relaxed);
                 }

@@ -34,12 +34,11 @@ use std::time::{Duration, Instant};
 pub enum Attention {
     /// On the panel: as fast as the panel can take frames.
     Front,
-    /// On the panel and not drawing. A still app still costs a repaint and a copy per
-    /// frame, and the panel a full SPI transfer per commit, for pixels nobody can tell
-    /// apart: measured on the device with an idle terminal in front, the compositor at
-    /// 11% of a core and the reader at 6%, against 2% each at this rate. Fast enough
-    /// that the frame after something moves is on the panel within a tenth of a
-    /// second, and by then the app is back at `Front`.
+    /// On the panel and not changing. An app that draws nothing costs nothing at any
+    /// rate, but one that goes on repainting the same pixels costs a repaint and a copy
+    /// per frame that nobody can tell apart. Fast enough that the frame after something
+    /// moves is on the panel within a tenth of a second, and by then the app is back at
+    /// `Front`.
     Calm,
     /// Being shown as a card in the deck: fresh enough to look alive.
     Card,

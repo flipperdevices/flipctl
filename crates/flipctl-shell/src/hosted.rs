@@ -515,10 +515,8 @@ impl crate::panel::Shell {
                 let want = if self.hosting.wl_front.as_deref() == Some(app.name.as_str()) && !typing
                 {
                     // An app in front that has drawn the same picture for a while is
-                    // not worth sixty repaints a second. Half a second of stillness at
-                    // the front rate, so a pause between frames is not mistaken for an
-                    // app that has settled.
-                    if app.session.still() > 30 {
+                    // not worth sixty repaints a second.
+                    if app.session.settled() {
                         flipper_host::sway::Attention::Calm
                     } else {
                         flipper_host::sway::Attention::Front
@@ -902,7 +900,7 @@ impl crate::panel::Shell {
                     .iter()
                     .find(|a| Some(a.name.as_str()) == self.hosting.wl_front.as_deref())
                 {
-                    let cap = if app.session.still() > 30 { 33 } else { 8 };
+                    let cap = if app.session.settled() { 33 } else { 8 };
                     app.session.wait_ready(Duration::from_millis(cap), keys);
                 } else {
                     pace(bench, keys);
