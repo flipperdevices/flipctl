@@ -187,6 +187,24 @@ fn input_posts_become_key_events() {
     assert!(view.poll().is_none(), "there is no Del key");
 }
 
+/// The loop sleeps until the page sends something, and sleeps again once it has looked.
+#[test]
+fn a_key_wakes_the_loop() {
+    let mut view = view();
+    let fd = view.fd().expect("an eventfd");
+    let slept = |most: Duration| {
+        let t = std::time::Instant::now();
+        flipper_sys::wake::wait(&[fd], Some(most));
+        t.elapsed() >= most
+    };
+    assert!(slept(Duration::from_millis(20)), "nothing sent yet");
+    post(view.addr(), "/input", "{\"key\":\"ok\",\"down\":true}");
+    assert!(!slept(Duration::from_secs(5)), "a key ends the wait");
+    view.woken();
+    assert!(slept(Duration::from_millis(20)), "looked at, so there is nothing to wake for");
+    assert!(view.poll().is_some(), "and the key is still there to take");
+}
+
 /// A press that sat in the browser's queue while the link was down is stamped
 /// with the device time it was made at, and arrives too late to be acted on. Its
 /// release goes with it, and the next press is taken as usual.

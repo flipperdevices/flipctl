@@ -161,6 +161,7 @@ impl Shell {
 
         #[cfg(feature = "remote")]
         if let Some(view) = self.web.view.as_mut() {
+            view.woken();
             // A browser opening mid-idle needs the screen as it stands; nothing
             // has changed, so nothing would otherwise be sent.
             if view.take_new_viewer() {
@@ -231,6 +232,10 @@ impl Shell {
             .collect();
         lp.keys.extend(self.pad.as_ref().map(|p| std::os::fd::AsRawFd::as_raw_fd(&p.fd())));
         lp.keys.extend(self.sink.as_ref().and_then(PanelOut::key_fd));
+        // What the browser view and the socket ask for, looked at above.
+        #[cfg(feature = "remote")]
+        lp.keys.extend(self.web.view.as_ref().and_then(|view| view.fd()));
+        lp.keys.extend(lp.ipc.as_ref().and_then(|ipc| ipc.fd()));
         // And what the system tells us about, so news ends the wait as a press does.
         // Woken here, at the top of the turn: news that comes in during it still ends
         // this turn's wait, and news left for a later turn does not end every one.
