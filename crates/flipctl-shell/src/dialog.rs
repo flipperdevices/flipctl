@@ -586,7 +586,6 @@ impl crate::panel::Shell {
     /// A dialog's button, once it has flashed.
     pub(crate) fn dialog_act(&mut self, slot: Option<usize>, d: Dialog) {
         if d.act == DialogAct::ForceUpdate {
-        } else if d.act == DialogAct::ForceUpdate {
             if matches!(self.detail_page.live, Some(detail::Live::Profile(_)))
                 && slot == Some(4)
                 && self.effects.allow("forced profile update")
